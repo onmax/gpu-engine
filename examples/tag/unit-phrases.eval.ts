@@ -150,6 +150,8 @@ export default defineEval<Result, string, readonly Tag[]>({
           'train-to-for': '{to} for {amount} {from}',
           'train-swap-for': 'swap {amount} {from} for {to}',
           'train-hey-thanks': 'hey can you turn {amount} {from} into {to} thanks',
+          'train-lets-convert': "let's convert {amount} {from} to {to}",
+          'train-id-like': "i'd like {amount} {from} in {to}",
         },
         [
           ['meters', 'kilometers', 'miles', 'feet', 'inches', 'yards', 'centimeters', 'km', 'cm', 'mm'],
