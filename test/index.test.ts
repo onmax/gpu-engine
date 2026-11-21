@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vite-plus/test'
-import type { EvalDefinition, ModelDefinition, ModelOutput, RunResult } from '../src/index.ts'
-import { defineEval, defineModel } from '../src/index.ts'
+import type { EvalDefinition, Model, ModelDefinition, ModelInput, ModelOutput, RunResult } from '../src/index.ts'
+import { defineEval, defineModel, GpuEngineError, loadModel } from '../src/index.ts'
 
 const tagModel = {
   name: 'my-model',
@@ -36,6 +36,11 @@ describe('defineModel', () => {
     expectTypeOf<ModelOutput<typeof model>>().toEqualTypeOf<number[]>()
   })
 
+  it('infers one score per table row for a retrieve head', () => {
+    const model = defineModel({ ...tagModel, name: 'lookup', head: { kind: 'retrieve', size: 16 } })
+    expectTypeOf<ModelOutput<typeof model>>().toEqualTypeOf<number[]>()
+  })
+
   it('rejects a layer outside the catalog', () => {
     // @ts-expect-error `attention` is not in the layer catalog
     defineModel({ ...tagModel, net: [{ kind: 'attention', size: 20 }] })
@@ -44,10 +49,13 @@ describe('defineModel', () => {
 
 describe('defineEval', () => {
   const evaluation = {
-    sets: { train: 'data/train.jsonl', dev: 'bench/dev/*.jsonl', test: { kind: 'sealed', path: 'bench/test/*.jsonl' } },
+    sets: { train: 'data/train/*.jsonl', dev: 'data/dev/*.jsonl', test: { kind: 'sealed', path: 'data/test/*.jsonl' } },
+    data: { seed: 1, minSize: { train: 100, dev: 20, test: 20 } },
+    train: { seeds: [1, 2, 3], epochs: 20, batch: 16, learningRate: 0.01, warmup: 0.1, budgetSeconds: 40 },
     metric: (pred: string[], gold: string[]) => (pred.join() === gold.join() ? 1 : 0),
     baselines: { rules: (input: string) => input.split(' ') },
     gate: { floors: 'promoted', noise: 0.05 },
+    parity: { tolerance: 1e-3 },
   } as const
 
   it('returns its argument unchanged', () => {
@@ -56,6 +64,31 @@ describe('defineEval', () => {
 
   it('infers the output type from the metric', () => {
     expectTypeOf(defineEval(evaluation)).toEqualTypeOf<EvalDefinition<string[]>>()
+  })
+
+  it('types the decode step from the raw head output to the result', () => {
+    const decoded = defineEval({ ...evaluation, decode: (raw: readonly string[]) => raw.toSorted() })
+    expectTypeOf(decoded).toEqualTypeOf<EvalDefinition<string[], string, readonly string[]>>()
+  })
+
+  it.each([
+    ['train', { ...evaluation.sets, train: 'data/train.jsonl' }],
+    ['dev', { ...evaluation.sets, dev: 'bench/dev/*.jsonl' }],
+    ['test', { ...evaluation.sets, test: { kind: 'sealed', path: 'bench/test/*.jsonl' } }],
+  ] as const)('throws DEFINE_SET_FOLDER when %s is outside its folder', (set, sets) => {
+    const define = () => defineEval({ ...evaluation, sets })
+    expect(define).toThrow(GpuEngineError)
+    expect(define).toThrow(`DEFINE_SET_FOLDER: sets.${set}`)
+  })
+})
+
+describe('loadModel', () => {
+  it('types the model from the definition it is given', () => {
+    expectTypeOf(loadModel<typeof tagModel>).returns.resolves.toEqualTypeOf<Model<typeof tagModel>>()
+    expectTypeOf<Parameters<Model<typeof tagModel>['run']>>().toEqualTypeOf<[input: ModelInput]>()
+    expectTypeOf<Awaited<ReturnType<Model<typeof tagModel>['run']>>>().toEqualTypeOf<
+      RunResult<('start' | 'inside' | 'none')[]>
+    >()
   })
 })
 

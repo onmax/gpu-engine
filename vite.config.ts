@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite-plus'
+import { configDefaults } from 'vite-plus/test/config'
 
 // Vite+ (`vp`) reads this file for format, lint, pack, test and tasks.
 export default defineConfig({
@@ -13,12 +14,15 @@ export default defineConfig({
     options: { typeAware: true, typeCheck: true },
   },
   pack: {
-    entry: ['src/index.ts'],
+    // Named entries: the runtime, the Node harness and the CLI executable (its source keeps the shebang).
+    entry: { index: 'src/index.ts', harness: 'src/harness/index.ts', cli: 'src/cli/bin.ts' },
     format: ['esm'],
     dts: true,
   },
   test: {
     include: ['test/**/*.test.ts'],
+    // WGSL tests need an adapter; they run only through `pnpm test:gpu` (GPU_ENGINE_GPU=1).
+    exclude: process.env.GPU_ENGINE_GPU === '1' ? configDefaults.exclude : [...configDefaults.exclude, 'test/gpu/**'],
   },
   run: {
     tasks: {

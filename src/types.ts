@@ -1,0 +1,514 @@
+// Every public and shared type. SPEC.md is the source of truth; units append here when they add a shared shape.
+
+import type { DiagnosticCode } from './errors.ts'
+
+// ---------------------------------------------------------------------------
+// Model definition (SPEC.md sections 4, 5, 11)
+
+/** One feature row computed for every token by the shared featurizer. */
+export type FeatureRow =
+  | { readonly kind: 'shape' }
+  | { readonly kind: 'hash'; readonly buckets: number; readonly k: number }
+  | { readonly kind: 'flag'; readonly name: string }
+
+/** Token input: the text is split into at most `max` tokens, each with the given feature rows. */
+export interface TokensInput {
+  readonly kind: 'tokens'
+  readonly max: number
+  readonly rows: readonly FeatureRow[]
+}
+
+/** The closed layer catalog of the first version. */
+export type LayerKind = 'embed' | 'conv' | 'biScan' | 'dense'
+
+export type Activation = 'relu' | 'tanh' | 'none'
+
+export interface EmbedLayer {
+  readonly kind: 'embed'
+  readonly size: number
+}
+
+export interface ConvLayer {
+  readonly kind: 'conv'
+  readonly taps: number
+}
+
+export interface BiScanLayer {
+  readonly kind: 'biScan'
+  readonly size: number
+}
+
+export interface DenseLayer {
+  readonly kind: 'dense'
+  readonly size: number
+  readonly activation: Activation
+}
+
+export type Layer = EmbedLayer | ConvLayer | BiScanLayer | DenseLayer
+
+export type HeadKind = 'tag' | 'pooled' | 'retrieve'
+
+/** A label for every token. */
+export interface TagHead<Labels extends readonly string[] = readonly string[]> {
+  readonly kind: 'tag'
+  readonly labels: Labels
+}
+
+/** One class for the whole input. */
+export interface PooledClassHead<Labels extends readonly string[] = readonly string[]> {
+  readonly kind: 'pooled'
+  readonly labels: Labels
+}
+
+/** A fixed number of values for the whole input. */
+export interface PooledValuesHead {
+  readonly kind: 'pooled'
+  readonly outputs: number
+}
+
+/** One score for the input against each row of a table, through one shared tower. */
+export interface RetrieveHead {
+  readonly kind: 'retrieve'
+  readonly size: number
+}
+
+export type Head = TagHead | PooledClassHead | PooledValuesHead | RetrieveHead
+
+/** int6 quantization-aware training, starting at `qatFrom` (a share of the run, 0 to 1). */
+export interface Int6Quantization {
+  readonly kind: 'int6'
+  readonly qatFrom: number
+}
+
+export interface Budgets {
+  readonly brotliBytes: number
+  readonly macsPerToken: number
+}
+
+export interface ModelDefinition {
+  readonly name: string
+  readonly input: TokensInput
+  readonly net: readonly Layer[]
+  readonly head: Head
+  readonly quant?: Int6Quantization
+  readonly budgets: Budgets
+}
+
+/** The part of a definition the weights file carries and hashes. Budgets are not part of it. */
+export type CanonicalDefinition = Omit<ModelDefinition, 'budgets'>
+
+/** The raw output a head produces, inferred from the definition: labels type the result. */
+export type HeadOutput<H extends Head> =
+  H extends TagHead<infer Labels>
+    ? Labels[number][]
+    : H extends PooledClassHead<infer Labels>
+      ? Labels[number]
+      : number[]
+
+export type ModelOutput<D extends ModelDefinition> = HeadOutput<D['head']>
+
+// ---------------------------------------------------------------------------
+// Featurizer (plan 3.2, owned by K1)
+
+/** What a model runs on: text, or text with one boolean per token for each declared flag. */
+export type ModelInput =
+  | string
+  | { readonly text: string; readonly flags?: Readonly<Record<string, readonly boolean[]>> }
+
+export interface Token {
+  readonly text: string
+  readonly start: number
+  readonly end: number
+}
+
+/** The block of embedding rows and slots one feature row owns. */
+export interface FeatureBlock {
+  readonly feature: FeatureRow
+  /** First embedding row of this block. */
+  readonly row: number
+  readonly rows: number
+  /** First slot of this block in a token's slot list. */
+  readonly slot: number
+  readonly slots: number
+}
+
+export interface RowLayout {
+  /** Slots per token. */
+  readonly slots: number
+  /** Embedding rows in total. */
+  readonly rows: number
+  readonly blocks: readonly FeatureBlock[]
+}
+
+/** Featurizer output: `rows[t * slots + s]` is an embedding row index, `-1` for an empty slot. */
+export interface FeatureRows {
+  readonly count: number
+  readonly slots: number
+  readonly rows: Int32Array
+}
+
+/** A seeded source of uniform numbers in [0, 1). */
+export type Random = () => number
+
+// ---------------------------------------------------------------------------
+// Plan and ops (plan 3.3, K2 and K3; contracts in src/kit/ops.ts)
+
+/** Everything one op can be planned from: a layer or a head. */
+export type OpSpec = Layer | Head
+
+export type OpKind = OpSpec['kind']
+
+/** A tensor shape an op asks for, before the plan places it. */
+export interface TensorShape {
+  readonly name: string
+  readonly shape: readonly number[]
+}
+
+/** A tensor placed in the one `Float32Array` of all parameters. */
+export interface TensorSpec extends TensorShape {
+  readonly offset: number
+  readonly length: number
+}
+
+export interface OpPlan<S extends OpSpec = OpSpec> {
+  readonly index: number
+  readonly spec: S
+  readonly inWidth: number
+  readonly outWidth: number
+  readonly tensors: readonly TensorSpec[]
+  /** Multiply-adds per token. */
+  readonly macs: number
+}
+
+export interface ModelPlan {
+  readonly definition: CanonicalDefinition
+  readonly layout: RowLayout
+  /** Net layers in order, then the head's op. */
+  readonly ops: readonly OpPlan[]
+  /** Parameter count: the length of the weights array. */
+  readonly size: number
+  readonly macsPerToken: number
+  readonly slots: number
+  readonly rows: number
+  readonly maxTokens: number
+  /** Width of the logits per token (per input for pooled and retrieve heads). */
+  readonly outWidth: number
+  /** Definition hash, as written in the weights file header. */
+  readonly hash: string
+}
+
+// ---------------------------------------------------------------------------
+// Weights format (plan 3.4, K2)
+
+/** One tensor as stored: int6 levels (-31..31) with a scale, or raw float32 values. */
+export interface EncodedTensor {
+  readonly name: string
+  readonly shape: readonly number[]
+  readonly bitWidth: 6 | 32
+  readonly scale: number
+  readonly values: Int8Array | Float32Array
+}
+
+/** A decoded weights file. `encode(decode(bytes))` is byte-identical. */
+export interface WeightsFile {
+  readonly version: number
+  readonly hash: string
+  readonly definition: CanonicalDefinition
+  readonly tensors: readonly EncodedTensor[]
+}
+
+// ---------------------------------------------------------------------------
+// Evaluation and data (plan 3.8, 3.9; SPEC.md sections 6, 7, 11)
+
+/** A test set that only `promote` may read. */
+export interface SealedSet {
+  readonly kind: 'sealed'
+  readonly path: string
+}
+
+export type SetKind = 'train' | 'dev' | 'test'
+
+export interface EvalSets {
+  readonly train: string
+  readonly dev: string
+  readonly test: SealedSet
+}
+
+/** Gold in the shape of the head: tags per token, one label, values, or table row ids. */
+export type Gold = readonly string[] | string | readonly number[]
+
+/** One data row. Scores compare against `expect` when present, else against `decode(gold)`. */
+export interface Example<Output = unknown> {
+  readonly input: ModelInput
+  readonly gold: Gold
+  readonly expect?: Output
+  readonly group?: string
+}
+
+/** Generates the examples of one set from a seeded random source. */
+export type DatasetGenerator<Output = unknown> = (random: Random) => readonly Example<Output>[]
+
+export interface DatasetDefinition<Output = unknown> {
+  readonly seed: number
+  readonly minSize: Readonly<Record<SetKind, number>>
+  readonly generate?: Readonly<Record<SetKind, DatasetGenerator<Output>>>
+  /** Words that must not be shared by sets (`DATA_VOCAB_SHARED`). */
+  readonly vocabulary?: (example: Example<Output>) => readonly string[]
+}
+
+export interface TrainOptions {
+  readonly seeds: readonly number[]
+  readonly epochs: number
+  readonly batch: number
+  readonly learningRate: number
+  /** Share of the planned steps spent on linear warm-up, 0 to 1. */
+  readonly warmup: number
+  /** Wall-clock budget for all seeds together. */
+  readonly budgetSeconds: number
+}
+
+export interface EvalGate {
+  readonly floors: 'promoted'
+  readonly noise: number
+}
+
+export interface ParityOptions {
+  /** Largest allowed absolute logit difference between CPU and WGSL. */
+  readonly tolerance: number
+}
+
+export interface ShipOptions {
+  readonly brotliBytes: number
+  readonly files: readonly string[]
+}
+
+export interface EvalDefinition<Output = unknown, Input = string, Raw = unknown> {
+  readonly sets: EvalSets
+  readonly data: DatasetDefinition<Output>
+  readonly train: TrainOptions
+  readonly metric: (pred: Output, gold: Output) => number
+  /** Turns the head output (or gold in the same shape) into the typed result. */
+  readonly decode?: (raw: Raw, input: Input) => Output
+  readonly baselines: Readonly<Record<string, (input: Input) => Output>>
+  readonly gate: EvalGate
+  readonly parity: ParityOptions
+  readonly ship?: ShipOptions
+  /** Table rows for a retrieve head, `{ id, text }` per line. An input, not a split. */
+  readonly table?: string
+}
+
+/** A loaded model package: the folder, its two files and their default exports. */
+export interface Project {
+  readonly dir: string
+  readonly modelFile: string
+  readonly evalFile: string
+  readonly model: ModelDefinition
+  readonly evaluation: EvalDefinition
+}
+
+// ---------------------------------------------------------------------------
+// Training (plan 3.11, T1)
+
+export interface TrainResult {
+  readonly plan: ModelPlan
+  /** The chosen checkpoint, already quantized when the definition has `quant`. */
+  readonly weights: Float32Array
+  readonly seed: number
+  readonly checkpoint: 'best' | 'last'
+  readonly steps: number
+  readonly seconds: number
+  readonly stoppedBy: 'epochs' | 'budget'
+  /** Dev score per seed, on quantized weights. */
+  readonly devBySeed: Readonly<Record<string, number>>
+}
+
+// ---------------------------------------------------------------------------
+// Runtime (plan 3.5, SPEC.md section 9)
+
+export type Backend = 'webgpu' | 'cpu'
+
+export type BackendRequest = 'auto' | Backend
+
+/** A diagnostic: a code with why and fix, and a message that names files and counts, never examples. */
+export interface Diagnostic {
+  readonly code: DiagnosticCode
+  readonly message: string
+  readonly why: string
+  readonly fix: string
+  readonly file?: string
+  readonly line?: number
+}
+
+/** A run-time failure. */
+export type RunError = Diagnostic
+
+/** Run-time results never throw: `[error, undefined]` or `[undefined, data]`. */
+export type RunResult<Data> = readonly [error: RunError, data: undefined] | readonly [error: undefined, data: Data]
+
+/** What `inspect()` reports about the last run. */
+export interface Inspection {
+  readonly backend: Backend
+  readonly reason: string
+  readonly bytes: number
+  readonly macs: number
+}
+
+/** Which backend would run, before anything loads. */
+export interface Availability {
+  readonly backend: Backend
+  readonly reason: string
+}
+
+export interface TableRow {
+  readonly id: string
+  readonly text: string
+}
+
+export interface LoadOptions<D extends ModelDefinition = ModelDefinition> {
+  readonly backend: BackendRequest
+  /**
+   * The definition the weights were trained from. It types the result (the head labels), and the loader checks
+   * that its hash matches the file (`WEIGHTS_DEFINITION_MISMATCH`). Without it the result is untyped.
+   */
+  readonly definition?: D
+  /** A WebGPU entry point for hosts without `navigator.gpu`, such as Node with the `webgpu` package. */
+  readonly gpu?: GPU
+  /** Rows a retrieve head scores the input against. */
+  readonly table?: readonly TableRow[]
+}
+
+export interface AvailabilityOptions {
+  readonly gpu?: GPU
+}
+
+export interface Model<D extends ModelDefinition = ModelDefinition> {
+  run(input: ModelInput): Promise<RunResult<ModelOutput<D>>>
+  inspect(): Inspection
+}
+
+// ---------------------------------------------------------------------------
+// Harness files (plan 3.10, 3.11)
+
+export type CommandName = 'new' | 'loop' | 'promote' | 'parity' | 'inspect' | 'doctor'
+
+/** Created once per CLI call in src/cli/main.ts and passed to every harness step. */
+export interface CommandContext {
+  readonly command: CommandName
+  /** The model package folder: `--dir`, else the working directory. */
+  readonly dir: string
+  readonly positionals: readonly string[]
+  readonly flags: Readonly<Record<string, string | boolean>>
+  readonly print: (line: string) => void
+  readonly printError: (line: string) => void
+}
+
+/** A harness command. Resolves to the process exit code. */
+export type Command = (ctx: CommandContext) => Promise<number>
+
+/** Scores for one named set: the model, each baseline and the oracle, in one row. Aggregates only. */
+export interface SetScores {
+  readonly examples: number
+  readonly model: number
+  readonly baselines: Readonly<Record<string, number>>
+  readonly oracle: number
+}
+
+/** Set name (one file = one named set) to its scores. */
+export type ScoreTable = Readonly<Record<string, SetScores>>
+
+export interface GateLine {
+  readonly name: string
+  readonly pass: boolean
+  readonly detail: string
+  readonly code?: DiagnosticCode
+}
+
+export type SealLevel = 1 | 2 | 3
+
+export interface PromotedEntry {
+  readonly at: string
+  readonly commit: string
+  readonly weights: string
+  readonly definition: string
+  readonly dev: Readonly<Record<string, number>>
+  readonly test: Readonly<Record<string, number>>
+}
+
+export interface GateFile {
+  readonly level: SealLevel
+  readonly promoted: PromotedEntry | null
+}
+
+/** One row of `tries.jsonl`. The key list is closed and holds dev scores only. */
+export interface TriesRow {
+  readonly at: string
+  readonly commit: string
+  readonly dirty: boolean
+  readonly idea: string
+  readonly status: 'kept' | 'dropped' | null
+  readonly definition: string
+  readonly seeds: readonly number[]
+  readonly dev: Readonly<Record<string, number>>
+  readonly devScore: number
+  readonly devSpread: number
+  readonly brotliBytes: number
+  readonly macsPerToken: number
+  readonly trainSeconds: number
+  readonly gate: 'pass' | 'fail'
+}
+
+/** One row of `reads.jsonl`. `examples` rows are counted reads of the test set. */
+export interface ReadsRow {
+  readonly at: string
+  readonly kind: 'digest' | 'examples'
+  readonly command: CommandName
+  readonly commit: string
+  readonly files: readonly string[]
+  readonly examples: number
+  readonly outcome: 'ok' | 'failed'
+}
+
+export interface SetData {
+  readonly sha256: string
+  readonly examples: number
+}
+
+export interface Report {
+  readonly name: string
+  readonly date: string
+  readonly commit: string
+  readonly definition: string
+  readonly weights: { readonly sha256: string; readonly bytes: number; readonly brotliBytes: number }
+  readonly params: number
+  readonly macsPerToken: number
+  readonly train: {
+    readonly seeds: readonly number[]
+    readonly chosenSeed: number
+    readonly checkpoint: 'best' | 'last'
+    readonly steps: number
+    readonly seconds: number
+    readonly devBySeed: Readonly<Record<string, number>>
+  }
+  /** Per split kind, per named set: file hash and example count. */
+  readonly data: Readonly<Record<SetKind, Readonly<Record<string, SetData>>>>
+  readonly dev: ScoreTable
+  readonly test: ScoreTable
+  readonly gate: readonly GateLine[]
+  readonly testReads: number
+  readonly level: SealLevel
+}
+
+export interface ParityFile {
+  readonly date: string
+  readonly weights: string
+  readonly adapter: string
+  readonly tolerance: number
+  readonly fixtures: number
+  readonly trainerCpu: 'identical'
+  readonly maxDifference: number
+  readonly decodeDiffers: number
+  /** `not run` unless a real GPU run is recorded. */
+  readonly realGpu: string
+  /** `not run` unless a real browser run is recorded. */
+  readonly realBrowser: string
+}

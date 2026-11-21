@@ -5,3 +5,4 @@ dist
 .logs
 .cache
 .vite-doctor
+.gpu-engine

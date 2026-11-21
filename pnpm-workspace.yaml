@@ -1,3 +1,6 @@
+packages:
+  - 'examples/*'
+
 trustPolicy: no-downgrade
 trustPolicyExclude:
   # 0.1.1+ carry GitHub Actions provenance but no trusted-publisher record, which 0.1.0 had
@@ -7,6 +10,7 @@ trustPolicyExclude:
 
 allowBuilds:
   esbuild: true
+  webgpu: true
 
 catalogs:
   build:

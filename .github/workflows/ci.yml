@@ -29,6 +29,8 @@ jobs:
           persist-credentials: false
           ref: ${{ inputs.ref || github.sha }}
       - uses: ./.github/actions/setup-pnpm
+      # Names that must stay out of this repository
+      - run: pnpm leak
       # Format, lint and type-aware lint (Oxfmt, Oxlint)
       - run: vp check
       - run: pnpm typecheck
@@ -37,6 +39,8 @@ jobs:
       - run: pnpm test
       # Builds dist and checks the packed package with publint
       - run: pnpm validate
+      # End-to-end milestone checks (SPEC.md section 15). A milestone joins --require in the round it turns green.
+      - run: pnpm milestones --require ""
       # The release publishes this verified build.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

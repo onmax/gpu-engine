@@ -221,7 +221,16 @@ Trainer equals CPU equals WGSL, within a stated tolerance, on fixtures.
 
 ## 11. API sketch
 
-This is a sketch. It is not implemented.
+The types, the diagnostic registry and the CLI dispatcher exist. The behaviour behind them lands milestone by milestone (section 15); until then a call throws `not implemented: <unit>`.
+
+The package has two entry points:
+
+| Entry                | Where it runs   | What it holds                                                                                                  |
+| -------------------- | --------------- | -------------------------------------------------------------------------------------------------------------- |
+| `gpu-engine`         | Browser or Node | `defineModel`, `defineEval`, `defineDataset`, the builders, `tokenize`, `loadModel`, `availability`, the types |
+| `gpu-engine/harness` | Node only       | The commands, `loadProject`, `train`, `plan`, `forward`, and the weights format (`encode`, `decode`)           |
+
+Nothing reachable from `gpu-engine` imports a `node:` module. The `gpu-engine` executable is the CLI below.
 
 ```ts
 // my-model.model.ts
@@ -237,23 +246,44 @@ export default defineModel({
 })
 
 // my-model.eval.ts
+import { defineDataset, defineEval, sealed } from 'gpu-engine'
+
 export default defineEval({
   sets: { train: 'data/train/*.jsonl', dev: 'data/dev/*.jsonl', test: sealed('data/test/*.jsonl') },
+  data: defineDataset({
+    seed: 1,
+    minSize: { train: 2_000, dev: 300, test: 300 },
+    generate: { train, dev, test }, // optional: seeded generators, each (random) => examples
+    vocabulary: (example) => unitWords(example), // optional: words no two sets may share
+  }),
+  train: { seeds: [1, 2, 3], epochs: 20, batch: 32, learningRate: 0.01, warmup: 0.1, budgetSeconds: 40 },
   metric: (pred, gold) => exactMatch(pred, gold),
+  decode: (raw, input) => toResult(raw, input), // optional: head output to your typed result
   baselines: { rules },
   gate: { floors: 'promoted', noise: 0.05 },
+  parity: { tolerance: 1e-3 },
+  ship: { brotliBytes: 8_000, files: ['dist/index.mjs'] }, // optional
+  table: 'data/table.jsonl', // retrieve heads only
 })
 
 // in an app, browser or Node
-const model = await loadModel(weights, { backend: 'auto' })
+const model = await loadModel(weights, { backend: 'auto', definition }) // also: gpu, table
 const [error, out] = await model.run(input)
 model.inspect() // { backend, reason, bytes, macs }
 ```
+
+Nothing in `defineEval` is defaulted: training, the gate and parity are always written out.
+
+- `sets` MUST point inside `data/train/`, `data/dev/` and `data/test/`; any other folder throws `DEFINE_SET_FOLDER` at define time. One file is one named set.
+- A data row is one JSON object per line: `{ "input": text | { text, flags }, "gold": tags[] | label | number[] | rowId[], "expect"?: result, "group"?: string }`. `flags` holds one boolean per token for each declared flag row.
+- Scores sit in one table per set: the model is `metric(decode(model(input)), expect ?? decode(gold))`, each baseline is `metric(baseline(input), ...)`, and the oracle is `metric(decode(gold), ...)`, the ceiling the decode step allows.
+- `loadModel(weights, options)` never rejects. `options.backend` is `'auto' | 'webgpu' | 'cpu'`. `definition` types the result and is checked against the hash in the file. `gpu` is a WebGPU entry point for hosts without `navigator.gpu`, such as Node with the `webgpu` package. `table` holds the `{ id, text }` rows a retrieve head scores against.
 
 ```sh
 gpu-engine new my-model --head tag     # package, AGENTS.md, SPEC.md, skill
 gpu-engine loop --log "hidden 12"      # data, train, dev benchmark, appends a try
 gpu-engine promote                     # the only command that reads the test set
+gpu-engine promote --verify            # the CI gate: checks the promotion without reading test data
 gpu-engine parity                      # trainer = CPU = WGSL
 gpu-engine inspect "some input text"   # tokens, features, tags, decoded result, backend
 gpu-engine doctor                      # diagnostic codes, each with a fix
@@ -264,7 +294,7 @@ API style rules:
 - `defineX()` functions are plain functions. They know nothing about the host app.
 - The public surface stays small.
 - Results are `[error, data]` and never throw at run time. Definition errors throw at define time.
-- Diagnostic codes are named `<PREFIX>_<WHAT_FAILED>`, for example `DATA_SPLIT_OVERLAP`. Each has a why and a fix.
+- Diagnostic codes are named `<PREFIX>_<WHAT_FAILED>`, for example `DATA_SPLIT_OVERLAP`. Each has a why and a fix, registered in `src/errors.ts`.
 - Types are inferred from the definition. The labels of a head type the result.
 - `inspect` shows what would happen before or after it happens.
 
