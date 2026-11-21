@@ -150,8 +150,24 @@ export const diagnostics = {
     fix: 'Set `GPU_ENGINE_TEST_KEY` in the CI secret store. The key never goes into the repository.',
   },
   SEAL_KEY_INVALID: {
-    why: 'The key does not decrypt the sealed test set.',
+    why: 'The key is not 64 hex characters, or it does not decrypt the sealed test set.',
     fix: 'Set `GPU_ENGINE_TEST_KEY` to the key written by `gpu-engine promote --seal`.',
+  },
+  SEAL_REFUSED: {
+    why: '`promote --seal` cannot seal this package: it is already at level 3, a sealed file or `.github/workflows/promote.yml` already exists, or the key path is inside the working tree or names a file that exists.',
+    fix: 'Seal once per package. Pass `--key-out` with a new file outside the repository, and move an existing promote workflow aside first.',
+  },
+  SEAL_PLAINTEXT_FOUND: {
+    why: 'The package is sealed at level 3, but a plaintext test file is in the test folder, where any agent can read it.',
+    fix: 'Delete the plaintext file. The sealed `.enc` file beside it holds the test set, and only the promote workflow in CI decrypts it.',
+  },
+  SEAL_LOCK_INVALID: {
+    why: 'The test entry of `data.lock.json` does not describe the sealed files: it is missing, names a file that is not sealed, or lacks a `plaintext` hash. A sealed set cannot be fingerprinted again without the key.',
+    fix: 'Restore `data.lock.json` and the `.enc` files from the commit that sealed them.',
+  },
+  SEAL_WORKFLOW_MISSING: {
+    why: 'The package is sealed at level 3, but `.github/workflows/promote.yml` is missing or does not run `gpu-engine promote` with `GPU_ENGINE_TEST_KEY`, so nothing can promote it.',
+    fix: 'Restore `.github/workflows/promote.yml` from the commit that sealed the test set.',
   },
   VERIFY_SCORE_CHANGED: {
     why: 'Re-scoring the committed weights on dev does not give the scores in `report.json`.',

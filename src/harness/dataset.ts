@@ -31,6 +31,8 @@ export interface LockedFile {
   readonly sha256: string
   /** Non-empty rows. */
   readonly examples: number
+  /** A sealed test file's: the SHA-256 of the plaintext file it replaced (SPEC.md section 7, Level 3). */
+  readonly plaintext?: string
 }
 
 export interface LockedSet {
@@ -134,8 +136,11 @@ function retrieveGoldProblem(
   return ids === undefined || values.every((id) => typeof id === 'string' && ids.has(id)) ? undefined : 'unknown'
 }
 
-/** Why a decoded row does not fit the head, or `undefined` when it does. */
-function goldProblem(
+/**
+ * Why a decoded row does not fit the head, or `undefined` when it does. `ids` are a retrieve head's table ids. The data
+ * step checks train and dev with it, and `promote` the test rows it reads.
+ */
+export function goldProblem(
   model: ModelDefinition,
   example: Example,
   ids: ReadonlySet<string> | undefined,
@@ -333,18 +338,24 @@ interface TestSet {
 
 /**
  * The test set's facts from its digest. When every test file matches the lock, the lock's fingerprints stand in for
- * the digest's and rows the digest could not decode are not reported (SPEC.md section 6, Datasets).
+ * the digest's and rows the digest could not decode are not reported (SPEC.md section 6, Datasets). Sealed files
+ * take their row counts from the lock, and sealed files without a test entry are `SEAL_LOCK_INVALID` (section 7).
  */
 export function testFacts(pattern: string, digest: SealedDigest, entry: LockedSet | undefined): TestSet {
   const files: Record<string, LockedFile> = {}
   for (const [file, hash] of Object.entries(digest.files)) {
-    files[file] = { sha256: hash, examples: digest.examples[file] ?? 0 }
+    const examples = digest.sealed.includes(file) ? entry?.files[file]?.examples : digest.examples[file]
+    files[file] = { sha256: hash, examples: examples ?? 0 }
   }
   const locked = entry?.fingerprints !== undefined && matchesLock(entry, files) ? entry.fingerprints : undefined
   const source = locked ?? digest.fingerprints
   const names = Object.keys(files).toSorted()
   const spread = (values: readonly string[]) => new Map(values.map((value) => [value, names]))
   const diagnostics: Diagnostic[] = []
+  if (entry === undefined && digest.sealed.length > 0) {
+    const message = `${digest.sealed.join(', ')} ${digest.sealed.length === 1 ? 'is' : 'are'} sealed, and ${LOCK_FILE} has no test entry with their fingerprints`
+    diagnostics.push(diagnostic('SEAL_LOCK_INVALID', message, { file: LOCK_FILE }))
+  }
   if (locked === undefined) {
     for (const file of names) {
       const invalid = digest.invalid[file] ?? 0
@@ -466,7 +477,10 @@ function lockedSet(value: unknown, kind: SetKind | 'table'): LockedSet | undefin
   for (const [file, entry] of Object.entries(value.files)) {
     if (!isRecord(entry) || typeof entry.sha256 !== 'string' || !/^[0-9a-f]{64}$/u.test(entry.sha256)) return undefined
     if (typeof entry.examples !== 'number' || !Number.isInteger(entry.examples) || entry.examples < 0) return undefined
-    files[file] = { sha256: entry.sha256, examples: entry.examples }
+    const { plaintext } = entry
+    if (plaintext !== undefined && (typeof plaintext !== 'string' || !/^[0-9a-f]{64}$/u.test(plaintext)))
+      return undefined
+    files[file] = { sha256: entry.sha256, examples: entry.examples, ...(plaintext === undefined ? {} : { plaintext }) }
   }
   if (kind !== 'test') return { files }
   const prints = value.fingerprints
@@ -507,7 +521,9 @@ export function lockText(lock: DataLock): string {
     const files: Record<string, LockedFile> = {}
     for (const file of Object.keys(entry.files).toSorted()) {
       const locked = entry.files[file]
-      if (locked !== undefined) files[file] = { sha256: locked.sha256, examples: locked.examples }
+      if (locked === undefined) continue
+      const { sha256: hash, examples, plaintext } = locked
+      files[file] = plaintext === undefined ? { sha256: hash, examples } : { sha256: hash, examples, plaintext }
     }
     const prints = entry.fingerprints
     ordered[kind] =

@@ -2,7 +2,7 @@
 // The guard (sealed.ts) claims the one handle that opens test files when it loads; a second claim throws, so no other
 // module can open the test folder through this file (SPEC.md section 7, Reads and digests).
 
-import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { engineError } from '../errors.ts'
 import type { Example, Gold, ModelInput, Project } from '../types.ts'
@@ -66,7 +66,7 @@ export async function readDataBytes(project: Pick<Project, 'dir'>, path: string)
 export async function writeDataFile(
   project: Pick<Project, 'dir'>,
   path: string,
-  text: string,
+  text: string | Uint8Array,
   mode: 'create' | 'replace',
 ): Promise<void> {
   if (mode === 'replace') await refuseTestPath(project, path)
@@ -187,6 +187,8 @@ export async function readExamples(project: Pick<Project, 'dir'>, path: string):
 /** The handle that opens files inside the test folder. Only the guard holds it. */
 export interface TestFiles {
   read(project: Pick<Project, 'dir'>, path: string): Promise<Uint8Array>
+  /** Deletes a test file: `promote --seal` removes the plaintext once its sealed copy is written. */
+  remove(project: Pick<Project, 'dir'>, path: string): Promise<void>
 }
 
 let testFilesClaimed = false
@@ -197,5 +199,8 @@ export function claimTestFiles(): TestFiles {
     throw engineError('DATA_TEST_READ', 'the test folder handle is already held by the guard in src/harness/sealed.ts')
   }
   testFilesClaimed = true
-  return { read: (project, path) => readFile(resolve(project.dir, path)) }
+  return {
+    read: (project, path) => readFile(resolve(project.dir, path)),
+    remove: (project, path) => rm(resolve(project.dir, path)),
+  }
 }

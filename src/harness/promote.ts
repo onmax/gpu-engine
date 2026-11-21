@@ -8,14 +8,12 @@ import { basename, dirname, extname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { diagnostic, engineError, formatDiagnostic, GpuEngineError } from '../errors.ts'
 import { plan as planOf } from '../kit/plan.ts'
-import { tokenize } from '../kit/tokenize.ts'
 import { decode, dequantize } from '../kit/weights.ts'
 import type {
   CommandContext,
   Diagnostic,
   Example,
   GateFile,
-  ModelDefinition,
   ModelPlan,
   ParityFile,
   Project,
@@ -24,10 +22,10 @@ import type {
   ScoreTable,
   SetKind,
 } from '../types.ts'
-import { checkData, LOCK_FILE, parseLock, runDataStep, SET_KINDS, setPattern } from './dataset.ts'
+import { checkData, goldProblem, LOCK_FILE, parseLock, runDataStep, SET_KINDS, setPattern } from './dataset.ts'
 import type { DataLock } from './dataset.ts'
 import { evaluate } from './evaluate.ts'
-import { brotliSize, formatGateLine, GATE_FILE, gateLines, gatePasses, readGateFile } from './gate.ts'
+import { brotliSize, formatGateLine, GATE_FILE, gateLines, gatePasses, gateText, readGateFile } from './gate.ts'
 import { listSetFiles, readDataFile, readExamples } from './io.ts'
 import { formatTable, lockHashes, readCandidate, staleReason } from './loop.ts'
 import { loadProject } from './project.ts'
@@ -45,7 +43,7 @@ import {
   WEIGHTS_MODULE_FILE,
   weightsPath,
 } from './report.ts'
-import { sealTestSet } from './seal.ts'
+import { isSealed, levelAgrees, lockBeforeSeal, sealKey, sealTestSet } from './seal.ts'
 import { inputText, normalize, readSealed, scanTestReferences } from './sealed.ts'
 
 const READS_FILE = 'reads.jsonl'
@@ -133,34 +131,21 @@ function screened(error: unknown, scan: (texts: readonly string[]) => number): u
   return found === 0 ? error : leaked(found, 'an error message')
 }
 
-/** Why a test row's gold does not fit the head, or `undefined` when it does. */
-function goldProblem(model: ModelDefinition, example: Example): 'invalid' | 'unknown' | undefined {
-  const { head } = model
-  const { gold } = example
-  if (head.kind === 'retrieve') return typeof gold !== 'string' && gold.length > 0 ? undefined : 'invalid'
-  if ('outputs' in head) {
-    if (typeof gold === 'string') return 'invalid'
-    const values: readonly unknown[] = gold
-    return values.length === head.outputs && values.every((value) => Number.isFinite(value)) ? undefined : 'invalid'
-  }
-  const known = new Set<string>(head.labels)
-  if (head.kind === 'pooled') {
-    if (typeof gold !== 'string') return 'invalid'
-    return known.has(gold) ? undefined : 'unknown'
-  }
-  if (typeof gold === 'string') return 'invalid'
-  const labels: readonly unknown[] = gold
-  if (labels.length !== tokenize(inputText(example.input)).length) return 'invalid'
-  return labels.every((label) => typeof label === 'string' && known.has(label)) ? undefined : 'unknown'
-}
-
 const rows = (total: number) => `${total} ${total === 1 ? 'row' : 'rows'}`
 
-/** `DATA_ROW_INVALID` and `DATA_LABEL_UNKNOWN` for test rows whose gold does not fit the head: set and count only. */
-function checkTestRows(model: ModelDefinition, sets: Readonly<Record<string, readonly Example[]>>): Diagnostic[] {
+/**
+ * `DATA_ROW_INVALID` and `DATA_LABEL_UNKNOWN` for test rows whose gold does not fit the head, by the rules the data step
+ * applies to train and dev (a retrieve head's gold ids against the table): set and count only.
+ */
+function checkTestRows(project: Project, sets: Readonly<Record<string, readonly Example[]>>): Diagnostic[] {
+  const ids = project.table === undefined ? undefined : new Set(project.table.map((row) => row.id))
+  const outside =
+    project.model.head.kind === 'retrieve'
+      ? 'a gold id that names no row of the table'
+      : 'a gold label outside the head'
   const found: Diagnostic[] = []
   for (const [set, examples] of Object.entries(sets)) {
-    const problems = examples.map((example) => goldProblem(model, example))
+    const problems = examples.map((example) => goldProblem(project.model, example, ids))
     const invalid = problems.filter((problem) => problem === 'invalid').length
     const unknown = problems.filter((problem) => problem === 'unknown').length
     if (invalid > 0) {
@@ -168,16 +153,73 @@ function checkTestRows(model: ModelDefinition, sets: Readonly<Record<string, rea
         diagnostic('DATA_ROW_INVALID', `test set ${set}: ${rows(invalid)} with gold not in the shape of the head`),
       )
     }
-    if (unknown > 0) {
-      found.push(
-        diagnostic('DATA_LABEL_UNKNOWN', `test set ${set}: ${rows(unknown)} with a gold label outside the head`),
-      )
-    }
+    if (unknown > 0) found.push(diagnostic('DATA_LABEL_UNKNOWN', `test set ${set}: ${rows(unknown)} with ${outside}`))
   }
   return found
 }
 
-/** Scores the test sets. A throw from the user's metric, decode or baselines keeps only the set and its row count. */
+/** The `console` methods that print. */
+const printingMethods = [
+  'log',
+  'info',
+  'warn',
+  'error',
+  'debug',
+  'trace',
+  'dir',
+  'dirxml',
+  'table',
+  'group',
+  'groupCollapsed',
+  'assert',
+  'count',
+  'timeLog',
+  'timeEnd',
+] as const
+
+/**
+ * Runs `score` with every `console` printing method and `process.stdout.write` and `process.stderr.write` replaced by
+ * functions that write nothing and count the attempt, and restores them after. Returns the result and the attempts.
+ */
+function muted<T>(score: () => T): { readonly result: T; readonly attempts: number } {
+  let attempts = 0
+  const restore: (() => void)[] = []
+  const replace = (target: object, key: string, value: unknown) => {
+    const own = Object.getOwnPropertyDescriptor(target, key)
+    Object.defineProperty(target, key, {
+      value,
+      writable: true,
+      configurable: true,
+      enumerable: own?.enumerable ?? false,
+    })
+    restore.push(() => {
+      if (own === undefined) Reflect.deleteProperty(target, key)
+      else Object.defineProperty(target, key, own)
+    })
+  }
+  const swallow = () => {
+    attempts++
+  }
+  const swallowWrite = (...args: unknown[]) => {
+    attempts++
+    const callback = args.at(-1)
+    if (typeof callback === 'function') queueMicrotask(() => Reflect.apply(callback, undefined, []))
+    return true
+  }
+  try {
+    for (const method of printingMethods) replace(console, method, swallow)
+    replace(process.stdout, 'write', swallowWrite)
+    replace(process.stderr, 'write', swallowWrite)
+    return { result: score(), attempts }
+  } finally {
+    for (const undo of restore.toReversed()) undo()
+  }
+}
+
+/**
+ * Scores the test sets with the package's output muted. A throw from the user's metric, decode or baselines keeps only
+ * the set and its row count; any attempt to print is `DATA_TEST_PRINTED` with the set and the count of attempts.
+ */
 function scoreTestSets(
   project: Project,
   weights: Float32Array,
@@ -185,17 +227,30 @@ function scoreTestSets(
 ): ScoreTable {
   const table: Record<string, ScoreTable[string]> = {}
   for (const [set, examples] of Object.entries(sets)) {
-    let scored: ScoreTable
-    try {
-      scored = evaluate(project, weights, { [set]: examples })
-    } catch {
+    let failed = false
+    const { result, attempts } = muted(() => {
+      try {
+        return evaluate(project, weights, { [set]: examples })
+      } catch {
+        failed = true
+        return undefined
+      }
+    })
+    if (attempts > 0) {
+      const times = `${attempts} ${attempts === 1 ? 'time' : 'times'}`
+      throw engineError(
+        'DATA_TEST_PRINTED',
+        `metric, decode or a baseline tried to print ${times} while test set ${set} was scored; nothing was printed`,
+      )
+    }
+    if (failed || result === undefined) {
       // The original error can quote a test example, so only the set and its size leave this function.
       throw engineError(
         'PROMOTE_SCORE_FAILED',
         `metric, decode or a baseline threw while scoring test set ${set} (${examples.length} rows)`,
       )
     }
-    Object.assign(table, scored)
+    Object.assign(table, result)
   }
   return table
 }
@@ -207,10 +262,6 @@ function modelColumn(table: ScoreTable): Record<string, number> {
 function spread(devBySeed: Readonly<Record<string, number>>): number {
   const scores = Object.values(devBySeed)
   return scores.length === 0 ? 0 : Math.max(...scores) - Math.min(...scores)
-}
-
-function gateText(gate: GateFile): string {
-  return `${JSON.stringify(gate, null, 2)}\n`
 }
 
 /** `parity.json` when it was measured on these weights, else `null`. */
@@ -243,6 +294,8 @@ async function writeText(project: Project, path: string, content: string | Uint8
 }
 
 async function promote(ctx: CommandContext, project: Project): Promise<number> {
+  // Level 3: CI and the key before anything else (SPEC.md section 7, Level 3).
+  const key = (await isSealed(project, (await readGateFile(project)).level)) ? sealKey(process.env) : undefined
   const modelPlan = planOf(project.model)
   if (printDiagnostics(ctx, await scanTestReferences(project.dir))) return 1
   const { candidate, bytes } = await readCandidate(project)
@@ -255,10 +308,10 @@ async function promote(ctx: CommandContext, project: Project): Promise<number> {
   const gate = await readGateFile(project)
 
   // The one counted read. From here every printed line, written file and error message is scanned first.
-  const testSets = await readSealed(ctx, project)
+  const testSets = await readSealed(ctx, project, key)
   const scan = testInputScanner(testSets)
   try {
-    if (printDiagnostics(ctx, checkTestRows(project.model, testSets))) return 1
+    if (printDiagnostics(ctx, checkTestRows(project, testSets))) return 1
     const test = scoreTestSets(project, weights, testSets)
     const brotliBytes = brotliSize(bytes)
     const data = lockData(step.lock)
@@ -405,8 +458,12 @@ async function readDevSets(project: Project): Promise<Record<string, Example[]>>
   return sets
 }
 
-/** Files whose hash in `data.lock.json` is not the one `report.json` recorded, with what differs. */
-function dataAgainstReport(report: Report, lock: DataLock): Diagnostic[] {
+/**
+ * Files whose hash in `data.lock.json` is not the one `report.json` recorded, with what differs. A report written
+ * before the seal is compared with each sealed file's plaintext hash (SPEC.md section 7, Level 3).
+ */
+function dataAgainstReport(report: Report, sealedLock: DataLock): Diagnostic[] {
+  const lock = report.level === 3 ? sealedLock : lockBeforeSeal(sealedLock)
   const found: Diagnostic[] = []
   for (const kind of SET_KINDS) {
     const recorded = report.data[kind]
@@ -472,7 +529,7 @@ function sameScores(a: Readonly<Record<string, number>>, b: Readonly<Record<stri
 
 /** The first field where `gate.json` disagrees with the report, or `undefined`. */
 function gateDifference(gate: GateFile, report: Report): string | undefined {
-  if (gate.level !== report.level) return `level ${gate.level}, ${REPORT_FILE} says ${report.level}`
+  if (!levelAgrees(gate.level, report.level)) return `level ${gate.level}, ${REPORT_FILE} says ${report.level}`
   if (gate.promoted === null) return 'promoted is null'
   const expected = promotedEntry(report)
   for (const key of ['at', 'commit', 'weights', 'definition'] as const) {

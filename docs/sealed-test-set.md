@@ -1,0 +1,81 @@
+# The sealed test set
+
+A model package keeps three sets: `data/train/`, `data/dev/` and `data/test/`. The loop tunes against dev as often as it likes. The test set measures the model once per promotion, and it only measures anything while nothing has been tuned against it. SPEC.md sections 7 and 8 hold the rules; this page is the walkthrough.
+
+## The three levels
+
+| Level | What stops a read of the test set                                                         | On by default |
+| ----- | ----------------------------------------------------------------------------------------- | ------------- |
+| 1     | `doctor` and `loop` fail on code that names `data/test`, except `sealed('data/test/...')` | yes           |
+| 2     | Every read is appended to `reads.jsonl`, and the count is in the report and the card      | yes           |
+| 3     | The test set is encrypted in the repository and only CI holds the key                     | no            |
+
+Levels 1 and 2 catch an honest mistake and make every read visible. They do not stop an agent that opens `data/test/main.jsonl` with `cat`. Level 3 does: once it is on, the working tree holds no plaintext test file and no key.
+
+## Turning on level 3
+
+Seal after the test set is final. Run it once per package:
+
+```sh
+gpu-engine promote --seal --key-out ~/secrets/my-model.key
+```
+
+Without `--key-out` the key goes to `~/.gpu-engine/keys/<model name>.key`. A key path inside the package or its git working tree is refused, and so is a path that exists.
+
+The command:
+
+1. runs the data step, so every check passes and `data.lock.json` holds the test set's hashes and fingerprints;
+2. writes a new 256-bit key to the key file as 64 hex characters, with mode 0600, and never prints it;
+3. encrypts each test file with AES-256-GCM to `data/test/<set>.jsonl.enc`;
+4. records each sealed file in the lock with its SHA-256, its row count and the SHA-256 of the plaintext it replaced, and keeps the fingerprints;
+5. sets `"level": 3` in `gate.json` and writes `.github/workflows/promote.yml`;
+6. deletes the plaintext test files.
+
+Then store the key as a CI secret and remove it from the machine:
+
+```sh
+gh secret set GPU_ENGINE_TEST_KEY < ~/secrets/my-model.key
+```
+
+Keep one copy where no agent can read it, such as a password manager, and delete the key file from every machine an agent works on. A lost key loses the test set: nothing can decrypt it.
+
+Commit `data/test/*.enc`, `data.lock.json`, `gate.json` and `.github/workflows/promote.yml`.
+
+## Working on a sealed package
+
+Nothing changes for the loop. `loop`, `loop --fail`, `doctor`, `inspect`, `parity` and `promote --verify` run without the key:
+
+- The guard's digest hashes the sealed files as they are stored and never decrypts them. Row counts and fingerprints come from the lock, so the overlap, group and vocabulary checks still compare every set with the test set.
+- A plaintext file back in `data/test/` is not in the lock, so every command reports `DATA_HASH_CHANGED`, and `doctor` reports `SEAL_PLAINTEXT_FOUND`.
+- `doctor` checks that the lock describes the sealed files (`SEAL_LOCK_INVALID`) and that the promote workflow is there (`SEAL_WORKFLOW_MISSING`).
+- A report written before the seal still verifies: `promote --verify` and `doctor` compare its plaintext hashes with the `plaintext` field of each sealed file, and accept `gate.json` at level 3 over a report at level 2.
+
+`promote` refuses outside CI. It checks, before it reads or prints anything:
+
+| Condition                               | Code                 |
+| --------------------------------------- | -------------------- |
+| `CI` is not `true`                      | `PROMOTE_OUTSIDE_CI` |
+| `GPU_ENGINE_TEST_KEY` is unset or empty | `SEAL_KEY_MISSING`   |
+| The key is not 64 hex characters        | `SEAL_KEY_INVALID`   |
+| The key does not decrypt a sealed file  | `SEAL_KEY_INVALID`   |
+
+None of these messages quote the key or a test row. A key that does not decrypt is still a counted read with outcome `failed` in `reads.jsonl`.
+
+## Promoting in CI
+
+Run the `promote` workflow from the Actions tab (or `gh workflow run promote.yml --ref <branch>`). CI has no candidate, since `.gpu-engine/` is not committed, so the workflow:
+
+1. installs the package;
+2. runs `gpu-engine loop --log "promote workflow"`, which trains a candidate from the committed code and data;
+3. runs `gpu-engine promote` with `GPU_ENGINE_TEST_KEY` from the secret. It decrypts the test set in memory, scores, gates, and on a pass writes the weights, `report.json`, `gate.json`, `MODEL_CARD.md` and `RESULTS.md`;
+4. commits what changed back to the branch, `reads.jsonl` and `tries.jsonl` included. It commits after a failed promote too, so the read stays counted.
+
+The promoted weights are the ones CI trained. Pull the branch afterwards; `promote --verify` then passes locally without the key.
+
+Every shell step runs under `set -euo pipefail`. When the model package is a folder inside a larger repository, move the workflow to the repository's `.github/workflows/` and add `defaults.run.working-directory` with the package folder.
+
+## What level 3 does not cover
+
+- `CI=true` is a convention. The key is the guarantee: whoever can read it can decrypt the test set. Keep it in the secret store only.
+- The lock's fingerprints are a membership oracle. Someone who guesses a test input can hash it and find it in `data.lock.json`. Fingerprints never reveal an input nobody guessed.
+- Inside the CI job, the package's own code (metric, decode, baselines) runs on decrypted rows. `promote` mutes `console` and `process.stdout` and `process.stderr` while it scores them and fails with `DATA_TEST_PRINTED` on any attempt to print. Code that opens a file or a socket itself is not muted, so review changes to that code before you run the workflow.

@@ -27,7 +27,7 @@ import {
   WEIGHTS_MODULE_FILE,
   weightsPath,
 } from './report.ts'
-import { checkSeal } from './seal.ts'
+import { checkSeal, levelAgrees, lockBeforeSeal } from './seal.ts'
 import { scanTestReferences } from './sealed.ts'
 import { checkShip } from './ship.ts'
 
@@ -155,8 +155,9 @@ async function checkWeightsBudget(project: Project, result: DoctorResult): Promi
   return bytes
 }
 
-/** Files whose hash in `data.lock.json` is not the one `report.json` recorded. */
-function lockAgainstReport(report: Report, lock: DataLock): Diagnostic[] {
+/** Files whose hash in `data.lock.json` is not the one `report.json` recorded, before the seal when it predates it. */
+function lockAgainstReport(report: Report, sealedLock: DataLock): Diagnostic[] {
+  const lock = report.level === 3 ? sealedLock : lockBeforeSeal(sealedLock)
   const found: Diagnostic[] = []
   for (const kind of SET_KINDS) {
     const recorded = report.data[kind]
@@ -187,7 +188,7 @@ function modelColumn(table: Report['dev']): Record<string, number> {
 
 /** The first field where `gate.json` disagrees with the report, or `undefined`. */
 function gateDifference(gate: GateFile, report: Report): string | undefined {
-  if (gate.level !== report.level) return `level ${gate.level}, ${REPORT_FILE} says ${report.level}`
+  if (!levelAgrees(gate.level, report.level)) return `level ${gate.level}, ${REPORT_FILE} says ${report.level}`
   const { promoted } = gate
   if (promoted === null) return `promoted is null, ${REPORT_FILE} records a promotion`
   const expected = { at: report.date, commit: report.commit, weights: report.weights.sha256 }

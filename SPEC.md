@@ -334,6 +334,7 @@ The TypeScript trainer is only proven on models of a few thousand parameters. La
 ```
 
 - The harness never rewrites an entry. When a set's files differ from its entry (a hash, a file added or removed), every run reports `DATA_HASH_CHANGED`. To accept a change, delete that set's entry by hand and rerun. A `retrieve` package adds `"table": { "files": { "data/table.jsonl": { "sha256": "<64 hex>", "examples": 20 } } }`, which follows the same rule.
+- At level 3 the test entry names the sealed files instead, each with a `plaintext` field (section 7, Level 3).
 - When every test file matches its recorded hash, the checks take the test set's counts and fingerprints from the lock, and rows the digest cannot decode are not reported. A test set the guard cannot decode, or that is out of reach at level 3, is still checked against the other sets without a read. Train and dev fingerprints are computed from their files on every run.
 - The recorded vocabulary fingerprints come from the test rows' `vocab` fields, so they change only with the test files.
 
@@ -398,10 +399,10 @@ A score table has one column per named set (one file is one set, named after the
 
 `gpu-engine promote` turns the candidate into the promoted model. It does not train.
 
-1. The level 1 scan and the data step, as in `loop`. Any finding is printed and `promote` exits 1.
+1. At level 3, the CI and key checks before anything else (section 7, Level 3). Then the level 1 scan and the data step, as in `loop`. Any finding is printed and `promote` exits 1.
 2. The candidate must be fresh: `PROMOTE_CANDIDATE_MISSING` without one, `PROMOTE_CANDIDATE_STALE` when its definition hash or its data hashes no longer match the package. Nothing is read before this passes.
-3. One counted read of the test set (section 7, Reads and digests). Rows whose gold does not fit the head are `DATA_ROW_INVALID` or `DATA_LABEL_UNKNOWN`, with the set and the count of rows.
-4. The candidate's weights file is scored on dev and on test (Scores). An error thrown by `metric`, `decode` or a baseline while a test set is scored is `PROMOTE_SCORE_FAILED` with the set and its row count. The error's own message is dropped, since it can quote a test example.
+3. One counted read of the test set (section 7, Reads and digests). Rows whose gold does not fit the head are `DATA_ROW_INVALID` or `DATA_LABEL_UNKNOWN`, with the set and the count of rows, by the same rules the data step applies to train and dev: for a `retrieve` head every gold id must name a row of the table, else `DATA_LABEL_UNKNOWN`.
+4. The candidate's weights file is scored on dev and on test (Scores). An error thrown by `metric`, `decode` or a baseline while a test set is scored is `PROMOTE_SCORE_FAILED` with the set and its row count. The error's own message is dropped, since it can quote a test example. While a test set is scored, the package's output is muted: every `console` method and `process.stdout.write` and `process.stderr.write` write nothing, and they are restored when scoring ends. Any attempted write is `DATA_TEST_PRINTED` with the set and the number of attempts, and nothing the package code tried to print is shown. Code that opens a file, a socket or a file descriptor itself is not muted; level 3 (section 7) is the guarantee against such code.
 5. The gate lines for dev and test. When a line fails, `promote` prints the tables and the gate, writes nothing, and exits 1.
 6. On a pass it writes `weights/<name>.bin` (the candidate's bytes), `src/weights.ts` (the same bytes as base64), `gate.json` (level kept, `promoted` replaced), `report.json`, `MODEL_CARD.md` and `RESULTS.md`, then prints the tables and the gate and exits 0.
 
@@ -443,18 +444,18 @@ Every string `promote` prints or writes after the read, error messages included,
 
 `gpu-engine promote --verify` is the CI gate. It reads no test data: the data checks take a digest, as in every other command, and nothing else touches the test files. It writes nothing but the digest row in `reads.jsonl`. It runs every check below, prints each failure with its code, and exits 1 when any fails.
 
-| Check                                                                                                                                   | Code                                                                   |
-| --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| The level 1 scan                                                                                                                        | `DATA_TEST_READ`                                                       |
-| `report.json` exists and parses                                                                                                         | `VERIFY_REPORT_INVALID`                                                |
-| The section 7 data checks, and every train, dev and test file in `data.lock.json` has the hash `report.json` recorded                   | `DATA_*`, `DATA_HASH_CHANGED`                                          |
-| The model file hashes to the report's `definition`                                                                                      | `WEIGHTS_DEFINITION_MISMATCH`                                          |
-| `weights/<name>.bin` has the report's SHA-256, bytes and Brotli bytes                                                                   | `VERIFY_WEIGHTS_CHANGED`                                               |
-| Re-scoring the committed weights on dev gives the report's dev table exactly                                                            | `VERIFY_SCORE_CHANGED`                                                 |
-| `gate.json` has the report's level, and its `promoted` entry has the report's time, commit, weights, definition and model score per set | `VERIFY_SCORE_CHANGED`                                                 |
-| The budgets and the dev floors (Gate)                                                                                                   | `BUDGET_BYTES_EXCEEDED`, `DEFINE_BUDGET_EXCEEDED`, `GATE_FLOOR_FAILED` |
-| `reads.jsonl` has at least `testReads` rows of kind `examples`                                                                          | `VERIFY_READS_MISSING`                                                 |
-| `MODEL_CARD.md`, `RESULTS.md` and `src/weights.ts` regenerate byte-identical                                                            | `VERIFY_FILE_STALE`                                                    |
+| Check                                                                                                                                                                                     | Code                                                                   |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| The level 1 scan                                                                                                                                                                          | `DATA_TEST_READ`                                                       |
+| `report.json` exists and parses                                                                                                                                                           | `VERIFY_REPORT_INVALID`                                                |
+| The section 7 data checks, and every train, dev and test file in `data.lock.json` has the hash `report.json` recorded (section 7, Level 3, for a report written before the seal)          | `DATA_*`, `DATA_HASH_CHANGED`                                          |
+| The model file hashes to the report's `definition`                                                                                                                                        | `WEIGHTS_DEFINITION_MISMATCH`                                          |
+| `weights/<name>.bin` has the report's SHA-256, bytes and Brotli bytes                                                                                                                     | `VERIFY_WEIGHTS_CHANGED`                                               |
+| Re-scoring the committed weights on dev gives the report's dev table exactly                                                                                                              | `VERIFY_SCORE_CHANGED`                                                 |
+| `gate.json` has the report's level, or level 3 over a report written before the seal, and its `promoted` entry has the report's time, commit, weights, definition and model score per set | `VERIFY_SCORE_CHANGED`                                                 |
+| The budgets and the dev floors (Gate)                                                                                                                                                     | `BUDGET_BYTES_EXCEEDED`, `DEFINE_BUDGET_EXCEEDED`, `GATE_FLOOR_FAILED` |
+| `reads.jsonl` has at least `testReads` rows of kind `examples`                                                                                                                            | `VERIFY_READS_MISSING`                                                 |
+| `MODEL_CARD.md`, `RESULTS.md` and `src/weights.ts` regenerate byte-identical                                                                                                              | `VERIFY_FILE_STALE`                                                    |
 
 Verify cannot re-measure the test scores without a read, so it checks that the report, `gate.json` and the generated files agree on them. An edit to all of them together shows only in the repository history.
 
@@ -471,7 +472,7 @@ Verify cannot re-measure the test scores without a read, so it checks that the r
 | The Brotli bytes of the promoted weights are within `budgets.brotliBytes`                                                                                                                                                                                                                         | `weights/<name>.bin` exists                              | `BUDGET_BYTES_EXCEEDED`                                                                                                                                                    |
 | The report agrees with the package: it parses, the model file hashes to its `definition`, the weights file has its SHA-256 and sizes, the lock has its data hashes, `gate.json` has its level and promoted entry, `reads.jsonl` its read count, and the generated files regenerate byte-identical | `report.json` exists, or `gate.json` records a promotion | `VERIFY_REPORT_INVALID`, `WEIGHTS_DEFINITION_MISMATCH`, `VERIFY_WEIGHTS_CHANGED`, `DATA_HASH_CHANGED`, `VERIFY_SCORE_CHANGED`, `VERIFY_READS_MISSING`, `VERIFY_FILE_STALE` |
 | The ship checks (Ship)                                                                                                                                                                                                                                                                            | The package has a `dist/` folder                         | `SHIP_*`                                                                                                                                                                   |
-| The level 3 checks (section 7)                                                                                                                                                                                                                                                                    | `gate.json` is at level 3                                | The level 3 codes                                                                                                                                                          |
+| The level 3 checks (section 7)                                                                                                                                                                                                                                                                    | `gate.json` is at level 3                                | `SEAL_PLAINTEXT_FOUND`, `SEAL_LOCK_INVALID`, `SEAL_WORKFLOW_MISSING`                                                                                                       |
 
 Doctor writes no data file and no lock entry, and runs no generator: the only file it changes is `reads.jsonl`, where the guard's digest appends its `digest` row like every other guard call. It calls no function the package supplies (no metric, decode, baseline or generator), so no package code sees any row (section 8). That is why it does not re-score dev; `promote --verify` does.
 
@@ -550,6 +551,36 @@ How the harness enforces it:
 
 Limit: a fingerprint is a membership oracle. Someone who guesses a test input, group or vocabulary word can hash the guess and look it up in `data.lock.json`. Fingerprints never reveal an example nobody guessed, but they do confirm a guess. Level 3 does not remove this; it is the price of checking overlap without a read.
 
+### Level 3
+
+`gpu-engine promote --seal [--key-out <path>]` turns level 3 on. It runs once per package and trains nothing.
+
+1. It refuses with `SEAL_REFUSED`, and writes nothing, when `gate.json` is already at level 3, when a sealed file or `.github/workflows/promote.yml` already exists, or when the key path is inside the package or its git working tree or names a file that exists. The key path is `--key-out`, resolved against the package folder, and by default `~/.gpu-engine/keys/<model name>.key`.
+2. The data step, as in `loop`. Any diagnostic is printed and it exits 1. After it, `data.lock.json` holds the test set's hashes and fingerprints.
+3. It draws a 256-bit key and writes it to the key path as 64 lowercase hex characters and a newline, with mode 0600. The key is never printed.
+4. The guard encrypts each test file with AES-256-GCM to the same path with `.enc` appended, such as `data/test/main.jsonl.enc`. A sealed file is the 8 ASCII bytes `GPUESEAL`, a 12-byte random nonce, the ciphertext and the 16-byte tag. The additional authenticated data is the plaintext file's path relative to the package, so a sealed file renamed to another path does not decrypt. A test file whose SHA-256 is not the lock's is `DATA_HASH_CHANGED`, and nothing is sealed. The guard logs one `digest` row in `reads.jsonl`.
+5. The lock's test entry names the sealed files: each with the SHA-256 of its bytes, the row count, and `plaintext`, the SHA-256 of the file it replaces. The fingerprints are kept, so the overlap, group and vocabulary checks still run.
+6. `gate.json` gets `"level": 3`, with `promoted` kept, and it writes `.github/workflows/promote.yml`.
+7. It deletes the plaintext test files, prints the sealed files, the key path and how to store the key as a CI secret, and exits 0.
+
+```json
+"test": {
+  "files": { "data/test/main.jsonl.enc": { "sha256": "<64 hex, of the sealed bytes>", "examples": 16, "plaintext": "<64 hex>" } },
+  "fingerprints": { "inputs": ["<16 hex>"], "groups": ["<16 hex>"], "vocabulary": ["<16 hex>"] }
+}
+```
+
+At level 3:
+
+- The digest needs no key. It lists the sealed files (the test pattern with `.enc` appended) beside the plaintext ones and hashes their bytes without decrypting them. Their row counts come from the lock, and so do the fingerprints when every test file matches it. A plaintext test file is not in the lock, so it is `DATA_HASH_CHANGED` in every command. A lock without a test entry while sealed files exist is `SEAL_LOCK_INVALID`, and the data step records no entry: a sealed set's fingerprints cannot be computed without the key.
+- `promote` runs only in CI with the key. When `gate.json` is at level 3 or a sealed file exists, it checks, before anything else, that the environment variable `CI` is `true` (`PROMOTE_OUTSIDE_CI`), that `GPU_ENGINE_TEST_KEY` is set and not empty (`SEAL_KEY_MISSING`), and that it is 64 hex characters (`SEAL_KEY_INVALID`). The counted read decrypts each sealed file in memory and never writes the plaintext. A key that does not authenticate a file is `SEAL_KEY_INVALID` with the file's name, and the read is logged with outcome `failed`. The report records the lock entries of the sealed files and level 3.
+- `promote --verify` and `doctor` need no key. A report written before the seal keeps its level and the plaintext hashes. Over such a report they accept `gate.json` at level 3, and they compare each test file the report names with the `plaintext` hash of its sealed file, so `data/test/main.jsonl` against the entry of `data/test/main.jsonl.enc`. A report written at level 3 names the sealed files and compares directly.
+- `doctor` runs the level 3 checks when `gate.json` is at level 3. They read and decrypt nothing: no plaintext file matches the test pattern (`SEAL_PLAINTEXT_FOUND`); the lock's test entry names exactly the sealed files, each with a `plaintext` hash (`SEAL_LOCK_INVALID`); and `.github/workflows/promote.yml` exists and names `GPU_ENGINE_TEST_KEY` and `gpu-engine promote` (`SEAL_WORKFLOW_MISSING`).
+
+The promote workflow. CI has no candidate, since `.gpu-engine/` is not committed, so the workflow trains one. On manual dispatch it checks out the branch, installs the package, runs `gpu-engine loop --log "promote workflow"` and then `gpu-engine promote` with `GPU_ENGINE_TEST_KEY` from the repository secret of that name, and commits whichever of `weights/`, `src/weights.ts`, `gate.json`, `report.json`, `MODEL_CARD.md`, `RESULTS.md`, `reads.jsonl` and `tries.jsonl` changed back to the branch. It commits after a failed `promote` too, so a read that failed its gate is still counted. The promoted weights are the ones CI trained from the committed code. Every shell step runs under `set -euo pipefail`. A package inside a larger repository moves the file to the repository's `.github/workflows/` and sets the working directory.
+
+The key is the guarantee; `CI=true` is a convention anyone can set. Anyone who can read the key file can decrypt the test set, so the key goes into the CI secret store (`gh secret set GPU_ENGINE_TEST_KEY < <key path>`) and the file is deleted from any machine an agent works on. A lost key loses the test set: keep a copy where no agent can read it. `docs/sealed-test-set.md` is the walkthrough.
+
 The rules these checks enforce are the invariants in section 8.
 
 ## 8. The sealed test set (invariants)
@@ -562,6 +593,7 @@ The rules these checks enforce are the invariants in section 8.
 - Every read of the test set MUST be counted, and the count MUST be reported.
 - Reports and comparison tools MUST NOT sample test cases.
 - Data files MUST be hashed, and the gate MUST fail when a hash changes.
+- At level 3 the test set MUST NOT exist in plaintext in the working tree, decrypted rows MUST stay in memory, and the key MUST NOT be printed or written inside the working tree.
 
 Why: an agent that iterates against a check will fit it, so a test set it can see stops measuring anything. One leaked list of test failures is enough to tune against, so every path to the test set is closed, not most of them.
 

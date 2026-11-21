@@ -1,23 +1,25 @@
 // The test-set guard: digests for any command, counted reads for `promote`, and the level 1 scan. Owner: H1
-// (level 3 decrypt path: H5). SPEC.md sections 7 (Reads and digests) and 8.
+// (level 3 sealing and decrypt path: H5). SPEC.md sections 7 (Reads and digests, Level 3) and 8.
 
 import { execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import { appendFile, readdir, readFile } from 'node:fs/promises'
 import { basename, extname, join, relative, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { diagnostic, engineError } from '../errors.ts'
 import type { CommandContext, Diagnostic, Example, ModelInput, Project, ReadsRow } from '../types.ts'
-import { claimTestFiles, listSetFiles, parseRow, parseRows, rowLines } from './io.ts'
+import { claimTestFiles, listSetFiles, parseRow, parseRows, rowLines, writeDataFile } from './io.ts'
 
 const testFiles = claimTestFiles()
 const decoder = new TextDecoder()
 
 /** Hashes, counts and fingerprints of the test set. Never text. */
 export interface SealedDigest {
-  /** SHA-256 per test file, keyed by its path relative to the package. */
+  /** SHA-256 per test file, keyed by its path relative to the package. A sealed file is hashed as it is stored. */
   readonly files: Readonly<Record<string, string>>
-  /** Non-empty rows per file. */
+  /** The sealed (`.enc`) files among `files`. Their rows are not counted and not fingerprinted. */
+  readonly sealed: readonly string[]
+  /** Non-empty rows per plaintext file. */
   readonly examples: Readonly<Record<string, number>>
   /** Rows per file that are not JSON or not `{ input, gold }`. */
   readonly invalid: Readonly<Record<string, number>>
@@ -80,12 +82,122 @@ function sorted(values: Set<string>): string[] {
   return [...values].toSorted()
 }
 
+/** Appended to a test file's path for its sealed copy (SPEC.md section 7, Level 3). */
+export const SEALED_SUFFIX = '.enc'
+
+/** The first bytes of every sealed file. */
+const SEALED_MAGIC = new TextEncoder().encode('GPUESEAL')
+const NONCE_BYTES = 12
+const TAG_BYTES = 16
+/** A key is 32 bytes, written as 64 hex characters. */
+export const KEY_BYTES = 32
+
+/** The plaintext and the sealed test files the test set `pattern` names, listed without opening any. */
+export async function listTestFiles(
+  project: Pick<Project, 'dir'>,
+  pattern: string,
+): Promise<{ readonly plain: string[]; readonly sealed: string[] }> {
+  const plain = (await listSetFiles(project, pattern)).filter((file) => !file.endsWith(SEALED_SUFFIX))
+  return { plain, sealed: await listSetFiles(project, `${pattern}${SEALED_SUFFIX}`) }
+}
+
+/**
+ * Encrypts a test file with AES-256-GCM: `GPUESEAL`, a random 12-byte nonce, the ciphertext and the 16-byte tag. The
+ * plaintext file's path is the additional authenticated data, so the sealed file decrypts only under that path.
+ */
+export function sealBytes(key: Uint8Array, path: string, plaintext: Uint8Array): Uint8Array {
+  const nonce = randomBytes(NONCE_BYTES)
+  const cipher = createCipheriv('aes-256-gcm', key, nonce, { authTagLength: TAG_BYTES })
+  cipher.setAAD(new TextEncoder().encode(path))
+  const body = Buffer.concat([cipher.update(plaintext), cipher.final()])
+  return Buffer.concat([SEALED_MAGIC, nonce, body, cipher.getAuthTag()])
+}
+
+/**
+ * Decrypts what `sealBytes` wrote for `path`, or `undefined` when the key, the path or the bytes do not authenticate.
+ * Never throws with the bytes in a message.
+ */
+export function openSealedBytes(key: Uint8Array, path: string, sealed: Uint8Array): Uint8Array | undefined {
+  const head = SEALED_MAGIC.length
+  if (key.length !== KEY_BYTES || sealed.length < head + NONCE_BYTES + TAG_BYTES) return undefined
+  if (!SEALED_MAGIC.every((byte, index) => sealed[index] === byte)) return undefined
+  try {
+    const decipher = createDecipheriv('aes-256-gcm', key, sealed.subarray(head, head + NONCE_BYTES), {
+      authTagLength: TAG_BYTES,
+    })
+    decipher.setAAD(new TextEncoder().encode(path))
+    decipher.setAuthTag(sealed.subarray(sealed.length - TAG_BYTES))
+    return Buffer.concat([
+      decipher.update(sealed.subarray(head + NONCE_BYTES, sealed.length - TAG_BYTES)),
+      decipher.final(),
+    ])
+  } catch {
+    return undefined
+  }
+}
+
+/** A sealed file's lock entry: the SHA-256 of its bytes, the row count and the plaintext SHA-256 it replaced. */
+export interface SealedEntry {
+  readonly sha256: string
+  readonly examples: number
+  readonly plaintext: string
+}
+
+/**
+ * Level 3: writes a sealed copy (`<file>.enc`) of each test file `locked` names, after checking its SHA-256 against
+ * the lock, and returns the lock entries of the sealed files. Decodes no row; logs one `digest` line. The plaintext
+ * files stay until `removePlaintext`.
+ */
+export async function sealTestFiles(
+  ctx: CommandContext,
+  project: Project,
+  key: Uint8Array,
+  locked: Readonly<Record<string, { readonly sha256: string; readonly examples: number }>>,
+): Promise<Record<string, SealedEntry>> {
+  const files = Object.keys(locked).toSorted()
+  const sealed: Record<string, SealedEntry> = {}
+  let touched = 0
+  let outcome: ReadsRow['outcome'] = 'failed'
+  try {
+    for (const file of files) {
+      const bytes = await testFiles.read(project, file)
+      const hash = sha256(bytes)
+      const entry = locked[file]
+      if (entry === undefined || hash !== entry.sha256) {
+        throw engineError(
+          'DATA_HASH_CHANGED',
+          `${file} does not match the SHA-256 in data.lock.json; nothing was sealed`,
+          {
+            file,
+          },
+        )
+      }
+      touched += rowLines(decoder.decode(bytes)).length
+      const target = `${file}${SEALED_SUFFIX}`
+      const cipher = sealBytes(key, file, bytes)
+      await writeDataFile(project, target, cipher, 'create')
+      sealed[target] = { sha256: sha256(cipher), examples: entry.examples, plaintext: hash }
+    }
+    outcome = 'ok'
+  } finally {
+    await logRead(ctx, project, { kind: 'digest', files, examples: touched, outcome })
+  }
+  return sealed
+}
+
+/** Deletes plaintext test files once their sealed copies are written and recorded. */
+export async function removePlaintext(project: Pick<Project, 'dir'>, files: readonly string[]): Promise<void> {
+  for (const file of files) await testFiles.remove(project, file)
+}
+
 /**
  * Digest of the test set for any command. Opens the files inside the guard and logs a `digest` line. Calls no
- * function the package supplies: every fingerprint comes from a declared row field (SPEC.md section 7).
+ * function the package supplies: every fingerprint comes from a declared row field (SPEC.md section 7). Sealed files
+ * are hashed as stored and never decrypted, so a digest needs no key (section 7, Level 3).
  */
 export async function digestSealed(ctx: CommandContext, project: Project): Promise<SealedDigest> {
-  const files = await listSetFiles(project, project.evaluation.sets.test.path)
+  const { plain, sealed } = await listTestFiles(project, project.evaluation.sets.test.path)
+  const files = [...plain, ...sealed].toSorted()
   const hashes: Record<string, string> = {}
   const examples: Record<string, number> = {}
   const invalid: Record<string, number> = {}
@@ -98,6 +210,7 @@ export async function digestSealed(ctx: CommandContext, project: Project): Promi
     for (const file of files) {
       const bytes = await testFiles.read(project, file)
       hashes[file] = sha256(bytes)
+      if (sealed.includes(file)) continue
       const rows = rowLines(decoder.decode(bytes))
       examples[file] = rows.length
       let unparsed = 0
@@ -120,29 +233,47 @@ export async function digestSealed(ctx: CommandContext, project: Project): Promi
   }
   return {
     files: hashes,
+    sealed,
     examples,
     invalid,
     fingerprints: { inputs: sorted(inputs), groups: sorted(groups), vocabulary: sorted(words) },
   }
 }
 
+/** The plaintext of a test file, decrypted in memory when it is sealed. */
+async function testText(project: Project, file: string, key: Uint8Array | undefined): Promise<string> {
+  const bytes = await testFiles.read(project, file)
+  if (!file.endsWith(SEALED_SUFFIX)) return decoder.decode(bytes)
+  if (key === undefined) throw engineError('SEAL_KEY_MISSING', `${file} is sealed and no key was given`, { file })
+  const opened = openSealedBytes(key, file.slice(0, -SEALED_SUFFIX.length), bytes)
+  if (opened === undefined) throw engineError('SEAL_KEY_INVALID', `the key does not decrypt ${file}`, { file })
+  return decoder.decode(opened)
+}
+
 /**
  * Reads the test set: examples per named set (one file is one set, named after the file). Throws `DATA_TEST_READ`
- * unless the command is `promote` without `--verify`. Every read appends an `examples` line to `reads.jsonl`.
+ * unless the command is `promote` without `--verify`. Every read appends an `examples` line to `reads.jsonl`. When
+ * the set is sealed, it reads the sealed files only and decrypts them in memory with `key` (SPEC.md section 7, Level 3).
  */
-export async function readSealed(ctx: CommandContext, project: Project): Promise<Record<string, Example[]>> {
+export async function readSealed(
+  ctx: CommandContext,
+  project: Project,
+  key?: Uint8Array,
+): Promise<Record<string, Example[]>> {
   if (ctx.command !== 'promote' || ctx.flags.verify === true) {
     const command = ctx.command === 'promote' ? 'promote --verify' : ctx.command
     throw engineError('DATA_TEST_READ', `\`${command}\` asked to read the test set; only \`promote\` reads it`)
   }
-  const files = await listSetFiles(project, project.evaluation.sets.test.path)
+  const { plain, sealed } = await listTestFiles(project, project.evaluation.sets.test.path)
+  const files = sealed.length > 0 ? sealed : plain
   const sets: Record<string, Example[]> = {}
   let decoded = 0
   let outcome: ReadsRow['outcome'] = 'failed'
   try {
     for (const file of files) {
-      const rows = parseRows(file, decoder.decode(await testFiles.read(project, file)))
-      sets[basename(file, extname(file))] = rows
+      const name = file.endsWith(SEALED_SUFFIX) ? file.slice(0, -SEALED_SUFFIX.length) : file
+      const rows = parseRows(name, await testText(project, file, key))
+      sets[basename(name, extname(name))] = rows
       decoded += rows.length
     }
     outcome = 'ok'

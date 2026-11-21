@@ -1,7 +1,7 @@
 import { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { main } from '../../src/cli/main.ts'
 import { SCAN_MIN_LENGTH, testInputScanner } from '../../src/harness/promote.ts'
 import { parseReport, renderModelCard, renderResults } from '../../src/harness/report.ts'
@@ -9,6 +9,7 @@ import { inputText, normalize } from '../../src/harness/sealed.ts'
 import type { Example } from '../../src/types.ts'
 
 const fixture = join(import.meta.dirname, '../fixtures/project-tag')
+const retrieveFixture = join(import.meta.dirname, '../fixtures/project-retrieve')
 const temps: string[] = []
 
 async function tempDir(): Promise<string> {
@@ -124,6 +125,40 @@ async function replaceInFile(path: string, from: string, to: string): Promise<vo
   const text = await readFile(path, 'utf8')
   expect(text).toContain(from)
   await writeFile(path, text.replace(from, to))
+}
+
+/** The console methods the captured runs watch. */
+const watched = ['log', 'info', 'warn', 'error', 'debug'] as const
+
+/** The functions behind stdout, stderr and the watched console methods right now. */
+function outputFunctions(): unknown[] {
+  return [
+    Reflect.get(process.stdout, 'write'),
+    Reflect.get(process.stderr, 'write'),
+    ...watched.map((method) => Reflect.get(console, method)),
+  ]
+}
+
+/** Everything that reaches the real stdout, stderr and console while `run` runs, and whether they were restored. */
+async function captured<T>(run: () => Promise<T>): Promise<{ result: T; text: string; restored: boolean }> {
+  const seen: string[] = []
+  const record = (...args: unknown[]) => {
+    seen.push(args.map(String).join(' '))
+    return true
+  }
+  const spies = [
+    vi.spyOn(process.stdout, 'write').mockImplementation(record),
+    vi.spyOn(process.stderr, 'write').mockImplementation(record),
+    ...watched.map((method) => vi.spyOn(console, method).mockImplementation(record)),
+  ]
+  const before = outputFunctions()
+  try {
+    const result = await run()
+    const restored = outputFunctions().every((value, index) => value === before[index])
+    return { result, text: seen.join('\n'), restored }
+  } finally {
+    for (const spy of spies) spy.mockRestore()
+  }
 }
 
 /** A promoted copy of the fixture: loop, then promote. Tampering tests copy it again. */
@@ -287,6 +322,66 @@ describe('DATA_TEST_PRINTED: promote scans everything it prints or writes for te
     expect(normalize(`${out}\n${err}`)).not.toContain('canary')
     expect(await exists(join(dir, 'report.json'))).toBe(false)
   })
+
+  const printers: [string, string, string][] = [
+    [
+      'a decode that calls console.log',
+      'decode: (raw) => raw,',
+      "decode: (raw, input) => { if (String(input).includes('anary')) console.log(String(input)); return raw },",
+    ],
+    [
+      'a baseline that writes to process.stdout',
+      'baselines: { rules }',
+      "baselines: { rules: (input) => { if (input.includes('anary')) process.stdout.write(`${input}\\n`); return rules(input) } }",
+    ],
+    [
+      'a metric that calls console.error and writes to process.stderr',
+      'metric: accuracy,',
+      "metric: (pred, gold) => { if (String(Reflect.get(globalThis, 'lastInput')).includes('anary')) { console.error(gold.join(' ')); process.stderr.write(String(Reflect.get(globalThis, 'lastInput'))) } return accuracy(pred, gold) }, decode: (raw, input) => { Reflect.set(globalThis, 'lastInput', input); return raw },",
+    ],
+  ]
+
+  it.each(printers)(
+    'DATA_TEST_PRINTED: %s while test rows are scored aborts with the count, and no test input reaches stdout or stderr',
+    async (_what, from, to) => {
+      const dir = await canaryProject()
+      if (from === 'metric: accuracy,') await replaceInFile(join(dir, 'tag.eval.ts'), '  decode: (raw) => raw,\n', '')
+      await replaceInFile(join(dir, 'tag.eval.ts'), from, to)
+      expect((await cli(dir, 'loop')).code).toBe(0)
+      const { result, text, restored } = await captured(() => cli(dir, 'promote'))
+      expect(result.code).toBe(1)
+      expect(result.err).toMatch(
+        /^DATA_TEST_PRINTED: metric, decode or a baseline tried to print \d+ times? while test set main was scored; nothing was printed$/mu,
+      )
+      expect(restored).toBe(true)
+      const everything = normalize(`${text}\n${result.out}\n${result.err}`)
+      expect(everything).not.toContain('canary')
+      for (const row of canaryRows()) expect(everything).not.toContain(normalize(inputText(row.input)))
+      for (const file of promotedFiles) expect(await exists(join(dir, file)), file).toBe(false)
+      expect(await examplesRows(dir)).toHaveLength(1)
+    },
+    60_000,
+  )
+
+  it('DATA_LABEL_UNKNOWN: a retrieve test row whose gold id names no table row is a data code, not PROMOTE_SCORE_FAILED', async () => {
+    const dir = await copyOf(retrieveFixture)
+    expect((await cli(dir, 'loop')).code).toBe(0)
+    const rows = Array.from({ length: 30 }, (_, index) => ({
+      input: `kindly open file canary${index}`,
+      gold: [index < 3 ? 'canary-row' : 'open-file'],
+    }))
+    await writeFile(join(dir, 'data/test/main.jsonl'), rows.map((row) => `${JSON.stringify(row)}\n`).join(''))
+    const lock = await readJson(join(dir, 'data.lock.json'))
+    delete lock.test
+    await writeFile(join(dir, 'data.lock.json'), JSON.stringify(lock))
+    expect((await cli(dir, 'loop')).code).toBe(0)
+    const { code, out, err } = await cli(dir, 'promote')
+    expect(code).toBe(1)
+    expect(err).toContain('DATA_LABEL_UNKNOWN: test set main: 3 rows with a gold id that names no row of the table')
+    expect(err).not.toContain('PROMOTE_SCORE_FAILED')
+    expect(normalize(`${out}\n${err}`)).not.toContain('canary')
+    expect(await exists(join(dir, 'report.json'))).toBe(false)
+  }, 60_000)
 
   it('DATA_LABEL_UNKNOWN: checks the test labels it reads, naming the set and the count only', async () => {
     const dir = await canaryProject()

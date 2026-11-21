@@ -282,15 +282,23 @@ describe('gpu-engine doctor', () => {
     expect(await readdir(dir)).not.toContain('data.lock.json')
   })
 
-  it('skips the ship checks and the level 3 checks with a note while they are not built, without crashing', async () => {
+  it('skips the ship checks with a note while they are not built, without crashing', async () => {
     const dir = await copyOf(fixture)
     await mkdir(join(dir, 'dist'))
-    await writeFile(join(dir, 'gate.json'), JSON.stringify({ level: 3, promoted: null }))
     const { code, out, err } = await cli(dir, 'doctor')
     expect(err).toBe('')
     expect(code).toBe(0)
     expect(out).toContain('note  ship checks: skipped, this version of gpu-engine does not run them yet')
-    expect(out).toContain('note  level 3 checks: skipped, this version of gpu-engine does not run them yet')
+  })
+
+  it('runs the level 3 checks when gate.json is at level 3: a package that was never sealed fails them', async () => {
+    const dir = await copyOf(fixture)
+    await writeFile(join(dir, 'gate.json'), JSON.stringify({ level: 3, promoted: null }))
+    const { code, err } = await cli(dir, 'doctor')
+    expect(code).toBe(1)
+    expect(err).toContain('SEAL_PLAINTEXT_FOUND (data/test/main.jsonl)')
+    expect(err).toContain('SEAL_LOCK_INVALID')
+    expect(err).toContain('SEAL_WORKFLOW_MISSING')
   })
 
   it('DATA_TEST_READ: calls no function the package supplies, so no user callback gets a test row', async () => {

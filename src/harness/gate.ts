@@ -8,6 +8,11 @@ import type { Budgets, GateFile, GateLine, Project, ScoreTable } from '../types.
 
 export const GATE_FILE = 'gate.json'
 
+/** `gate.json` as `promote` and `promote --seal` write it: two-space indent, final newline. */
+export function gateText(gate: GateFile): string {
+  return `${JSON.stringify(gate, null, 2)}\n`
+}
+
 /** A package without `gate.json`: levels 1 and 2 on, nothing promoted. */
 export const NO_GATE_FILE: GateFile = { level: 2, promoted: null }
 
