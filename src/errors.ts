@@ -57,6 +57,10 @@ export const diagnostics = {
     why: 'The input is not a string or a `{ text, flags }` object, or a flag list does not have one entry per token.',
     fix: 'Pass a string, or `{ text, flags }` where each flag array has one boolean per token of `text`.',
   },
+  RUN_FAILED: {
+    why: 'The model loaded, but running it failed for a reason no other run code covers, such as an op that throws.',
+    fix: 'Run `gpu-engine inspect "<text>"` on the same input to see which step fails, and report it with the weights file.',
+  },
   RUN_TABLE_MISSING: {
     why: 'A retrieve model needs a table of rows to score the input against.',
     fix: 'Pass `table` to `loadModel`: the `{ id, text }` rows the model ranks.',

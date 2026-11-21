@@ -410,6 +410,26 @@ model.inspect() // { backend, reason, bytes, macs }
 - The same weights file MUST run on every backend.
 - The CPU forward pass MUST be the trainer's forward pass, the same code.
 
+### Loading and running
+
+- `loadModel(weights, { backend, definition?, gpu?, table? })` never rejects. `weights` is a `Uint8Array` or an `ArrayBuffer`; anything else is `WEIGHTS_FORMAT_INVALID`. The file carries its definition, so nothing else is needed to run it. A file the reader rejects returns `WEIGHTS_FORMAT_INVALID`, `WEIGHTS_VERSION_UNSUPPORTED` or `WEIGHTS_DEFINITION_MISMATCH`.
+- `definition` types the result: a tag head's labels type the tags, a pooled class head's labels type the class. Its hash MUST equal the hash in the file, else `WEIGHTS_DEFINITION_MISMATCH`. Budgets are not part of the hash.
+- There is no default backend. A missing or unknown `backend` is `RUN_BACKEND_UNAVAILABLE`.
+- A model that failed to load still resolves. Every `run` returns the load error, and `inspect()` names it in `reason`.
+- `run(input)` returns `[error, undefined]` or `[undefined, data]` and never throws. An input that is not a string or a `{ text, flags }` object, an undeclared flag, or a flag list without one boolean per token is `RUN_INPUT_INVALID`. Empty text runs and gives an empty result. Text longer than `input.max` tokens runs on its first `max` tokens; the tokens after them get no output. Any other failure inside the backend is `RUN_FAILED`.
+- `inspect()` returns `{ backend, reason, bytes, macs }`: the backend that runs, the rule that chose it, the byte length of the weights file, and the multiply-adds per token from the plan (`macsPerToken`).
+- `availability({ gpu? })` returns the `{ backend, reason }` that `auto` would choose, without loading anything.
+
+### Backend rules
+
+| Request  | Backend                   | Reason names                                                                                                                                       |
+| -------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cpu`    | CPU                       | the request                                                                                                                                        |
+| `webgpu` | `RUN_BACKEND_UNAVAILABLE` | the request, and that this build has no WebGPU backend yet                                                                                         |
+| `auto`   | CPU                       | which rule chose the CPU: no WebGPU entry point (no `gpu` option, no `navigator.gpu`), or an entry point that this build has no WebGPU backend for |
+
+A WebGPU entry point is the `gpu` option, else `navigator.gpu`. When the WebGPU backend lands, `webgpu` runs on it and `auto` adds the measured threshold above as one more rule; `cpu` and the no-entry-point rule stay as written.
+
 ## 10. Parity
 
 Trainer equals CPU equals WGSL, within a stated tolerance, on fixtures.

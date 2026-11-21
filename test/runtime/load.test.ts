@@ -1,0 +1,235 @@
+import { runInNewContext } from 'node:vm'
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vite-plus/test'
+import { diagnostics, type DiagnosticCode } from '../../src/errors.ts'
+import type { HeadOutput, Head, Model, RunResult } from '../../src/index.ts'
+import { availability, loadModel } from '../../src/index.ts'
+import { plan } from '../../src/kit/plan.ts'
+import { runLogits } from '../../src/runtime/load.ts'
+import { seededWeights, tagModel } from './model.ts'
+
+type Tags = ('amount' | 'unit' | 'none')[]
+
+const { bytes } = seededWeights()
+const labels: readonly string[] = tagModel.head.labels
+
+/** Loads with arguments the types forbid, for checking what the runtime does with them. */
+async function loadUnchecked(weights: unknown, options: unknown): Promise<Model> {
+  const model: Model = await Reflect.apply(loadModel, undefined, [weights, options])
+  return model
+}
+
+/** Runs an input the types forbid. */
+async function runUnchecked(model: Model, input: unknown): Promise<unknown> {
+  const result: unknown = await Reflect.apply(model.run.bind(model), undefined, [input])
+  return result
+}
+
+async function expectRunError(model: Model, code: DiagnosticCode, input: unknown = 'one two'): Promise<void> {
+  const { why, fix } = diagnostics[code]
+  expect(await runUnchecked(model, input)).toEqual([expect.objectContaining({ code, why, fix }), undefined])
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('run', () => {
+  it('returns [undefined, tags] with one label per token, typed by the definition', async () => {
+    const model = await loadModel(bytes, { backend: 'cpu', definition: tagModel })
+    const result = await model.run('12 kg to pounds')
+    expectTypeOf(result).toEqualTypeOf<RunResult<Tags>>()
+    const [error, tags] = result
+    expect(error).toBeUndefined()
+    expect(tags).toHaveLength(4)
+    for (const tag of tags ?? []) expect(labels).toContain(tag)
+  })
+
+  it('is untyped without a definition', async () => {
+    const model = await loadModel(bytes, { backend: 'cpu' })
+    expectTypeOf(await model.run('x')).toEqualTypeOf<RunResult<HeadOutput<Head>>>()
+  })
+
+  it('accepts an ArrayBuffer and gives the same result as the Uint8Array', async () => {
+    const buffer = Uint8Array.from(bytes).buffer
+    const fromBuffer = await loadModel(buffer, { backend: 'cpu' })
+    const fromBytes = await loadModel(bytes, { backend: 'cpu' })
+    expect(await fromBuffer.run('3 miles in feet')).toEqual(await fromBytes.run('3 miles in feet'))
+  })
+
+  it('accepts bytes from another realm', async () => {
+    const foreign: unknown = runInNewContext('(bytes) => new Uint8Array(bytes)')(Array.from(bytes))
+    expect(foreign instanceof Uint8Array).toBe(false)
+    const [error] = await (await loadUnchecked(foreign, { backend: 'cpu' })).run('3 kg')
+    expect(error).toBeUndefined()
+  })
+
+  it('gives an empty result for empty text', async () => {
+    const model = await loadModel(bytes, { backend: 'cpu', definition: tagModel })
+    expect(await model.run('')).toEqual([undefined, []])
+    expect(await model.run('   ')).toEqual([undefined, []])
+    expect(await model.run({ text: '', flags: { unit: [] } })).toEqual([undefined, []])
+  })
+
+  it('runs over-long text on its first `max` tokens', async () => {
+    const model = await loadModel(bytes, { backend: 'cpu', definition: tagModel })
+    const words = Array.from({ length: 20 }, (_, index) => `w${index}`)
+    const [error, tags] = await model.run(words.join(' '))
+    expect(error).toBeUndefined()
+    expect(tags).toHaveLength(tagModel.input.max)
+    const [, first] = await model.run(words.slice(0, tagModel.input.max).join(' '))
+    expect(tags).toEqual(first)
+  })
+
+  it('reads flags, one boolean per token', async () => {
+    const model = await loadModel(bytes, { backend: 'cpu', definition: tagModel })
+    const [error, tags] = await model.run({ text: '3 kg', flags: { unit: [false, true] } })
+    expect(error).toBeUndefined()
+    expect(tags).toHaveLength(2)
+  })
+
+  it.each([
+    ['a number', 42],
+    ['null', null],
+    ['undefined', undefined],
+    ['an array', ['a', 'b']],
+    ['an object without text', { flags: {} }],
+    ['text that is not a string', { text: 7 }],
+    ['flags that are not an object', { text: 'a b', flags: [true, false] }],
+    ['an undeclared flag', { text: 'a b', flags: { color: [true, false] } }],
+    ['a flag list of the wrong length', { text: 'a b', flags: { unit: [true] } }],
+    ['a flag list that is not booleans', { text: 'a b', flags: { unit: [1, 0] } }],
+  ])('returns RUN_INPUT_INVALID for %s and never throws', async (_name, input) => {
+    const model = await loadModel(bytes, { backend: 'cpu', definition: tagModel })
+    await expect(runUnchecked(model, input)).resolves.toEqual([
+      expect.objectContaining({ code: 'RUN_INPUT_INVALID' }),
+      undefined,
+    ])
+  })
+})
+
+describe('a model that failed to load', () => {
+  function tampered(edit: (copy: Uint8Array) => void): Uint8Array {
+    const copy = bytes.slice()
+    edit(copy)
+    return copy
+  }
+
+  it.each([
+    ['empty bytes', new Uint8Array(0), 'WEIGHTS_FORMAT_INVALID'],
+    ['a wrong magic', tampered((copy) => (copy[0] = 0)), 'WEIGHTS_FORMAT_INVALID'],
+    ['a truncated file', bytes.subarray(0, bytes.length - 3), 'WEIGHTS_FORMAT_INVALID'],
+    ['a string', 'weights', 'WEIGHTS_FORMAT_INVALID'],
+    ['a number', 7, 'WEIGHTS_FORMAT_INVALID'],
+    ['null', null, 'WEIGHTS_FORMAT_INVALID'],
+    ['an array of bytes', Array.from(bytes), 'WEIGHTS_FORMAT_INVALID'],
+    ['format version 2', tampered((copy) => (copy[4] = 2)), 'WEIGHTS_VERSION_UNSUPPORTED'],
+    ['a changed definition hash', tampered((copy) => (copy[8] = (copy[8] ?? 0) ^ 1)), 'WEIGHTS_DEFINITION_MISMATCH'],
+  ] as const)('with %s resolves and returns %s from every run', async (_name, weights, code) => {
+    const model = await loadUnchecked(weights, { backend: 'cpu' })
+    await expectRunError(model, code)
+    await expectRunError(model, code, '')
+    expect(model.inspect().reason).toContain(code)
+  })
+
+  it('returns WEIGHTS_DEFINITION_MISMATCH when the definition passed does not hash like the file', async () => {
+    const other = { ...tagModel, head: { kind: 'tag', labels: ['a', 'b'] } } as const
+    await expectRunError(await loadModel(bytes, { backend: 'cpu', definition: other }), 'WEIGHTS_DEFINITION_MISMATCH')
+    const broken = await loadUnchecked(bytes, { backend: 'cpu', definition: 3 })
+    await expectRunError(broken, 'WEIGHTS_DEFINITION_MISMATCH')
+  })
+
+  it('ignores budgets when it compares the definition', async () => {
+    const roomier = { ...tagModel, budgets: { brotliBytes: 9_000, macsPerToken: 9_000 } }
+    const [error] = await (await loadModel(bytes, { backend: 'cpu', definition: roomier })).run('a')
+    expect(error).toBeUndefined()
+  })
+
+  it('reports the bytes it was given in inspect', async () => {
+    const model = await loadModel(new Uint8Array(5), { backend: 'cpu' })
+    expect(model.inspect()).toMatchObject({ backend: 'cpu', bytes: 5, macs: 0 })
+  })
+})
+
+describe('backends', () => {
+  it('returns RUN_BACKEND_UNAVAILABLE for webgpu, and from every run', async () => {
+    const model = await loadModel(bytes, { backend: 'webgpu' })
+    await expectRunError(model, 'RUN_BACKEND_UNAVAILABLE')
+    await expectRunError(model, 'RUN_BACKEND_UNAVAILABLE')
+    expect(model.inspect().reason).toContain("backend 'webgpu' was requested")
+  })
+
+  it.each([
+    ['no options', undefined],
+    ['no backend', {}],
+    ['an unknown backend', { backend: 'gpu' }],
+  ])('returns RUN_BACKEND_UNAVAILABLE for %s', async (_name, options) => {
+    await expectRunError(await loadUnchecked(bytes, options), 'RUN_BACKEND_UNAVAILABLE')
+  })
+
+  it('names the request in the reason for cpu', async () => {
+    const model = await loadModel(bytes, { backend: 'cpu' })
+    expect(model.inspect().backend).toBe('cpu')
+    expect(model.inspect().reason).toBe("backend 'cpu' was requested")
+  })
+
+  it('auto picks the CPU by the rule "no WebGPU entry point" when there is none', async () => {
+    vi.stubGlobal('navigator', {})
+    const expected = { backend: 'cpu', reason: expect.stringContaining('rule "no WebGPU entry point"') }
+    expect(await availability()).toEqual(expected)
+    const model = await loadModel(bytes, { backend: 'auto' })
+    expect(model.inspect()).toMatchObject(expected)
+    const [error, tags] = await model.run('one two')
+    expect(error).toBeUndefined()
+    expect(tags).toHaveLength(2)
+  })
+
+  it('auto picks the CPU by the rule "WebGPU backend pending" when an entry point exists', async () => {
+    const gpu = { requestAdapter: () => Promise.resolve(null) }
+    const expected = { backend: 'cpu', reason: expect.stringContaining('rule "WebGPU backend pending"') }
+    expect(await Reflect.apply(availability, undefined, [{ gpu }])).toEqual(expected)
+    expect((await loadUnchecked(bytes, { backend: 'auto', gpu })).inspect()).toMatchObject(expected)
+    vi.stubGlobal('navigator', { gpu })
+    expect(await availability()).toEqual(expected)
+  })
+
+  it('availability never rejects', async () => {
+    await expect(Reflect.apply(availability, undefined, [null])).resolves.toMatchObject({ backend: 'cpu' })
+  })
+})
+
+describe('inspect', () => {
+  it('reports the backend, the rule, the file bytes and the multiply-adds per token of the plan', async () => {
+    const model = await loadModel(bytes, { backend: 'cpu', definition: tagModel })
+    const modelPlan = plan(tagModel)
+    // embed 5 slots * 6, conv 3 * 6, biScan 4 * 4 * 6 + 2 * 4, dense 5 * 8, tag 5 * 3
+    expect(modelPlan.macsPerToken).toBe(30 + 18 + 104 + 40 + 15)
+    expect(model.inspect()).toEqual({
+      backend: 'cpu',
+      reason: "backend 'cpu' was requested",
+      bytes: bytes.byteLength,
+      macs: modelPlan.macsPerToken,
+    })
+  })
+})
+
+describe('runLogits', () => {
+  it('returns the raw logits and the token count', async () => {
+    const model = await loadModel(bytes, { backend: 'cpu' })
+    const [error, raw] = await runLogits(model, 'one two three')
+    expect(error).toBeUndefined()
+    expect(raw?.count).toBe(3)
+    expect(raw?.logits).toHaveLength(3 * labels.length)
+  })
+
+  it('returns the load error of a failed model and RUN_FAILED for a foreign object', async () => {
+    const [failed] = await runLogits(await loadModel(new Uint8Array(0), { backend: 'cpu' }), 'a')
+    expect(failed?.code).toBe('WEIGHTS_FORMAT_INVALID')
+    const [foreign] = await runLogits({ ...(await loadModel(bytes, { backend: 'cpu' })) }, 'a')
+    expect(foreign?.code).toBe('RUN_FAILED')
+  })
+
+  it('is not exported from the package entry', async () => {
+    const entry = await import('../../src/index.ts')
+    expect(Object.keys(entry)).not.toContain('runLogits')
+  })
+})
