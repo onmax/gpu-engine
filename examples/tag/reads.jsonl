@@ -51,3 +51,7 @@
 {"at":"2026-11-21T18:35:28.555Z","kind":"digest","command":"loop","commit":"15aa6eb1e2a14fb6c9304a44f58052b9b56313c4","files":["data/test/main.jsonl"],"examples":600,"outcome":"ok"}
 {"at":"2026-11-21T18:36:00.793Z","kind":"digest","command":"loop","commit":"15aa6eb1e2a14fb6c9304a44f58052b9b56313c4","files":["data/test/main.jsonl"],"examples":600,"outcome":"ok"}
 {"at":"2026-11-21T18:36:38.244Z","kind":"digest","command":"loop","commit":"15aa6eb1e2a14fb6c9304a44f58052b9b56313c4","files":["data/test/main.jsonl"],"examples":600,"outcome":"ok"}
+{"at":"2026-11-21T18:37:40.203Z","kind":"digest","command":"promote","commit":"10d2adfad56077df62888c34805e5c2b35b31175","files":["data/test/main.jsonl"],"examples":600,"outcome":"ok"}
+{"at":"2026-11-21T18:37:40.288Z","kind":"examples","command":"promote","commit":"10d2adfad56077df62888c34805e5c2b35b31175","files":["data/test/main.jsonl"],"examples":600,"outcome":"ok"}
+{"at":"2026-11-21T18:37:47.554Z","kind":"digest","command":"doctor","commit":"10d2adfad56077df62888c34805e5c2b35b31175","files":["data/test/main.jsonl"],"examples":600,"outcome":"ok"}
+{"at":"2026-11-21T18:37:48.759Z","kind":"digest","command":"promote","commit":"10d2adfad56077df62888c34805e5c2b35b31175","files":["data/test/main.jsonl"],"examples":600,"outcome":"ok"}
