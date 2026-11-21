@@ -11,12 +11,7 @@
   "params": 9364,
   "macsPerToken": 960,
   "train": {
-    "seeds": [
-      1,
-      2,
-      3,
-      4
-    ],
+    "seeds": [1, 2, 3, 4],
     "chosenSeed": 3,
     "checkpoint": "best",
     "steps": 3600,
