@@ -140,6 +140,10 @@ The catalog is closed. v1 has four layers:
 | `biScan` | A bidirectional gated affine scan: `state[t] = gate[t] * state[t-1] + candidate[t]`, run in both directions |
 | `dense`  | A fully connected layer with an activation                                                                  |
 
+`biScan(size)` in full, per direction and channel: `gate[t] = sigmoid(Wg x[t] + bg)`, `candidate[t] = (1 - gate[t]) * tanh(Wc x[t] + bc)`, `state[t] = gate[t] * state[t-1] + candidate[t]` with `state` starting at 0 before the first token. The forward direction runs `t = 0` to `n - 1`, the backward direction `t = n - 1` to `0`. The candidate term carries the factor `(1 - gate)`, so each state is a convex mix of the previous state and `tanh(...)` and stays in (-1, 1) for any length: a gate near 1 keeps the memory, a gate near 0 replaces it. Gate biases start spread evenly from 0 to 3 across the channels (every channel 0 when `size` is 1), so some channels keep a token for about one step and others for about twenty; candidate biases start at 0.
+
+The `tag` head is a linear step to one logit per label for every token. Decode is the argmax per token (the first label on a tie); softmax stays on the CPU and is used only by the training loss, softmax cross-entropy per token averaged over the `n` tokens. Its gold is one head label per token of the tokenized text: fewer labels than tokens is `DATA_ROW_INVALID`, a label outside the head is `DATA_LABEL_UNKNOWN`, and labels for tokens cut at `input.max` are dropped with them.
+
 Every layer MUST ship, in one change:
 
 1. a forward pass,

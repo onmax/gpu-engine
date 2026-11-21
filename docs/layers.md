@@ -99,3 +99,64 @@ When it does not:
 - `relu` units can die (stay at zero for every input) when the learning rate is high; if dev scores stall, try `tanh`.
 
 WGSL: one pass, one invocation per (token, output channel), `ceil(n * size / 64)` workgroups of 64. Matches the CPU within 1e-5 on the software adapter (llvmpipe) for `n` = 1, 2 and the maximum token count (`test/gpu/dense.test.ts`). Real GPU: not run. Real browser: not run.
+
+## biScan
+
+```ts
+layers.biScan(size)
+```
+
+What it does: a bidirectional gated scan over the tokens. Each direction keeps `size` channels of state. For channel `d` at token `t`, `gate = sigmoid(Wg x[t] + bg)`, `candidate = (1 - gate) * tanh(Wc x[t] + bc)` and `state[t] = gate * state[t-1] + candidate`, with the state at 0 before the first token. The forward direction runs left to right, the backward direction right to left, and the output for token `t` is the forward states followed by the backward states, so `out = 2 * size`. Because of the `(1 - gate)` factor each state is a weighted mix of the previous state and a value in (-1, 1), so it stays in (-1, 1) at any length. A gate near 1 keeps what the channel holds; a gate near 0 replaces it with the current token.
+
+| Cost                    | Formula                                               |
+| ----------------------- | ----------------------------------------------------- |
+| Parameters              | `4 * size * in + 4 * size`                            |
+| Bytes (int6, packed)    | `ceil(6 * (4 * size * in + 4 * size) / 8)`, 8 tensors |
+| Multiply-adds per token | `4 * size * in + 2 * size`                            |
+
+For example `biScan(20)` after a 32-wide `conv`: 2640 parameters, 1980 bytes, 2600 multiply-adds per token, output 40 wide.
+
+Initial values: gate and candidate weights uniform in `±sqrt(6 / (in + size))` (Glorot); gate biases spread evenly from 0 to 3 across the channels, so at the start some channels forget within a step (gate 0.5) and others keep a token for about twenty steps (gate 0.95); candidate biases zero.
+
+When it helps:
+
+- When a token's label depends on tokens far away, on either side: "12 kg to pounds" needs to know that "pounds" follows "to", and the first word of a long phrase may decide the last one. `conv` sees only its taps; `biScan` sees the whole input in both directions.
+- When inputs vary a lot in length. The cost is linear in the token count and the state stays bounded, so long inputs behave like short ones.
+- Stacked twice, the second scan reads both directions of the first and can combine left and right context per token. Try one first; a second scan doubles the cost.
+
+When it does not:
+
+- When only the immediate neighbours matter. A `conv` with 3 or 5 taps costs `taps * in` per token, far less than `4 * size * in`, and trains faster.
+- Its cost grows with `size * in`. A wide input (a large `embed`) makes it expensive; put a narrow `dense` or keep `embed` small before it.
+- The scan is sequential over tokens: on the WGSL path one invocation walks all `n` tokens, so it parallelises over channels only. With few channels and long inputs it is the slowest op on a GPU.
+
+WGSL: one pass, one invocation per (direction, channel), `ceil(2 * size / 64)` workgroups of 64, each looping over the `n` tokens in its direction. Matches the CPU within 1e-5 on the software adapter (llvmpipe) for `n` = 1, 2 and the maximum token count (`test/gpu/biscan.test.ts`). Real GPU: not run. Real browser: not run.
+
+## tag head
+
+```ts
+head: { kind: 'tag', labels: ['amount', 'from', 'to', 'none'] }
+```
+
+What it does: a linear step from the last layer to one logit per label for every token, `logits[t] = W x[t] + b` with `W` of shape `[labels, in]`. `run` decodes each token to the label with the largest logit (the first label on a tie). Softmax is not part of the forward pass; training uses softmax cross-entropy per token, averaged over the tokens. Gold is one label per token of the tokenized text; labels for tokens cut at `input.max` are dropped with them.
+
+| Cost                    | Formula                                             |
+| ----------------------- | --------------------------------------------------- |
+| Parameters              | `labels * in + labels`                              |
+| Bytes (int6, packed)    | `ceil(6 * (labels * in + labels) / 8)`, two tensors |
+| Multiply-adds per token | `in * labels`                                       |
+
+For example four labels after `dense(20, 'relu')`: 84 parameters, 63 bytes, 80 multiply-adds per token.
+
+Initial values: weights uniform in `±sqrt(6 / (in + labels))` (Glorot); biases zero.
+
+When it helps:
+
+- When the output is one label per token: spans (start, inside, none), roles of words in a phrase, or which tokens to keep.
+
+When it does not:
+
+- When the output is one answer for the whole input. Use the `pooled` head; tagging every token and voting wastes bytes and loses the input-level context.
+- It is linear: put `dense` with `relu` or `tanh` before it when labels need a non-linear boundary.
+
+WGSL: one pass, one invocation per (token, label), `ceil(n * labels / 64)` workgroups of 64. Argmax and decode stay on the CPU. Matches the CPU within 1e-5 on the software adapter (llvmpipe) for `n` = 1, 2 and the maximum token count, with the same decoded labels (`test/gpu/tag.test.ts`). Real GPU: not run. Real browser: not run.
