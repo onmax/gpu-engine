@@ -1,14 +1,15 @@
-# gpu-engine
-
-Build, tune and ship tiny models for the browser and Node.
-
-Status: private, experimental, nothing is implemented yet. [SPEC.md](./SPEC.md) describes what will be built.
+<h1>
+  <img src="./.github/assets/banner.svg" alt="gpu-engine: small neural networks you train from scratch and run locally" width="100%">
+</h1>
 
 ## What it is
 
-gpu-engine is a framework for small models trained from scratch: a few kilobytes to about 1 MB of weights, trained in seconds to minutes on a laptop. A model reads short text, tags its tokens or scores the whole input, and your own plain code turns that into a typed result. The shipped model runs on WebGPU with hand-written WGSL, falls back to the CPU in Node and on servers, and has no runtime dependencies.
+Define a small neural network in TypeScript, train it on a laptop in seconds to minutes, and ship the weights inside your own code. Models weigh a few kilobytes to 1 MB. They read short text, tag tokens or score the input, and your plain code decodes the result.
 
-The package has two parts. A model kit gives you a shared featurizer, a short catalog of layers, a trainer with int6 quantization and a weights format. A workflow harness takes a model from definition to release: datasets, a tune loop, an evaluation gate with a sealed test set, parity checks between backends and package checks before you ship.
+- **No pretrained models or cloud.** List the layers explicitly and train on your own data.
+- **One int6 weights file.** Run it on WebGPU with WGSL in browsers, or fall back to CPU in Node and servers, with zero runtime dependencies.
+- **A sealed test set.** Tune on dev data while the test set stays locked until final evaluation.
+- **Release checks.** Confirm trainer, CPU, and WGSL match, and enforce size budgets.
 
 ## The idea in one example
 
