@@ -16,7 +16,7 @@ The model is a `tag` head: one label per token, `amount`, `from`, `to` or `none`
 
 ## Data
 
-`unit-phrases.eval.ts` generates three sets with a fixed seed the first time `gpu-engine loop` runs: train (1,200 rows), dev (300) and the sealed test set (300). Every row carries `expect`, the result it should decode to.
+`unit-phrases.eval.ts` generates three sets with a fixed seed the first time `gpu-engine loop` runs: train (1,200 rows), dev (300) and the sealed test set (600). Every row carries `expect`, the result it should decode to.
 
 - Groups are sentence frames, such as `how many {to} in {amount} {from}`. No frame is shared between sets: dev and test are written in frames the model never trained on.
 - Each set has its own unit words, recorded in the row's `vocab`. Train converts metres, kilograms, litres and the like; dev and test use units the model never saw, so it has to find the units from the words around them: after a number, after `to`, `in` or `into`, after `how many`.
