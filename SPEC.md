@@ -1,0 +1,265 @@
+# gpu-engine spec
+
+This file is the source of truth. A behaviour change lands here first, then in a test, then in code. MUST, MUST NOT, SHOULD and MAY have their RFC 2119 meanings and mark real invariants only.
+
+## 1. Goal
+
+gpu-engine is a framework to build, tune, evaluate and ship tiny models that run locally.
+
+- Tiny means a few kilobytes to about 1 MB of weights, trained from scratch in seconds to minutes.
+- Browser first. The main runtime is WebGPU with hand-written WGSL.
+- A CPU fallback runs the same weights in Node, on servers and in browsers without WebGPU.
+- The shipped model has zero runtime dependencies.
+
+One package holds two parts:
+
+| Part             | What it gives you                                                                                                                      |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Model kit        | A featurizer, a closed layer catalog, a trainer with quantization, a weights format, a CPU and a WGSL runtime                          |
+| Workflow harness | Commands and rules that take a model from definition to release: data, training, evaluation, a sealed test set, parity and ship checks |
+
+## 2. Non-goals
+
+- Not a general deep-learning framework.
+- No autodiff. Every layer has a hand-written backward pass.
+- No large or pretrained models.
+- No hosted service. Nothing runs on a server you do not own.
+- No graph-to-shader compiler. Each layer has its own WGSL template.
+
+## 3. The pipeline
+
+```
+featurize -> net (closed layer catalog) -> head -> decode
+```
+
+| Step      | Who writes it                                  | Output                    |
+| --------- | ---------------------------------------------- | ------------------------- |
+| featurize | gpu-engine, configured by the model definition | Feature rows per token    |
+| net       | gpu-engine, from the layer catalog             | A hidden vector per token |
+| head      | gpu-engine, one of the head kinds              | Tags or scores            |
+| decode    | You, in plain code                             | Your typed result         |
+
+The decode step turns tags or scores into a typed result. It is always the developer's own plain code. gpu-engine never owns it.
+
+Head kinds:
+
+| Kind       | Output                                                      | Version |
+| ---------- | ----------------------------------------------------------- | ------- |
+| `tag`      | A label per token                                           | v1      |
+| `pooled`   | One output for the whole input: a class or a few numbers    | v1      |
+| `retrieve` | A score for the input against each row of a candidate table | later   |
+
+## 4. Model kit
+
+### Featurizer
+
+One featurizer is shared by the trainer and the runtime. The same code produces the same rows in both places.
+
+- A tokenizer splits text into tokens.
+- Each token gets feature rows: FNV-style hashed rows of its spelling, a word shape row, and flags the caller supplies.
+- There is no learned vocabulary. Hashing maps any token to a fixed number of rows.
+
+The trainer and the runtime MUST produce identical feature rows for the same input.
+
+### Layer catalog
+
+The catalog is closed. v1 has four layers:
+
+| Layer    | What it does                                                                                                |
+| -------- | ----------------------------------------------------------------------------------------------------------- |
+| `embed`  | Sums the embedding rows of a token's features into one vector                                               |
+| `conv`   | Mixes each token with its neighbours over a fixed number of taps                                            |
+| `biScan` | A bidirectional gated affine scan: `state[t] = gate[t] * state[t-1] + candidate[t]`, run in both directions |
+| `dense`  | A fully connected layer with an activation                                                                  |
+
+Every layer MUST ship, in one change:
+
+1. a forward pass,
+2. a hand-written backward pass,
+3. a finite-difference gradient test,
+4. a CPU implementation,
+5. a WGSL template.
+
+### Quantization
+
+- int6 quantization-aware training (QAT), switched on for the last part of the run (`qatFrom`).
+- One symmetric scale per tensor.
+- The quantized model is the one that gets scored. Float scores are never reported as the model's score.
+
+### Weights format
+
+A documented binary format with a header, so an external trainer (for example PyTorch) can export into it. The header names the format version, the model definition hash, and for each tensor its shape, its bit width and its scale. The exact byte layout is fixed in M1 and written in this section.
+
+The TypeScript trainer is only proven on models of a few thousand parameters. Larger models SHOULD be trained elsewhere and exported into the weights format.
+
+## 5. Workflow harness
+
+| Stage               | Feature                                                   | Version |
+| ------------------- | --------------------------------------------------------- | ------- |
+| Define              | `defineModel` with a typed config                         | v1      |
+| Define              | Budgets for Brotli bytes and multiply-adds                | v1      |
+| Data                | `defineDataset` with seeded generators                    | v1      |
+| Data                | Splits by group, such as schema, domain or meaning        | v1      |
+| Data                | Data hashes                                               | v1      |
+| Data                | A check that splits share no vocabulary                   | v1      |
+| Data                | Written or teacher data with provenance                   | later   |
+| Data                | Blind second labels                                       | later   |
+| Train               | Adam, warm-up and cosine decay                            | v1      |
+| Train               | QAT                                                       | v1      |
+| Train               | Best and last checkpoints                                 | v1      |
+| Train               | A wall-clock budget                                       | v1      |
+| Train               | Multi-seed runs                                           | v1      |
+| Train               | Warm start and distillation                               | later   |
+| Evaluate            | Baselines and an oracle in the same table as the model    | v1      |
+| Evaluate            | Per-set floors against the last promoted model            | v1      |
+| Evaluate            | A noise-tolerant gate                                     | v1      |
+| Sealed test set     | Only `promote` reads it (section 6)                       | v1      |
+| Tune loop           | One command that runs in under a minute                   | v1      |
+| Tune loop           | A tries log                                               | v1      |
+| Tune loop           | Sweeps inside size budgets                                | later   |
+| Quantize and export | int6 weights in the weights format                        | v1      |
+| Runtime             | `loadModel` on WebGPU and CPU (section 7)                 | v1      |
+| Parity              | Trainer, CPU and WGSL agree (section 8)                   | v1      |
+| Ship                | Size check with the weights included                      | v1      |
+| Ship                | Package check: zero dependencies, only allowed files      | v1      |
+| Ship                | MODEL_CARD and RESULTS generated from the promoted report | v1      |
+| Ship                | CI runs the gate in verify mode with strict shell flags   | v1      |
+| Agent support       | Scaffolded AGENTS.md, a shipped skill, docs (section 10)  | v1      |
+
+## 6. The sealed test set (invariants)
+
+- Only `promote` MAY read test data.
+- The loop and the tries log MUST record dev numbers only.
+- Test cases and test failures MUST NOT be printed or written to any file.
+- Every read of the test set MUST be counted, and the count MUST be reported.
+- Reports and comparison tools MUST NOT sample test cases.
+- Data files MUST be hashed, and the gate MUST fail when a hash changes.
+
+Why: an agent that iterates against a check will fit it, so a test set it can see stops measuring anything. One leaked list of test failures is enough to tune against, so every path to the test set is closed, not most of them.
+
+## 7. Runtime
+
+```ts
+const model = await loadModel(weights, { backend: 'auto' }) // 'auto' | 'webgpu' | 'cpu'
+const [error, out] = await model.run(input)
+model.inspect() // { backend, reason, bytes, macs }
+```
+
+- Results are `[error, data]`. `run` never throws.
+- `availability()` reports which backend would run, before anything loads, in the spirit of the [Chrome Decisions API explainer](https://github.com/explainers-by-googlers/decisions-api).
+- `inspect()` names the backend that ran and why, the weight bytes and the multiply-adds.
+- Browser first: WebGPU is the main path.
+- `auto` MAY pick the CPU for inputs too small to pay for a GPU round trip. The threshold is measured, not assumed.
+- The same weights file MUST run on every backend.
+- The CPU forward pass MUST be the trainer's forward pass, the same code.
+
+## 8. Parity
+
+Trainer equals CPU equals WGSL, within a stated tolerance, on fixtures.
+
+| Pair                           | Tolerance                                                                        | Where it runs                                    |
+| ------------------------------ | -------------------------------------------------------------------------------- | ------------------------------------------------ |
+| Trainer and CPU                | Identical: they share the forward pass                                           | CI                                               |
+| CPU and WGSL, software adapter | Same decoded result on every fixture, logits within a tolerance stated per model | CI, on Dawn (the `webgpu` package) over lavapipe |
+| CPU and WGSL, real GPU         | Same as above                                                                    | Locally, reported in the model card              |
+| CPU and WGSL, real browser     | Same as above                                                                    | Locally, reported in the model card              |
+
+## 9. API sketch
+
+This is a sketch. It is not implemented.
+
+```ts
+// my-model.model.ts
+import { defineModel, features as f, layers as l, int6 } from 'gpu-engine'
+
+export default defineModel({
+  name: 'my-model',
+  input: f.tokens({ max: 64, rows: [f.shape(), f.hash({ buckets: 128, k: 2 })] }),
+  net: [l.embed(20), l.conv({ taps: 3 }), l.biScan(20), l.dense(20, 'relu')],
+  head: { kind: 'tag', labels: ['start', 'inside', 'none'] },
+  quant: int6({ qatFrom: 0.7 }),
+  budgets: { brotliBytes: 5_000, macsPerToken: 3_200 },
+})
+
+// my-model.eval.ts
+export default defineEval({
+  sets: { train: 'data/train.jsonl', dev: 'bench/dev/*.jsonl', test: sealed('bench/test/*.jsonl') },
+  metric: (pred, gold) => exactMatch(pred, gold),
+  baselines: { rules },
+  gate: { floors: 'promoted', noise: 0.05 },
+})
+
+// in an app, browser or Node
+const model = await loadModel(weights, { backend: 'auto' })
+const [error, out] = await model.run(input)
+model.inspect() // { backend, reason, bytes, macs }
+```
+
+```sh
+gpu-engine new my-model --head tag     # package, AGENTS.md, SPEC.md, skill
+gpu-engine loop --log "hidden 12"      # data, train, dev benchmark, appends a try
+gpu-engine promote                     # the only command that reads the test set
+gpu-engine parity                      # trainer = CPU = WGSL
+gpu-engine inspect "some input text"   # tokens, features, tags, decoded result, backend
+gpu-engine doctor                      # diagnostic codes, each with a fix
+```
+
+API style rules:
+
+- `defineX()` functions are plain functions. They know nothing about the host app.
+- The public surface stays small.
+- Results are `[error, data]` and never throw at run time. Definition errors throw at define time.
+- Diagnostic codes are named `<PREFIX>_<WHAT_FAILED>`, for example `DATA_SPLIT_OVERLAP`. Each has a why and a fix.
+- Types are inferred from the definition. The labels of a head type the result.
+- `inspect` shows what would happen before or after it happens.
+
+## 10. Agent support
+
+- `gpu-engine new` writes an `AGENTS.md` that points at the model's `SPEC.md`.
+- The npm package ships a skill (`skills/gpu-engine/SKILL.md`) and its docs as Markdown.
+- The docs site publishes an `llms.txt`.
+
+Rules for agents, written into every scaffolded `AGENTS.md` and the skill:
+
+- Tune on dev.
+- Read scores from the promoted report, never from memory.
+- Make one change per try.
+- Log every try, kept or dropped.
+- Never open the test set.
+
+## 11. Prior art
+
+- [vercel-labs/gpu-lexer](https://github.com/vercel-labs/gpu-lexer): a syntax lexer on WebGPU with one small model for every language. We take the CPU pass with hashed features, the bidirectional affine scans and 6-bit weights.
+- [arikchakma/gpu-time](https://github.com/arikchakma/gpu-time): parses English time expressions on CPU or WebGPU, then resolves the predicted roles in TypeScript. We take tags followed by plain-code decoding, and an `auto` backend that picks the CPU for small batches.
+- [manuschillerdev/gpu-cron](https://github.com/manuschillerdev/gpu-cron): turns English schedules into cron with an MLX-trained model on WebGPU. We take browser checks that compare WGSL outputs with quantized trainer fixtures.
+- [safzanpirani/gpu-query](https://github.com/safzanpirani/gpu-query): parses search bar phrases into filters, with a TypeScript and a WGSL backend on the same int6 weights. We take one weights file for both backends and a measured CPU or GPU threshold.
+- [AnandChowdhary/gpu-utils](https://github.com/AnandChowdhary/gpu-utils): a monorepo of tiny WebGPU packages with an internal shared runtime, a shared training package and a scaffold. The closest to a framework. We take shared layer families with parity-tested CPU and WGSL code, and `new` as a scaffold.
+- [antfu/gpu-icons-search](https://github.com/antfu/gpu-icons-search): predicts related icon words on WebGPU by scoring a query against a word table. We take a promote step with ship gates and the query-against-table shape for `retrieve`.
+- [arihantbansal/gpu-color](https://github.com/arihantbansal/gpu-color): turns color descriptions into hex codes in the browser, on CPU or WebGPU. We take it as an example of a whole-input-to-numbers model, the shape `pooled` covers.
+- [aaronvanston/neural-flexbox](https://github.com/aaronvanston/neural-flexbox): a small learned approximation of one CSS flex row, compared with the browser's real layout. Another numeric output model, checked against a ground truth you can compute.
+- [karpathy/autoresearch](https://github.com/karpathy/autoresearch): an agent edits only the training code while the evaluator stays read-only. We take that split as the reason the test set is sealed.
+- [spaCy projects](https://spacy.io/usage/projects): a project config plus a lock file of checksums. We take data hashes that fail the gate when data changes.
+- [fastText autotune](https://fasttext.cc/docs/en/autotune.html): hyperparameter search inside a model size limit. We take sweeps inside size budgets.
+- [Chrome Decisions API explainer](https://github.com/explainers-by-googlers/decisions-api): on-device classification with an `availability()` check before creating a model. We take `availability()` for backends.
+
+What is different here: each project above ships one model, and some share code between their own models. gpu-engine is a published library for building your own, and the tool enforces the evaluation method (sealed test set, floors, data hashes, parity) instead of leaving it to each project's discipline.
+
+## 12. Open questions
+
+- Does one harness really cover the `retrieve` shape, where the input is scored against a table?
+- How far does the TypeScript trainer scale before an external trainer is required?
+- Do WGSL templates per layer stay enough, or do fused kernels become necessary for speed?
+- What is the measured CPU or GPU threshold for single inputs, per device class?
+- Can browser parity run in CI, not only locally?
+
+## 13. Milestones
+
+| Milestone | Scope                                                                        | Done when                                                                                                       |
+| --------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| M0        | Repository skeleton, SPEC.md, AGENTS.md, public types                        | CI passes on `main` with check, typecheck, doctor, test and validate                                            |
+| M1        | Model kit for `tag` on CPU: featurizer, layers, trainer, QAT, weights format | A `tag` model trains, quantizes, saves, loads and runs on the CPU, and every layer passes its gradient test     |
+| M2        | Harness: datasets, loop, gate, sealed test set, promote                      | `loop` runs in under a minute, and tests prove only `promote` reads the test set                                |
+| M3        | WGSL runtime and parity                                                      | `parity` passes in CI on Dawn over lavapipe for every layer and fixture                                         |
+| M4        | Scaffold, skill and docs                                                     | `gpu-engine new` creates a package whose own checks pass, and the npm package contains the skill and `llms.txt` |
+| M5        | `pooled` head                                                                | A `pooled` example model goes through the whole pipeline to promote and parity                                  |
+| M6        | `retrieve` head                                                              | A `retrieve` example model goes through the whole pipeline, or the spec records why it needs another harness    |

@@ -1,0 +1,53 @@
+{
+  "name": "gpu-engine",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Build, tune and ship tiny models for the browser and Node",
+  "keywords": [
+    "machine-learning",
+    "tiny-models",
+    "webgpu",
+    "wgsl"
+  ],
+  "homepage": "https://github.com/onmax/gpu-engine#readme",
+  "bugs": "https://github.com/onmax/gpu-engine/issues",
+  "license": "MIT",
+  "author": "onmax",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/onmax/gpu-engine.git"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "prepack": "pnpm build",
+    "check": "vp check",
+    "check:fix": "vp check --fix",
+    "typecheck": "tsc --noEmit",
+    "test": "vp test run",
+    "validate": "pnpm build && publint --strict"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:build",
+    "publint": "catalog:build",
+    "typescript": "catalog:build",
+    "vite-doctor": "catalog:lint",
+    "vite-plus": "catalog:lint"
+  },
+  "packageManager": "pnpm@12.16.1"
+}

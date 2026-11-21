@@ -1,0 +1,17 @@
+# gpu-engine
+
+[SPEC.md](./SPEC.md) is the source of truth for behaviour. The API, the layer catalog, the evaluation method and the sealed test set rules are written there first.
+
+## Rules
+
+- A behaviour change starts in SPEC.md, then its test, then the code.
+- Vite+ (`vp`) formats, lints, packs and tests from `vite.config.ts`. `pnpm check:fix` formats and applies lint fixes.
+- `pnpm exec vp run check:doctor` runs Vite Doctor with every activated pack's strict preset and fails on any warning. Fix its findings in the code. Never suppress them.
+- Use conventional commits.
+- The shipped runtime has zero dependencies. Never add a `dependencies` field.
+- A layer lands whole: forward pass, backward pass, finite-difference gradient test, CPU implementation and WGSL template, in one change.
+- Never weaken the sealed test set invariants in SPEC.md, in code, tests or docs.
+- Check real exit codes. Do not pipe a command into `tail` or `head` and chain the next step on `&&`: the pipe hides the failure.
+- Never commit temporary files.
+- No em dashes in code, docs or commit messages.
+- Do not name downstream users, products or integrations of this library in the repository, issues, commits or docs.
