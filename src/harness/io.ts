@@ -2,7 +2,7 @@
 // The guard (sealed.ts) claims the one handle that opens test files when it loads; a second claim throws, so no other
 // module can open the test folder through this file (SPEC.md section 7, Reads and digests).
 
-import { readdir, readFile, realpath } from 'node:fs/promises'
+import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { engineError } from '../errors.ts'
 import type { Example, Gold, ModelInput, Project } from '../types.ts'
@@ -37,15 +37,42 @@ export async function isTestPath(project: Pick<Project, 'dir'>, path: string): P
   return isInside(target, await canonical(resolve(project.dir, TEST_FOLDER)))
 }
 
-/** Reads a data file outside the test folder. Throws `DATA_TEST_READ` for a path inside it. */
-export async function readDataFile(project: Pick<Project, 'dir'>, path: string): Promise<string> {
+async function refuseTestPath(project: Pick<Project, 'dir'>, path: string): Promise<void> {
   if (await isTestPath(project, path)) {
     throw engineError(
       'DATA_TEST_READ',
       `refused to open ${path}: it is inside ${TEST_FOLDER}/, which only the guard opens`,
     )
   }
+}
+
+/** Reads a data file outside the test folder. Throws `DATA_TEST_READ` for a path inside it. */
+export async function readDataFile(project: Pick<Project, 'dir'>, path: string): Promise<string> {
+  await refuseTestPath(project, path)
   return readFile(resolve(project.dir, path), 'utf8')
+}
+
+/** Reads the bytes of a data file outside the test folder, for hashing. Throws `DATA_TEST_READ` inside it. */
+export async function readDataBytes(project: Pick<Project, 'dir'>, path: string): Promise<Uint8Array> {
+  await refuseTestPath(project, path)
+  return readFile(resolve(project.dir, path))
+}
+
+/**
+ * Writes a data file. `create` makes a new file and fails when the path exists, so it never rewrites data; it is the
+ * one way to write inside the test folder (a generator writing the test set reads nothing). `replace` overwrites a
+ * file outside the test folder, such as `data.lock.json`, and throws `DATA_TEST_READ` inside it.
+ */
+export async function writeDataFile(
+  project: Pick<Project, 'dir'>,
+  path: string,
+  text: string,
+  mode: 'create' | 'replace',
+): Promise<void> {
+  if (mode === 'replace') await refuseTestPath(project, path)
+  const target = resolve(project.dir, path)
+  await mkdir(dirname(target), { recursive: true })
+  await writeFile(target, text, { flag: mode === 'create' ? 'wx' : 'w' })
 }
 
 function globToRegExp(glob: string): RegExp {

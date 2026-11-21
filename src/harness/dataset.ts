@@ -1,8 +1,484 @@
-// Datasets, the lock and the section 7 data checks. Owner: H2.
+// Datasets, the lock and the section 7 data checks. Owner: H2. SPEC.md sections 6 (Datasets) and 7.
+// Train and dev files open through io.ts. The test set is only digested by the guard (sealed.ts), never read: its
+// counts and fingerprints come from the digest, or from data.lock.json when every test file matches its hash.
 
-import type { CommandContext, Diagnostic, Project } from '../types.ts'
+import { createHash } from 'node:crypto'
+import { basename, dirname, extname } from 'node:path'
+import { diagnostic } from '../errors.ts'
+import { featurize } from '../kit/featurize.ts'
+import { createRandom } from '../kit/rng.ts'
+import { tokenize } from '../kit/tokenize.ts'
+import type { CommandContext, Diagnostic, Example, ModelDefinition, Project, SetKind } from '../types.ts'
+import { listSetFiles, parseRow, readDataBytes, readDataFile, rowLines, writeDataFile } from './io.ts'
+import { digestSealed, fingerprint, inputText } from './sealed.ts'
+import type { SealedDigest } from './sealed.ts'
 
-/** Runs every data check and returns its diagnostics. Names files and counts, never examples. */
-export function checkData(_ctx: CommandContext, _project: Project): Promise<Diagnostic[]> {
-  throw new Error('not implemented: H2')
+/** The lock file, relative to the package. */
+export const LOCK_FILE = 'data.lock.json'
+
+/** The three sets in lock and seed order. */
+export const SET_KINDS: readonly SetKind[] = ['train', 'dev', 'test']
+
+/** Added to the dataset seed once per set index, so train, dev and test draw different streams. */
+const SEED_STEP = 2_654_435_769
+
+/** Sorted, distinct fingerprints of input texts, group names and vocabulary words. */
+export type Fingerprints = SealedDigest['fingerprints']
+
+export interface LockedFile {
+  readonly sha256: string
+  /** Non-empty rows. */
+  readonly examples: number
+}
+
+export interface LockedSet {
+  readonly files: Readonly<Record<string, LockedFile>>
+  /** The test set's fingerprints. Train and dev fingerprints are computed from their files on every run. */
+  readonly fingerprints?: Fingerprints
+}
+
+/** `data.lock.json`: per set, the files it was recorded with. */
+export type DataLock = { readonly [K in SetKind]?: LockedSet }
+
+export type FingerprintKind = keyof Fingerprints
+
+/** What the checks know about one set: hashes, row counts and fingerprints, never text. */
+export interface SetFacts {
+  readonly kind: SetKind
+  readonly pattern: string
+  readonly files: Readonly<Record<string, LockedFile>>
+  /** Per kind of value, each fingerprint and the files that hold it. */
+  readonly fingerprints: { readonly [K in FingerprintKind]: ReadonlyMap<string, readonly string[]> }
+}
+
+export type DataFacts = { readonly [K in SetKind]: SetFacts }
+
+/** The decoded train and dev examples per named set (one file is one set, named after the file). */
+export type SetExamples = Readonly<Record<string, readonly Example[]>>
+
+export interface DataStep {
+  readonly diagnostics: readonly Diagnostic[]
+  /** The lock after the step, with any entry it recorded. */
+  readonly lock: DataLock
+  /** Files the generators wrote. */
+  readonly written: readonly string[]
+  readonly examples: { readonly train: SetExamples; readonly dev: SetExamples }
+}
+
+/** The pattern of a set, such as `data/dev/*.jsonl`. */
+export function setPattern(project: Pick<Project, 'evaluation'>, kind: SetKind): string {
+  const { sets } = project.evaluation
+  return kind === 'test' ? sets.test.path : sets[kind]
+}
+
+/** The seed of a set's generator: `(seed + j * 2654435769) mod 2^32`, `j` its index in train, dev, test. */
+export function setSeed(seed: number, kind: SetKind): number {
+  return (seed + SET_KINDS.indexOf(kind) * SEED_STEP) >>> 0
+}
+
+/** The file a generator writes: the set pattern with `*` read as `main` and `?` as `0`. */
+export function generatedFile(pattern: string): string {
+  return `${dirname(pattern)}/${basename(pattern).replaceAll('*', 'main').replaceAll('?', '0')}`
+}
+
+/**
+ * Runs the generator of each set whose folder holds no file and writes its rows, one JSON object per line. A folder
+ * with any file is left alone, and the write fails rather than replace a file. Returns the files written.
+ */
+export async function generateData(project: Project): Promise<string[]> {
+  const { generate, seed } = project.evaluation.data
+  if (generate === undefined) return []
+  const written: string[] = []
+  for (const kind of SET_KINDS) {
+    const pattern = setPattern(project, kind)
+    if ((await listSetFiles(project, `${dirname(pattern)}/*`)).length > 0) continue
+    const examples = generate[kind](createRandom(setSeed(seed, kind)))
+    const file = generatedFile(pattern)
+    const text = examples.map((example) => `${JSON.stringify(example)}\n`).join('')
+    await writeDataFile(project, file, text, 'create')
+    written.push(file)
+  }
+  return written
+}
+
+function sha256(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex')
+}
+
+function plural(count: number, noun: string, verb?: readonly [string, string]): string {
+  const words = `${count} ${count === 1 ? noun : `${noun}s`}`
+  return verb === undefined ? words : `${words} ${count === 1 ? verb[0] : verb[1]}`
+}
+
+/** Why a decoded row does not fit the head, or `undefined` when it does. */
+function goldProblem(model: ModelDefinition, example: Example): 'invalid' | 'unknown' | undefined {
+  const { head } = model
+  const { gold } = example
+  if (typeof example.input !== 'string') {
+    try {
+      featurize(model.input, example.input)
+    } catch {
+      return 'invalid'
+    }
+  }
+  if (head.kind === 'retrieve') return typeof gold !== 'string' && gold.length > 0 ? undefined : 'invalid'
+  if ('outputs' in head) {
+    if (typeof gold === 'string') return 'invalid'
+    const values: readonly unknown[] = gold
+    return values.length === head.outputs && values.every((value) => Number.isFinite(value)) ? undefined : 'invalid'
+  }
+  const known = new Set<string>(head.labels)
+  if (head.kind === 'pooled') {
+    if (typeof gold !== 'string') return 'invalid'
+    return known.has(gold) ? undefined : 'unknown'
+  }
+  if (typeof gold === 'string') return 'invalid'
+  const labels: readonly unknown[] = gold
+  if (labels.length !== tokenize(inputText(example.input)).length) return 'invalid'
+  if (!labels.every((label) => typeof label === 'string')) return 'invalid'
+  return labels.every((label) => typeof label === 'string' && known.has(label)) ? undefined : 'unknown'
+}
+
+type FingerprintMaps = { readonly [K in FingerprintKind]: Map<string, string[]> }
+
+/** Adds the fingerprint of `text`, held by `file`, to `map`. */
+function addFingerprint(map: Map<string, string[]>, text: string, file: string): void {
+  const key = fingerprint(text)
+  const files = map.get(key)
+  if (files === undefined) map.set(key, [file])
+  else if (!files.includes(file)) files.push(file)
+}
+
+interface ReadSet {
+  readonly facts: SetFacts
+  readonly examples: SetExamples
+  readonly diagnostics: readonly Diagnostic[]
+}
+
+const rowProblems = {
+  DATA_ROW_INVALID: { verb: ['is', 'are'], what: 'not a JSON { input, gold } row with gold in the shape of the head' },
+  DATA_LABEL_UNKNOWN: { verb: ['has', 'have'], what: 'a gold label outside the head labels' },
+} as const
+
+function rowDiagnostic(code: keyof typeof rowProblems, file: string, lines: readonly number[]): Diagnostic {
+  const [first] = lines
+  const { verb, what } = rowProblems[code]
+  const message = `${file}: ${plural(lines.length, 'row', verb)} ${what} (first at line ${first})`
+  return diagnostic(code, message, { file, line: first })
+}
+
+/** Reads and checks the rows of the train or dev set. */
+async function readSet(project: Project, kind: 'train' | 'dev'): Promise<ReadSet> {
+  const pattern = setPattern(project, kind)
+  const { vocabulary } = project.evaluation.data
+  const found: FingerprintMaps = { inputs: new Map(), groups: new Map(), vocabulary: new Map() }
+  const files: Record<string, LockedFile> = {}
+  const examples: Record<string, Example[]> = {}
+  const diagnostics: Diagnostic[] = []
+  for (const file of await listSetFiles(project, pattern)) {
+    const bytes = await readDataBytes(project, file)
+    const rows = rowLines(new TextDecoder().decode(bytes))
+    files[file] = { sha256: sha256(bytes), examples: rows.length }
+    const decoded: Example[] = []
+    const invalid: number[] = []
+    const unknown: number[] = []
+    for (const { line, text } of rows) {
+      const example = parseRow(text)
+      const problem = example === undefined ? 'invalid' : goldProblem(project.model, example)
+      if (problem === 'invalid' || example === undefined) {
+        invalid.push(line)
+        continue
+      }
+      if (problem === 'unknown') unknown.push(line)
+      else decoded.push(example)
+      addFingerprint(found.inputs, inputText(example.input), file)
+      if (example.group !== undefined) addFingerprint(found.groups, example.group, file)
+      if (vocabulary === undefined) continue
+      let words: readonly string[]
+      try {
+        words = vocabulary(example)
+      } catch {
+        // The original error could quote the example, so only the place is reported.
+        throw new Error(`the dataset's vocabulary function threw on ${file}:${line}`)
+      }
+      for (const word of words) addFingerprint(found.vocabulary, word, file)
+    }
+    if (invalid.length > 0) diagnostics.push(rowDiagnostic('DATA_ROW_INVALID', file, invalid))
+    if (unknown.length > 0) diagnostics.push(rowDiagnostic('DATA_LABEL_UNKNOWN', file, unknown))
+    examples[basename(file, extname(file))] = decoded
+  }
+  return { facts: { kind, pattern, files, fingerprints: found }, examples, diagnostics }
+}
+
+/** Whether `current` has exactly the recorded files with the recorded hashes. */
+function matchesLock(entry: LockedSet, current: Readonly<Record<string, LockedFile>>): boolean {
+  const recorded = Object.keys(entry.files)
+  if (recorded.length !== Object.keys(current).length) return false
+  return recorded.every((file) => current[file]?.sha256 === entry.files[file]?.sha256)
+}
+
+interface TestSet {
+  readonly facts: SetFacts
+  readonly diagnostics: readonly Diagnostic[]
+  /** The fingerprints to record when the lock has no test entry. */
+  readonly fingerprints: Fingerprints
+}
+
+/**
+ * The test set's facts from its digest. When every test file matches the lock, the lock's fingerprints stand in for
+ * the digest's and rows the digest could not decode are not reported (SPEC.md section 6, Datasets).
+ */
+export function testFacts(pattern: string, digest: SealedDigest, entry: LockedSet | undefined): TestSet {
+  const files: Record<string, LockedFile> = {}
+  for (const [file, hash] of Object.entries(digest.files)) {
+    files[file] = { sha256: hash, examples: digest.examples[file] ?? 0 }
+  }
+  const locked = entry?.fingerprints !== undefined && matchesLock(entry, files) ? entry.fingerprints : undefined
+  const source = locked ?? digest.fingerprints
+  const names = Object.keys(files).toSorted()
+  const spread = (values: readonly string[]) => new Map(values.map((value) => [value, names]))
+  const diagnostics: Diagnostic[] = []
+  if (locked === undefined) {
+    for (const file of names) {
+      const invalid = digest.invalid[file] ?? 0
+      if (invalid === 0) continue
+      const message = `${file}: ${plural(invalid, 'row', ['is', 'are'])} not a JSON { input, gold } row (counted by the guard's digest)`
+      diagnostics.push(diagnostic('DATA_ROW_INVALID', message, { file }))
+    }
+  }
+  const fingerprints = {
+    inputs: spread(source.inputs),
+    groups: spread(source.groups),
+    vocabulary: spread(source.vocabulary),
+  }
+  return { facts: { kind: 'test', pattern, files, fingerprints }, diagnostics, fingerprints: digest.fingerprints }
+}
+
+/** `DATA_SET_MISSING`: a set whose pattern matches no file. */
+export function checkSetsExist(facts: DataFacts): Diagnostic[] {
+  const found: Diagnostic[] = []
+  for (const kind of SET_KINDS) {
+    if (Object.keys(facts[kind].files).length > 0) continue
+    found.push(diagnostic('DATA_SET_MISSING', `0 files match ${facts[kind].pattern}, so the ${kind} set is missing`))
+  }
+  return found
+}
+
+/** `DATA_SET_TOO_SMALL`: a file with fewer rows than `minSize` asks for its set. */
+export function checkSizes(facts: DataFacts, minSize: Readonly<Record<SetKind, number>>): Diagnostic[] {
+  const found: Diagnostic[] = []
+  for (const kind of SET_KINDS) {
+    for (const [file, { examples }] of Object.entries(facts[kind].files)) {
+      if (examples >= minSize[kind]) continue
+      const message = `${file} has ${plural(examples, 'example')}; minSize.${kind} is ${minSize[kind]}`
+      found.push(diagnostic('DATA_SET_TOO_SMALL', message, { file }))
+    }
+  }
+  return found
+}
+
+function sharedCheck(kind: FingerprintKind) {
+  if (kind === 'inputs') return { code: 'DATA_SPLIT_OVERLAP', noun: 'example' } as const
+  if (kind === 'groups') return { code: 'DATA_GROUP_SHARED', noun: 'group' } as const
+  return { code: 'DATA_VOCAB_SHARED', noun: 'vocabulary word' } as const
+}
+
+const pairs: readonly (readonly [SetKind, SetKind])[] = [
+  ['train', 'dev'],
+  ['train', 'test'],
+  ['dev', 'test'],
+]
+
+/**
+ * `DATA_SPLIT_OVERLAP`, `DATA_GROUP_SHARED` or `DATA_VOCAB_SHARED`: fingerprints held by two sets. Counts distinct
+ * shared values and names the files of both sets that hold them.
+ */
+export function checkShared(facts: DataFacts, kind: FingerprintKind): Diagnostic[] {
+  const { code, noun } = sharedCheck(kind)
+  const found: Diagnostic[] = []
+  for (const [a, b] of pairs) {
+    const left = facts[a].fingerprints[kind]
+    const right = facts[b].fingerprints[kind]
+    const shared = [...left.keys()].filter((key) => right.has(key))
+    if (shared.length === 0) continue
+    const filesOf = (map: ReadonlyMap<string, readonly string[]>) =>
+      [...new Set(shared.flatMap((key) => map.get(key) ?? []))].toSorted().join(', ')
+    const subject = plural(shared.length, noun, ['appears', 'appear'])
+    found.push(diagnostic(code, `${subject} in both ${a} (${filesOf(left)}) and ${b} (${filesOf(right)})`))
+  }
+  return found
+}
+
+/** `DATA_HASH_CHANGED`: a recorded set whose files differ from its lock entry. */
+export function checkLock(facts: DataFacts, lock: DataLock): Diagnostic[] {
+  const found: Diagnostic[] = []
+  for (const kind of SET_KINDS) {
+    const entry = lock[kind]
+    if (entry === undefined) continue
+    const current = facts[kind].files
+    for (const file of [...new Set([...Object.keys(entry.files), ...Object.keys(current)])].toSorted()) {
+      const recorded = entry.files[file]
+      const now = current[file]
+      if (recorded !== undefined && now !== undefined && recorded.sha256 === now.sha256) continue
+      let message: string
+      if (recorded === undefined) message = `${file} is not in the ${kind} entry of ${LOCK_FILE}`
+      else if (now === undefined) message = `${file} is in the ${kind} entry of ${LOCK_FILE} but no longer exists`
+      else {
+        const counts = `${plural(now.examples, 'example')} now, ${recorded.examples} recorded`
+        message = `${file} does not match the SHA-256 in ${LOCK_FILE} (${counts})`
+      }
+      found.push(diagnostic('DATA_HASH_CHANGED', message, { file }))
+    }
+  }
+  return found
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function stringList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const items: unknown[] = value
+  return items.every((item) => typeof item === 'string') ? items.filter((item) => typeof item === 'string') : undefined
+}
+
+function lockedSet(value: unknown, kind: SetKind): LockedSet | undefined {
+  if (!isRecord(value) || !isRecord(value.files)) return undefined
+  const files: Record<string, LockedFile> = {}
+  for (const [file, entry] of Object.entries(value.files)) {
+    if (!isRecord(entry) || typeof entry.sha256 !== 'string' || !/^[0-9a-f]{64}$/u.test(entry.sha256)) return undefined
+    if (typeof entry.examples !== 'number' || !Number.isInteger(entry.examples) || entry.examples < 0) return undefined
+    files[file] = { sha256: entry.sha256, examples: entry.examples }
+  }
+  if (kind !== 'test') return { files }
+  const prints = value.fingerprints
+  if (!isRecord(prints)) return undefined
+  const inputs = stringList(prints.inputs)
+  const groups = stringList(prints.groups)
+  const vocabulary = stringList(prints.vocabulary)
+  if (inputs === undefined || groups === undefined || vocabulary === undefined) return undefined
+  return { files, fingerprints: { inputs, groups, vocabulary } }
+}
+
+/** Parses `data.lock.json` text, or `undefined` when it is not a lock. */
+export function parseLock(text: string): DataLock | undefined {
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch {
+    return undefined
+  }
+  if (!isRecord(value)) return undefined
+  const lock: { [K in SetKind]?: LockedSet } = {}
+  for (const key of Object.keys(value)) {
+    const kind = SET_KINDS.find((name) => name === key)
+    if (kind === undefined) return undefined
+    const entry = lockedSet(value[key], kind)
+    if (entry === undefined) return undefined
+    lock[kind] = entry
+  }
+  return lock
+}
+
+/** The lock as written: sets in train, dev, test order, files sorted, two-space indent, final newline. */
+export function lockText(lock: DataLock): string {
+  const ordered: Record<string, unknown> = {}
+  for (const kind of SET_KINDS) {
+    const entry = lock[kind]
+    if (entry === undefined) continue
+    const files: Record<string, LockedFile> = {}
+    for (const file of Object.keys(entry.files).toSorted()) {
+      const locked = entry.files[file]
+      if (locked !== undefined) files[file] = { sha256: locked.sha256, examples: locked.examples }
+    }
+    const prints = entry.fingerprints
+    ordered[kind] =
+      prints === undefined
+        ? { files }
+        : { files, fingerprints: { inputs: prints.inputs, groups: prints.groups, vocabulary: prints.vocabulary } }
+  }
+  return `${JSON.stringify(ordered, null, 2)}\n`
+}
+
+function isMissingFile(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
+}
+
+async function readLock(project: Project): Promise<{ readonly lock: DataLock; readonly problem?: Diagnostic }> {
+  let text: string
+  try {
+    text = await readDataFile(project, LOCK_FILE)
+  } catch (error) {
+    if (isMissingFile(error)) return { lock: {} }
+    throw error
+  }
+  const lock = parseLock(text)
+  if (lock !== undefined) return { lock }
+  const message = `${LOCK_FILE} is not a lock file, so no recorded hash can be compared`
+  return { lock: {}, problem: diagnostic('DATA_HASH_CHANGED', message, { file: LOCK_FILE }) }
+}
+
+interface Inspected {
+  readonly diagnostics: readonly Diagnostic[]
+  readonly facts: DataFacts
+  readonly lock: DataLock
+  readonly testFingerprints: Fingerprints
+  readonly examples: DataStep['examples']
+}
+
+async function inspectData(ctx: CommandContext, project: Project): Promise<Inspected> {
+  const { lock, problem } = await readLock(project)
+  const train = await readSet(project, 'train')
+  const dev = await readSet(project, 'dev')
+  const test = testFacts(setPattern(project, 'test'), await digestSealed(ctx, project), lock.test)
+  const facts: DataFacts = { train: train.facts, dev: dev.facts, test: test.facts }
+  const diagnostics = [
+    ...checkSetsExist(facts),
+    ...checkSizes(facts, project.evaluation.data.minSize),
+    ...train.diagnostics,
+    ...dev.diagnostics,
+    ...test.diagnostics,
+    ...checkShared(facts, 'inputs'),
+    ...checkShared(facts, 'groups'),
+    ...checkShared(facts, 'vocabulary'),
+    ...(problem === undefined ? checkLock(facts, lock) : [problem]),
+  ]
+  return {
+    diagnostics,
+    facts,
+    lock,
+    testFingerprints: test.fingerprints,
+    examples: { train: train.examples, dev: dev.examples },
+  }
+}
+
+/** The lock with an entry for every set it does not record yet. */
+export function recordLock(lock: DataLock, facts: DataFacts, testFingerprints: Fingerprints): DataLock {
+  return {
+    train: lock.train ?? { files: facts.train.files },
+    dev: lock.dev ?? { files: facts.dev.files },
+    test: lock.test ?? { files: facts.test.files, fingerprints: testFingerprints },
+  }
+}
+
+/** Runs every data check and returns its diagnostics. Names files and counts, never examples. Writes nothing. */
+export async function checkData(ctx: CommandContext, project: Project): Promise<Diagnostic[]> {
+  return [...(await inspectData(ctx, project)).diagnostics]
+}
+
+/**
+ * The data step of a command that trains: generate the empty sets, run every check, and when all pass record the
+ * sets `data.lock.json` does not hold yet. Returns the diagnostics and the decoded train and dev examples.
+ */
+export async function runDataStep(ctx: CommandContext, project: Project): Promise<DataStep> {
+  const written = await generateData(project)
+  const inspected = await inspectData(ctx, project)
+  let { lock } = inspected
+  const missing = SET_KINDS.some((kind) => lock[kind] === undefined)
+  if (inspected.diagnostics.length === 0 && missing) {
+    lock = recordLock(lock, inspected.facts, inspected.testFingerprints)
+    await writeDataFile(project, LOCK_FILE, lockText(lock), 'replace')
+  }
+  return { diagnostics: inspected.diagnostics, lock, written, examples: inspected.examples }
 }

@@ -142,7 +142,7 @@ The catalog is closed. v1 has four layers:
 
 `biScan(size)` in full, per direction and channel: `gate[t] = sigmoid(Wg x[t] + bg)`, `candidate[t] = (1 - gate[t]) * tanh(Wc x[t] + bc)`, `state[t] = gate[t] * state[t-1] + candidate[t]` with `state` starting at 0 before the first token. The forward direction runs `t = 0` to `n - 1`, the backward direction `t = n - 1` to `0`. The candidate term carries the factor `(1 - gate)`, so each state is a convex mix of the previous state and `tanh(...)` and stays in (-1, 1) for any length: a gate near 1 keeps the memory, a gate near 0 replaces it. Gate biases start spread evenly from 0 to 3 across the channels (every channel 0 when `size` is 1), so some channels keep a token for about one step and others for about twenty; candidate biases start at 0.
 
-The `tag` head is a linear step to one logit per label for every token. Decode is the argmax per token (the first label on a tie); softmax stays on the CPU and is used only by the training loss, softmax cross-entropy per token averaged over the `n` tokens. Its gold is one head label per token of the tokenized text: fewer labels than tokens is `DATA_ROW_INVALID`, a label outside the head is `DATA_LABEL_UNKNOWN`, and labels for tokens cut at `input.max` are dropped with them.
+The `tag` head is a linear step to one logit per label for every token. Decode is the argmax per token (the first label on a tie); softmax stays on the CPU and is used only by the training loss, softmax cross-entropy per token averaged over the `n` tokens. Its gold is one head label per token of the tokenized text: a label count other than the token count is `DATA_ROW_INVALID`, a label outside the head is `DATA_LABEL_UNKNOWN`, and labels for tokens cut at `input.max` are dropped with them.
 
 Every layer MUST ship, in one change:
 
@@ -295,6 +295,31 @@ The TypeScript trainer is only proven on models of a few thousand parameters. La
 | Ship                | CI runs the gate in verify mode with strict shell flags   | v1      |
 | Agent support       | Scaffolded AGENTS.md, a shipped skill, docs (section 12)  | v1      |
 
+### Datasets
+
+`defineDataset({ seed, minSize, generate?, vocabulary? })` describes a model's data. Every command that trains runs the data step first: generate, check, record.
+
+- Generate. `generate.<set>` is `(random) => examples`. The harness runs the generator of each set whose folder holds no file, with `random = createRandom((seed + j * 2654435769) mod 2^32)` where `j` is 0 for train, 1 for dev and 2 for test, and writes one `JSON.stringify(example)` per line to the set's pattern with `*` read as `main` and `?` as `0`, such as `data/train/main.jsonl`. A folder that holds any file is never written, and the write creates the file or fails, so an existing set, above all the test set, is never rewritten. The same seed writes the same bytes. Writing the test set is not a read: nothing the generator returns reaches the command.
+- Check. The checks in section 7, each a pure function over hashes, counts and fingerprints. `minSize.<set>` is the least number of rows in each file of that set. `vocabulary(example)` returns the words of an example that no two sets may share, such as the unit words when the test units must be unseen.
+- Record. When every check passes, each set without an entry in `data.lock.json` gets one.
+
+`data.lock.json` records, per set, the SHA-256 and row count of each file; the test entry also keeps the test set's fingerprints (section 7, Reads and digests):
+
+```json
+{
+  "train": { "files": { "data/train/main.jsonl": { "sha256": "<64 hex>", "examples": 48 } } },
+  "dev": { "files": { "data/dev/main.jsonl": { "sha256": "<64 hex>", "examples": 16 } } },
+  "test": {
+    "files": { "data/test/main.jsonl": { "sha256": "<64 hex>", "examples": 16 } },
+    "fingerprints": { "inputs": ["<16 hex>"], "groups": ["<16 hex>"], "vocabulary": ["<16 hex>"] }
+  }
+}
+```
+
+- The harness never rewrites an entry. When a set's files differ from its entry (a hash, a file added or removed), every run reports `DATA_HASH_CHANGED`. To accept a change, delete that set's entry by hand and rerun.
+- When every test file matches its recorded hash, the checks take the test set's counts and fingerprints from the lock, and rows the digest cannot decode are not reported. A test set the guard cannot decode, or that is out of reach at level 3, is still checked against the other sets without a read. Train and dev fingerprints are computed from their files on every run.
+- The recorded vocabulary fingerprints come from `vocabulary`. After changing it, delete the test entry and rerun.
+
 ## 7. Data splits and enforcement
 
 Every model has three sets:
@@ -315,13 +340,18 @@ The harness runs these checks:
 | ----------------------------------------------------------------------------------------- | ------------------- | -------------------- |
 | All three sets exist                                                                      | Before any training | `DATA_SET_MISSING`   |
 | Each set meets a minimum size                                                             | Before any training | `DATA_SET_TOO_SMALL` |
+| Every row is a JSON `{ input, gold }` row with gold in the shape of the head              | Before any training | `DATA_ROW_INVALID`   |
+| Every gold label is one of the head labels                                                | Before any training | `DATA_LABEL_UNKNOWN` |
 | No example appears in two sets, after normalising case and whitespace                     | Before any training | `DATA_SPLIT_OVERLAP` |
 | No declared group, such as a schema, a site, a domain or a time window, is shared by sets | Before any training | `DATA_GROUP_SHARED`  |
-| Each dev and test file's hash matches the recorded one                                    | Every run           | `DATA_HASH_CHANGED`  |
+| No declared vocabulary word is shared by sets                                             | Before any training | `DATA_VOCAB_SHARED`  |
+| Each train, dev and test file's hash matches the one in `data.lock.json`                  | Every run           | `DATA_HASH_CHANGED`  |
 | No command other than `promote` reads the test set                                        | Every run           | `DATA_TEST_READ`     |
 | No report, log or comparison includes a test example or a test failure                    | Promotion           | `DATA_TEST_PRINTED`  |
 
 Errors name the files and the count of offending examples. They MUST NOT print the examples.
+
+The overlap, group and vocabulary checks compare fingerprints, so they count distinct shared values and name the files of both sets that hold them (every test file, since the digest does not say which). The test set's rows are checked through the digest, which counts the rows that do not decode (`DATA_ROW_INVALID`) and returns no labels: its labels are checked when `promote` reads it.
 
 The test set is kept out of the loop at one of three levels:
 
