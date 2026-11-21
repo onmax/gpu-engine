@@ -2,8 +2,8 @@
   "train": {
     "files": {
       "data/train/main.jsonl": {
-        "sha256": "b8bbf60aa4f261c7bbb902dfc79d849a17f3b8bdd048c5dbdc9446786c61e1eb",
-        "examples": 2400
+        "sha256": "0c6326374005a75dbf2d7925747c04f09674df87fea069328c3b11b36e3f9d98",
+        "examples": 4800
       }
     }
   },

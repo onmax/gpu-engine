@@ -130,7 +130,7 @@ export default defineEval<Result, string, readonly Tag[]>({
   sets: { train: 'data/train/*.jsonl', dev: 'data/dev/*.jsonl', test: sealed('data/test/*.jsonl') },
   data: defineDataset<Result>({
     seed: 1,
-    minSize: { train: 2400, dev: 600, test: 600 },
+    minSize: { train: 4800, dev: 600, test: 600 },
     generate: {
       train: phrases(
         {
@@ -187,7 +187,7 @@ export default defineEval<Result, string, readonly Tag[]>({
           ['volts', 'millivolts', 'kilovolts'],
           ['nautical miles', 'statute miles', 'light years', 'light seconds'],
         ],
-        2400,
+        4800,
         0.5,
         0.25,
       ),
