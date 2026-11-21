@@ -1,6 +1,49 @@
-// Adam with linear warm-up and cosine decay. Owner: T1.
+// Adam with linear warm-up and cosine decay (SPEC.md section 5, Trainer). Owner: T1.
 
-/** Applies one Adam step to `weights` with `grads` at learning rate `rate`. */
-export function adamStep(_weights: Float32Array, _grads: Float32Array, _step: number, _rate: number): void {
-  throw new Error('not implemented: T1')
+export const ADAM_BETA1 = 0.9
+export const ADAM_BETA2 = 0.999
+export const ADAM_EPSILON = 1e-8
+
+/** First and second moment estimates, one per weight. */
+export interface AdamState {
+  readonly m: Float32Array
+  readonly v: Float32Array
+}
+
+export function createAdam(size: number): AdamState {
+  return { m: new Float32Array(size), v: new Float32Array(size) }
+}
+
+/**
+ * The learning rate of step `step` (1 to `total`): linear warm-up to `rate` over the first `round(warmup * total)`
+ * steps, then cosine decay from `rate` to 0 at step `total`.
+ */
+export function scheduledRate(rate: number, warmup: number, step: number, total: number): number {
+  const warm = Math.round(warmup * total)
+  if (step <= warm) return (rate * step) / warm
+  return rate * 0.5 * (1 + Math.cos((Math.PI * (step - warm)) / (total - warm)))
+}
+
+/**
+ * One bias-corrected Adam step: moves every weight against its gradient at learning rate `rate`. `step` counts from 1.
+ * Updates `state` in place.
+ */
+export function adamStep(
+  state: AdamState,
+  weights: Float32Array,
+  grads: Float32Array,
+  step: number,
+  rate: number,
+): void {
+  const { m, v } = state
+  const correction1 = 1 - ADAM_BETA1 ** step
+  const correction2 = 1 - ADAM_BETA2 ** step
+  for (let index = 0; index < weights.length; index++) {
+    const g = grads[index] ?? 0
+    const mi = ADAM_BETA1 * (m[index] ?? 0) + (1 - ADAM_BETA1) * g
+    const vi = ADAM_BETA2 * (v[index] ?? 0) + (1 - ADAM_BETA2) * g * g
+    m[index] = mi
+    v[index] = vi
+    weights[index] = (weights[index] ?? 0) - (rate * (mi / correction1)) / (Math.sqrt(vi / correction2) + ADAM_EPSILON)
+  }
 }

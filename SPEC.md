@@ -199,6 +199,18 @@ The multiply-add check is exact. The byte check is a floor, so it never rejects 
 - `quantizeInto(plan, source, target)` applies this tensor by tensor. QAT (straight-through) and the weights writer both use it, so the quantized weights the trainer scores are bitwise the weights the runtime decodes.
 - The quantized model is the one that gets scored. Float scores are never reported as the model's score.
 
+### Trainer
+
+`train(definition, { train, dev }, options, score?)` (in `gpu-engine/harness`) trains in TypeScript with the hand-written backward passes. It reads and writes no files: checkpoints come back as weights, and the harness writes them.
+
+- Each example is featurized once. A step runs the one forward pass (`forward`, the CPU runtime's code) with caches, the head's `loss`, then each op's `backward` from the head back to `embed`. The trainer knows no head: a head supplies `encodeGold` and `loss`. The batch gradient is the mean of the examples' gradients.
+- Optimizer: Adam (beta1 0.9, beta2 0.999, epsilon 1e-8, bias-corrected). Learning rate at step `k` of `total = epochs * ceil(train / batch)` planned steps, with `W = round(warmup * total)`: `learningRate * k / W` for `k <= W`, then `learningRate * (1 + cos(pi * (k - W) / (total - W))) / 2`, which reaches 0 at the last step.
+- QAT, straight-through: from step `round(qatFrom * total)` on (counting from 0), forward and backward run on `quantizeInto` of the float weights and the step updates the float weights.
+- Seeds run one after another. Seed `s` initialises every op from `createRandom(s)` in plan order and shuffles the train set from the same stream at each epoch start, so one seed gives the same weights, bit for bit, whenever the budget does not stop it.
+- Budget: each seed gets an equal share of the time `budgetSeconds` has left when it starts. A seed that runs past its share stops after the current step, with `stoppedBy: 'budget'`.
+- Dev scoring: at each epoch end, and once more for the final weights when the budget stops a run between epoch ends, the weights are quantized (when the definition has `quant`) and passed to `score`; higher is better. The default `score` is minus the mean dev loss. A seed's `best` checkpoint has the highest score it reached (the earliest on a tie) and its `last` checkpoint is its final weights, so `best` is never worse than `last`. The result is the best checkpoint of the seed with the highest best score (the first seed on a tie), with every seed's score in `devBySeed` and every run's `best` and `last` in `runs`.
+- Float scores are never reported: `score` only ever sees quantized weights when the definition has `quant`, and the returned weights are those quantized weights.
+
 ### Weights format
 
 A documented binary format with a header, so an external trainer (for example PyTorch) can export into it. The file carries the canonical definition, so `loadModel(weights)` needs nothing else, and an exporter writes the definition JSON and the tensors of the table above. With `quant` every tensor is int6; without it every tensor is float32.

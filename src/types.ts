@@ -309,17 +309,55 @@ export interface Project {
 // ---------------------------------------------------------------------------
 // Training (plan 3.11, T1)
 
-export interface TrainResult {
+/** The weights a dev scorer judges: quantized when the definition has `quant`, so float scores are never reported. */
+export interface ScoredModel {
   readonly plan: ModelPlan
-  /** The chosen checkpoint, already quantized when the definition has `quant`. */
   readonly weights: Float32Array
+}
+
+/**
+ * Scores weights on dev; higher is better. `train` calls it at every epoch end and picks checkpoints by it. The default
+ * is minus the mean dev loss of the quantized weights.
+ */
+export type DevScorer = (model: ScoredModel) => number | Promise<number>
+
+/** Weights at one point of a run, with their dev score. Quantized when the definition has `quant`. */
+export interface TrainCheckpoint {
+  readonly weights: Float32Array
+  readonly dev: number
+  /** Optimizer steps taken when the checkpoint was scored. */
+  readonly step: number
+  /** Epochs completed when the checkpoint was scored. */
+  readonly epoch: number
+}
+
+/** One seed's run. `best` is never worse than `last` on dev. */
+export interface SeedRun {
   readonly seed: number
-  readonly checkpoint: 'best' | 'last'
+  readonly best: TrainCheckpoint
+  readonly last: TrainCheckpoint
   readonly steps: number
   readonly seconds: number
   readonly stoppedBy: 'epochs' | 'budget'
-  /** Dev score per seed, on quantized weights. */
+}
+
+export interface TrainResult {
+  readonly plan: ModelPlan
+  /** The chosen checkpoint: the best one of the seed with the best dev score, quantized when the definition has `quant`. */
+  readonly weights: Float32Array
+  readonly seed: number
+  /** `last` when the chosen checkpoint is the run's final weights, else `best`. */
+  readonly checkpoint: 'best' | 'last'
+  /** Steps of the chosen seed's run. */
+  readonly steps: number
+  /** Wall-clock seconds for all seeds. */
+  readonly seconds: number
+  /** `budget` when any seed stopped on the wall-clock budget. */
+  readonly stoppedBy: 'epochs' | 'budget'
+  /** Best dev score per seed, on quantized weights, keyed by the seed. The harness reports their spread. */
   readonly devBySeed: Readonly<Record<string, number>>
+  /** Every seed's run in `options.seeds` order, with its best and last checkpoints. Nothing is written to disk. */
+  readonly runs: readonly SeedRun[]
 }
 
 // ---------------------------------------------------------------------------

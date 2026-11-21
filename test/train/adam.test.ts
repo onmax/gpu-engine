@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vite-plus/test'
+import { adamStep, createAdam, scheduledRate } from '../../src/train/adam.ts'
+
+describe('learning rate schedule', () => {
+  // 100 steps, warm-up 0.1: W = 10.
+  it('climbs linearly during warm-up', () => {
+    expect(scheduledRate(0.02, 0.1, 1, 100)).toBeCloseTo(0.002, 12)
+    expect(scheduledRate(0.02, 0.1, 5, 100)).toBeCloseTo(0.01, 12)
+  })
+
+  it('is the full rate at the end of warm-up', () => {
+    expect(scheduledRate(0.02, 0.1, 10, 100)).toBe(0.02)
+  })
+
+  it('decays along a cosine to half the rate midway and to 0 at the last step', () => {
+    expect(scheduledRate(0.02, 0.1, 55, 100)).toBeCloseTo(0.01, 12)
+    expect(scheduledRate(0.02, 0.1, 100, 100)).toBeCloseTo(0, 12)
+    expect(scheduledRate(0.02, 0.1, 99, 100)).toBeGreaterThan(0)
+  })
+
+  it('rounds the warm-up steps and starts decaying at once without warm-up', () => {
+    // warmup 0.25 of 7 steps rounds to 2.
+    expect(scheduledRate(1, 0.25, 2, 7)).toBe(1)
+    expect(scheduledRate(1, 0.25, 3, 7)).toBeLessThan(1)
+    expect(scheduledRate(1, 0, 1, 4)).toBeCloseTo((1 + Math.cos(Math.PI / 4)) / 2, 12)
+  })
+})
+
+describe('Adam', () => {
+  it('moves each weight by about the rate on the first step, whatever the gradient size', () => {
+    const state = createAdam(3)
+    const weights = Float32Array.from([1, 1, 1])
+    adamStep(state, weights, Float32Array.from([0.5, -2, 0]), 1, 0.1)
+    expect(weights[0]).toBeCloseTo(0.9, 6)
+    expect(weights[1]).toBeCloseTo(1.1, 6)
+    expect(weights[2]).toBe(1)
+  })
+
+  it('keeps bias-corrected moments across steps', () => {
+    const state = createAdam(1)
+    const weights = Float32Array.from([0])
+    adamStep(state, weights, Float32Array.from([1]), 1, 0.01)
+    adamStep(state, weights, Float32Array.from([1]), 2, 0.01)
+    // A constant gradient gives m-hat = v-hat = 1, so every step is the rate.
+    expect(weights[0]).toBeCloseTo(-0.02, 6)
+    expect(state.m[0]).toBeCloseTo(0.19, 6)
+    expect(state.v[0]).toBeCloseTo(0.001999, 6)
+  })
+})
