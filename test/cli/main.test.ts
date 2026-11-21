@@ -31,10 +31,7 @@ describe('gpu-engine --help', () => {
 })
 
 describe('dispatch', () => {
-  it.each([
-    [['new', 'demo', '--head', 'tag'], 'N1'],
-    [['parity'], 'P0'],
-  ])('%j reaches the harness command', async (argv, unit) => {
+  it.each([[['new', 'demo', '--head', 'tag'], 'N1']])('%j reaches the harness command', async (argv, unit) => {
     const { code, err } = await cli(...argv)
     expect(code).toBe(1)
     expect(err).toBe(`not implemented: ${unit}`)
@@ -44,6 +41,7 @@ describe('dispatch', () => {
     ['loop', '--log', 'hidden 12'],
     ['promote'],
     ['promote', '--verify'],
+    ['parity'],
     ['inspect', 'some input'],
     ['doctor', '--dir=models/demo'],
   ])('runs %j in the package folder, which reports PROJECT_FILE_MISSING without a model file', async (...argv) => {

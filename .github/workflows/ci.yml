@@ -64,3 +64,16 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
       # Fails, not skips, when no adapter is found
       - run: pnpm test:gpu
+      # Trainer = CPU = WGSL on the promoted weights of every example with a report (none yet passes too).
+      # The examples import the built package.
+      - run: pnpm build
+      - name: gpu-engine parity in every example with a report
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for dir in examples/*/; do
+            if [ -f "${dir}report.json" ]; then
+              echo "parity in ${dir}"
+              (cd "$dir" && node "$GITHUB_WORKSPACE/dist/cli.mjs" parity)
+            fi
+          done

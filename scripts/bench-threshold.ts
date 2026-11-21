@@ -1,7 +1,8 @@
 // `node scripts/bench-threshold.ts`: measures AUTO_WEBGPU_MIN_MACS (SPEC.md section 9, Backend rules).
 // One fixed sweep over model widths and token counts, run on the CPU and on WebGPU through `loadModel`, with Dawn
 // (the `webgpu` package) as the WebGPU entry point. Warm runs, then the median latency of RUNS timed runs per cell.
-// The threshold is the smallest multiply-add count (macsPerToken * tokens) from which WebGPU beats the CPU in every
+// The whole sweep runs SWEEPS times, and each cell takes the median of its SWEEPS medians, so one burst of load from
+// other jobs moves no cell on its own. The threshold is the smallest multiply-add count (macsPerToken * tokens) from which WebGPU beats the CPU in every
 // measured cell; when no such count exists the threshold is the largest count measured. The sweep is fixed: do not
 // retune it to move the result. Writes docs/measurements/auto-threshold.json and auto-threshold.md.
 
@@ -22,6 +23,7 @@ const WIDTHS = [8, 16, 32, 64, 128, 256] as const
 const TOKENS = [1, 4, 16, 64, 256] as const
 const WARM_RUNS = 5
 const RUNS = 15
+const SWEEPS = 5
 const MAX_TOKENS = 256
 
 const repo = resolve(import.meta.dirname, '..')
@@ -92,8 +94,12 @@ interface Row {
   readonly macsPerToken: number
   readonly tokens: number
   readonly macs: number
+  /** Median over the sweeps of each sweep's median. */
   readonly cpuMs: number
   readonly webgpuMs: number
+  /** Each sweep's median, in sweep order. */
+  readonly cpuMsBySweep: readonly number[]
+  readonly webgpuMsBySweep: readonly number[]
 }
 
 /** Smallest measured `macs` from which WebGPU is faster in every row, or undefined when no such count exists. */
@@ -115,33 +121,50 @@ if (!adapter) {
   )
 }
 const adapterName = [adapter.info.vendor, adapter.info.architecture, adapter.info.description].filter(Boolean).join(' ')
-const loadStart = loadavg()
-const rows: Row[] = []
+interface Cell {
+  readonly width: number
+  readonly macsPerToken: number
+  readonly tokens: number
+  readonly cpu: Model
+  readonly webgpu: Model
+  readonly cpuMs: number[]
+  readonly webgpuMs: number[]
+}
 
+const loadStart = loadavg()
+const cells: Cell[] = []
 for (const width of WIDTHS) {
   const definition = benchModel(width)
   const bytes = weightsFor(definition)
   const macsPerToken = plan(definition).macsPerToken
   const cpu = await loadModel(bytes, { backend: 'cpu' })
   const webgpu = await loadModel(bytes, { backend: 'webgpu', gpu })
-  for (const tokens of TOKENS) {
-    const text = textOf(tokens)
-    const cpuMs = await measure(cpu, text, 'cpu')
-    const webgpuMs = await measure(webgpu, text, 'webgpu')
-    const row = {
-      width,
-      macsPerToken,
-      tokens,
-      macs: macsPerToken * tokens,
-      cpuMs: round(cpuMs),
-      webgpuMs: round(webgpuMs),
-    }
-    rows.push(row)
+  for (const tokens of TOKENS) cells.push({ width, macsPerToken, tokens, cpu, webgpu, cpuMs: [], webgpuMs: [] })
+}
+
+const loadBySweep: number[][] = []
+for (let sweep = 1; sweep <= SWEEPS; sweep++) {
+  for (const cell of cells) {
+    const text = textOf(cell.tokens)
+    cell.cpuMs.push(round(await measure(cell.cpu, text, 'cpu')))
+    cell.webgpuMs.push(round(await measure(cell.webgpu, text, 'webgpu')))
     console.log(
-      `width ${width}, ${tokens} tokens, ${row.macs} multiply-adds: cpu ${row.cpuMs} ms, webgpu ${row.webgpuMs} ms`,
+      `sweep ${sweep}/${SWEEPS}, width ${cell.width}, ${cell.tokens} tokens, ${cell.macsPerToken * cell.tokens} multiply-adds: cpu ${cell.cpuMs.at(-1)} ms, webgpu ${cell.webgpuMs.at(-1)} ms`,
     )
   }
+  loadBySweep.push(loadavg().map(round))
 }
+
+const rows: Row[] = cells.map((cell) => ({
+  width: cell.width,
+  macsPerToken: cell.macsPerToken,
+  tokens: cell.tokens,
+  macs: cell.macsPerToken * cell.tokens,
+  cpuMs: round(median(cell.cpuMs)),
+  webgpuMs: round(median(cell.webgpuMs)),
+  cpuMsBySweep: cell.cpuMs,
+  webgpuMsBySweep: cell.webgpuMs,
+}))
 
 const loadEnd = loadavg()
 const measured = threshold(rows)
@@ -164,14 +187,15 @@ const result = {
   cores: availableParallelism(),
   node: process.version,
   date: new Date().toISOString(),
-  loadAverage: { start: loadStart.map(round), end: loadEnd.map(round) },
+  loadAverage: { start: loadStart.map(round), afterEachSweep: loadBySweep, end: loadEnd.map(round) },
   sweep: {
     widths: WIDTHS,
     tokens: TOKENS,
     maxTokens: MAX_TOKENS,
     warmRuns: WARM_RUNS,
     runs: RUNS,
-    statistic: 'median',
+    sweeps: SWEEPS,
+    statistic: 'median of the per-sweep medians',
   },
   rows,
 }
@@ -183,11 +207,11 @@ const crossover =
     : `${belowWins} ${belowWins === 1 ? 'cell' : 'cells'} below the threshold ran faster on WebGPU, but a larger cell went back to the CPU, so the crossover is not monotonic on this machine and the rule waits until every larger cell agrees.`
 
 const table = [
-  '| Width | Multiply-adds per token | Tokens | Multiply-adds | CPU ms | WebGPU ms | Faster |',
-  '| ----: | ----------------------: | -----: | ------------: | -----: | --------: | ------ |',
+  '| Width | Multiply-adds per token | Tokens | Multiply-adds | CPU ms | WebGPU ms | Faster | CPU ms by sweep | WebGPU ms by sweep |',
+  '| ----: | ----------------------: | -----: | ------------: | -----: | --------: | ------ | --------------- | ------------------ |',
   ...rows.map(
     (row) =>
-      `| ${row.width} | ${row.macsPerToken} | ${row.tokens} | ${row.macs} | ${row.cpuMs} | ${row.webgpuMs} | ${row.webgpuMs < row.cpuMs ? 'WebGPU' : 'CPU'} |`,
+      `| ${row.width} | ${row.macsPerToken} | ${row.tokens} | ${row.macs} | ${row.cpuMs} | ${row.webgpuMs} | ${row.webgpuMs < row.cpuMs ? 'WebGPU' : 'CPU'} | ${row.cpuMsBySweep.join(', ')} | ${row.webgpuMsBySweep.join(', ')} |`,
   ),
 ]
 
@@ -206,9 +230,10 @@ Measured on a software adapter (llvmpipe) on a shared ${result.cores}-core VM un
 | Node | ${result.node} |
 | Date | ${result.date} |
 | Load average at start (1, 5, 15 min) | ${result.loadAverage.start.join(', ')} |
+${loadBySweep.map((load, index) => `| Load average after sweep ${index + 1} (1, 5, 15 min) | ${load.join(', ')} |`).join('\n')}
 | Load average at end (1, 5, 15 min) | ${result.loadAverage.end.join(', ')} |
 
-Sweep, fixed before measuring: tag models of widths ${WIDTHS.join(', ')} (embed width, conv 5 taps, biScan width / 2 per direction, dense width tanh, tag head of 5 labels, \`input.max\` ${MAX_TOKENS}), inputs of ${TOKENS.join(', ')} tokens, each run through \`loadModel\` with \`backend: 'cpu'\` and \`backend: 'webgpu'\` (Dawn, the \`webgpu\` package). Per cell: ${WARM_RUNS} warm runs, then the median of ${RUNS} timed runs of \`model.run(text)\`, featurizing and decoding included.
+Sweep, fixed before measuring: tag models of widths ${WIDTHS.join(', ')} (embed width, conv 5 taps, biScan width / 2 per direction, dense width tanh, tag head of 5 labels, \`input.max\` ${MAX_TOKENS}), inputs of ${TOKENS.join(', ')} tokens, each run through \`loadModel\` with \`backend: 'cpu'\` and \`backend: 'webgpu'\` (Dawn, the \`webgpu\` package). Per cell and sweep: ${WARM_RUNS} warm runs, then the median of ${RUNS} timed runs of \`model.run(text)\`, featurizing and decoding included. The whole sweep ran ${SWEEPS} times in a row; each cell below is the median of its ${SWEEPS} sweep medians, and the last two columns list them in sweep order.
 
 ${table.join('\n')}
 `

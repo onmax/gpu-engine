@@ -1,6 +1,6 @@
 // End to end through the CLI: only `promote` reads the test set. Every other command, `promote --verify` included,
 // runs on a package whose test files are poison (not JSON) and opens them only through the guard's digest.
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -123,6 +123,9 @@ let poisoned = ''
 
 beforeAll(async () => {
   promoted = await copyOf(fixture)
+  // `parity` resolves `webgpu` from the package folder, as a user's package has it as a devDependency.
+  await mkdir(join(promoted, 'node_modules'))
+  await symlink(join(import.meta.dirname, '../../node_modules/webgpu'), join(promoted, 'node_modules/webgpu'), 'dir')
   expect((await cli(promoted, 'loop')).code).toBe(0)
   expect((await cli(promoted, 'promote')).code).toBe(0)
   poisoned = await poisonPromoted(promoted)
@@ -137,30 +140,25 @@ afterAll(async () => {
   await Promise.all(temps.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
 })
 
-/** Every command but `promote`, with what it must do on a package. */
-const others: [string[], 'pass' | 'stub'][] = [
-  [['loop', '--log', 'poison'], 'pass'],
-  [['promote', '--verify'], 'pass'],
-  [['doctor'], 'pass'],
-  [['inspect', 'Marta baked 2 loaves'], 'pass'],
-  [['parity'], 'stub'],
+/** Every command but `promote`. Each must pass on a package. */
+const others: string[][] = [
+  ['loop', '--log', 'poison'],
+  ['promote', '--verify'],
+  ['doctor'],
+  ['inspect', 'Marta baked 2 loaves'],
+  ['parity'],
 ]
 
 describe('DATA_TEST_READ: only promote reads the test set, end to end through the CLI', () => {
   it.each(others)(
     '%j runs on the poison test set, decodes none of it and opens it only through the digest',
-    async (argv, expected) => {
+    async (...argv) => {
       const dir = await copyOf(poisoned)
       testOpens.length = 0
       const before = (await examplesRows(dir)).length
       const { code, out, err } = await cli(dir, ...argv)
-      if (expected === 'pass') {
-        expect(err).toBe('')
-        expect(code).toBe(0)
-      } else {
-        // Not built yet (parity: P0). Once built, it must pass here like the others.
-        expect(err).toMatch(/^not implemented: /u)
-      }
+      expect(err).toBe('')
+      expect(code).toBe(0)
       expect(`${out}\n${err}`).not.toMatch(/POISON|DATA_ROW_INVALID/u)
       expect(openers(dir).filter((opener) => opener !== 'digestSealed')).toEqual([])
       expect(await examplesRows(dir)).toHaveLength(before)
@@ -186,7 +184,7 @@ describe('DATA_TEST_READ: only promote reads the test set, end to end through th
 
   it('on the real test set, `promote` opens it through readSealed and every other command through the digest only', async () => {
     const opened: Record<string, string[]> = {}
-    for (const argv of [...others.map(([command]) => command), ['promote']]) {
+    for (const argv of [...others, ['promote']]) {
       const dir = await copyOf(promoted)
       testOpens.length = 0
       await cli(dir, ...argv)
