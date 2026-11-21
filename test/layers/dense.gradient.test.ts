@@ -40,25 +40,25 @@ describe('dense backward pass', () => {
 
 describe('dense forward pass', () => {
   it('plans a [size, inWidth] weight and a bias, with size * inWidth multiply-adds per token', () => {
-    const { op, size } = planOp(dense, layer('relu', 3), 2)
+    const { op, size } = planOp(layer('relu', 3), 2)
     expect(op.outWidth).toBe(3)
     expect(op.macs).toBe(6)
     expect(op.tensors.map(({ name, shape, offset, length }) => ({ name, shape, offset, length }))).toEqual([
-      { name: 'weight', shape: [3, 2], offset: 0, length: 6 },
-      { name: 'bias', shape: [3], offset: 6, length: 3 },
+      { name: '0.dense.weight', shape: [3, 2], offset: 0, length: 6 },
+      { name: '0.dense.bias', shape: [3], offset: 6, length: 3 },
     ])
     expect(size).toBe(9)
   })
 
   it('computes act(W x + b) per token, row-major', () => {
-    const { op } = planOp(dense, layer('relu', 2), 2)
+    const { op } = planOp(layer('relu', 2), 2)
     // W = [[1, 2], [-3, 1]], b = [0.5, 0]
     const w = Float32Array.from([1, 2, -3, 1, 0.5, 0])
     const x = Float32Array.from([1, 1, 0.5, -1])
     expect([...dense.forward(op, w, x, 2)]).toEqual([3.5, 0, 0, 0])
-    const linear = planOp(dense, layer('none', 2), 2).op
+    const linear = planOp(layer('none', 2), 2).op
     expect([...dense.forward(linear, w, x, 2)]).toEqual([3.5, -2, -1, -2.5])
-    const tanh = planOp(dense, layer('tanh', 2), 2).op
+    const tanh = planOp(layer('tanh', 2), 2).op
     expect([...dense.forward(tanh, w, x, 2)]).toEqual([3.5, -2, -1, -2.5].map((z) => Math.fround(Math.tanh(z))))
   })
 })
@@ -66,7 +66,7 @@ describe('dense forward pass', () => {
 describe('dense init', () => {
   it('draws He (relu) or Glorot (tanh, none) uniform weights, zero biases, the same for the same seed', () => {
     for (const activation of activations) {
-      const { op, size } = planOp(dense, layer(activation, 6), 10)
+      const { op, size } = planOp(layer(activation, 6), 10)
       const a = new Float32Array(size)
       const b = new Float32Array(size)
       denseTrain.init(op, a, testRandom(3))

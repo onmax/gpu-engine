@@ -1,6 +1,7 @@
 // defineModel, defineEval, defineDataset and the builders. Builders: K1. Model validation: K2.
 
 import { engineError } from './errors.ts'
+import { checkBudgets, plan } from './kit/plan.ts'
 import type {
   Activation,
   BiScanLayer,
@@ -16,8 +17,12 @@ import type {
   TokensInput,
 } from './types.ts'
 
-/** Types a model definition. Returns its argument unchanged. */
+/**
+ * Types a model definition and checks it. Returns its argument unchanged. Throws `DEFINE_NET_ORDER`,
+ * `DEFINE_LAYER_SHAPE`, `DEFINE_HEAD_LABELS` or `DEFINE_BUDGET_EXCEEDED` with a fix.
+ */
 export function defineModel<const D extends ModelDefinition>(definition: D): D {
+  checkBudgets(plan(definition), definition.budgets)
   return definition
 }
 

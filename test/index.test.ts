@@ -46,13 +46,13 @@ describe('defineModel', () => {
   })
 
   it('infers one score per table row for a retrieve head', () => {
-    const model = defineModel({ ...tagModel, name: 'lookup', head: { kind: 'retrieve', size: 16 } })
+    const model = defineModel({ ...tagModel, name: 'lookup', head: { kind: 'retrieve', size: 8 } })
     expectTypeOf<ModelOutput<typeof model>>().toEqualTypeOf<number[]>()
   })
 
   it('rejects a layer outside the catalog', () => {
     // @ts-expect-error `attention` is not in the layer catalog
-    defineModel({ ...tagModel, net: [{ kind: 'attention', size: 20 }] })
+    expect(() => defineModel({ ...tagModel, net: [{ kind: 'attention', size: 20 }] })).toThrow('DEFINE_NET_ORDER')
   })
 })
 

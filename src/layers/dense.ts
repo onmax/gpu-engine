@@ -1,4 +1,4 @@
-// `dense` layer: plan, forward pass and WGSL template. The reference op for the contract in src/kit/ops.ts.
+// `dense` layer: forward pass and WGSL template. The reference op for the contract in src/kit/ops.ts.
 //
 // y[t, o] = act(b[o] + sum over i of W[o, i] * x[t, i]), with W of shape [size, inWidth].
 
@@ -28,17 +28,6 @@ export function denseTensors(op: OpPlan<DenseLayer>): { readonly weight: number;
 }
 
 export const dense: ForwardOp<DenseLayer> = {
-  plan(spec, inWidth) {
-    return {
-      outWidth: spec.size,
-      tensors: [
-        { name: 'weight', shape: [spec.size, inWidth] },
-        { name: 'bias', shape: [spec.size] },
-      ],
-      macs: spec.size * inWidth,
-    }
-  },
-
   forward(op, w, x, n, cache) {
     const { inWidth, outWidth } = op
     const { activation } = op.spec

@@ -1,8 +1,9 @@
 // Checks an op's hand-written backward pass against central differences of its forward pass, for every weight and
 // every input value, and checks the rest of the backward contract in src/kit/ops.ts on the way.
 
-import type { ForwardOp, OpCache, OpInput, PlanContext, TrainOp } from '../../src/kit/ops.ts'
-import type { OpPlan, OpSpec, Random, TensorSpec } from '../../src/types.ts'
+import { planOp as planModelOp } from '../../src/kit/plan.ts'
+import type { ForwardOp, OpCache, OpInput, TrainOp } from '../../src/kit/ops.ts'
+import type { OpPlan, OpSpec, Random, RowLayout } from '../../src/types.ts'
 
 /** A seeded generator for tests (mulberry32), independent of src/kit/rng.ts. */
 export function testRandom(seed: number): Random {
@@ -16,40 +17,26 @@ export function testRandom(seed: number): Random {
   }
 }
 
-/** A planning context for ops that ignore it. Ops that read the input or row layout (embed) pass their own. */
-export function emptyContext(max = 8): PlanContext {
-  return { input: { kind: 'tokens', max, rows: [] }, layout: { slots: 0, rows: 0, blocks: [] }, index: 0 }
-}
+/** A row layout for ops that ignore it. `embed` tests pass their own. */
+export const emptyLayout: RowLayout = { slots: 0, rows: 0, blocks: [] }
 
 /**
- * Plans one op the way the model plan does: its tensors placed contiguously in the order `plan` returns them,
+ * Plans one op the way the model plan does (src/kit/plan.ts): its tensors placed contiguously in plan order,
  * starting at `offset`, so tests catch an op that ignores its offsets.
  */
 export function planOp<S extends OpSpec>(
-  op: ForwardOp<S>,
   spec: S,
   inWidth: number,
-  options: { readonly ctx?: PlanContext; readonly offset?: number } = {},
+  options: { readonly layout?: RowLayout; readonly offset?: number } = {},
 ): { readonly op: OpPlan<S>; readonly size: number } {
-  const ctx = options.ctx ?? emptyContext()
-  const shape = op.plan(spec, inWidth, ctx)
-  let offset = options.offset ?? 0
-  const tensors: TensorSpec[] = shape.tensors.map((tensor) => {
-    const length = tensor.shape.reduce((product, dim) => product * dim, 1)
-    const placed = { ...tensor, offset, length }
-    offset += length
-    return placed
-  })
-  return {
-    op: { index: ctx.index, spec, inWidth, outWidth: shape.outWidth, tensors, macs: shape.macs },
-    size: offset,
-  }
+  const { op, end } = planModelOp(spec, inWidth, options.layout ?? emptyLayout, 0, options.offset ?? 0)
+  return { op, size: end }
 }
 
 export interface GradcheckShapes {
   readonly inWidth: number
   readonly n: number
-  readonly ctx?: PlanContext
+  readonly layout?: RowLayout
   /** Default: uniform floats in [-1, 1). Pass `Int32Array` feature rows for `embed`. */
   readonly input?: OpInput
   /** Draws every weight uniformly from [-scale, scale). Default 0.8. */
@@ -97,7 +84,7 @@ export function gradcheck<S extends OpSpec>(
   const failures: string[] = []
   const fail = (message: string) => failures.push(message)
 
-  const { op, size } = planOp(forward, spec, inWidth, { ctx: shapes.ctx, offset: PAD })
+  const { op, size } = planOp(spec, inWidth, { layout: shapes.layout, offset: PAD })
   const total = size + PAD
   const first = PAD
   const end = size

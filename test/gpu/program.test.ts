@@ -17,9 +17,9 @@ describe.skipIf(!rig)('program', () => {
   it('chains ops through the ping-pong buffers like the CPU chains forward passes', async () => {
     const random = testRandom(9)
     const maxTokens = 16
-    const first = planOp(dense, { kind: 'dense', size: 7, activation: 'tanh' }, 5)
-    const second = planOp(dense, { kind: 'dense', size: 6, activation: 'relu' }, 7, { offset: first.size })
-    const third = planOp(dense, { kind: 'dense', size: 3, activation: 'none' }, 6, { offset: second.size })
+    const first = planOp({ kind: 'dense', size: 7, activation: 'tanh' }, 5)
+    const second = planOp({ kind: 'dense', size: 6, activation: 'relu' }, 7, { offset: first.size })
+    const third = planOp({ kind: 'dense', size: 3, activation: 'none' }, 6, { offset: second.size })
     const w = Float32Array.from({ length: third.size }, () => random() * 2 - 1)
     const n = 11
     const input = Float32Array.from({ length: maxTokens * 5 }, () => random() * 2 - 1)

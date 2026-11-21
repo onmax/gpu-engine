@@ -150,15 +150,96 @@ Every layer MUST ship, in one change:
 
 The contract these five parts follow (data layout, what the backward pass may write, the fixed WGSL bindings) is written at the top of `src/kit/ops.ts`. Each layer's cost and use are in `docs/layers.md`.
 
+### Plan
+
+`plan(definition)` (in `gpu-engine/harness`) turns a definition into the ordered ops (the `net` layers, then the head), each with its input width, output width, tensors and multiply-adds per token, plus the totals: `size` (parameters), `macsPerToken`, `slots`, `rows`, `maxTokens`, `outWidth` and the definition `hash`. All parameters live in one `Float32Array` of `size` values; each tensor is a `{ name, shape, offset, length }` slice of it, placed contiguously in the order of the table below, op after op. The plan owns this table, not the ops, so `defineModel` checks budgets before any layer runs.
+
+`forward(plan, weights, rows, n)` walks the ops over `n` tokens of feature rows and returns the logits: `n * outWidth` values for a `tag` head, `outWidth` for a `pooled` or `retrieve` head. It is the only forward pass: the trainer and the CPU runtime both call it.
+
+#### Tensors
+
+A tensor's name in the plan and in the weights file is `<op index>.<kind>.<tensor>`, for example `0.embed.table` or `2.biScan.forward.gateWeight`. A matrix `[out, in]` is row-major: element `(o, i)` is at `offset + o * in + i`, and a linear step computes `y[o] = bias[o] + sum over i of weight[o, i] * x[i]`. `in` is the op's input width: `slots` for `embed`, the previous op's output width otherwise.
+
+| Op               | Tensors, in order                                                                                                                                                   | Output width                       | Multiply-adds per token    |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | -------------------------- |
+| `embed(size)`    | `table [rows, size]`, `bias [size]`                                                                                                                                 | `size`                             | `slots * size`             |
+| `conv({ taps })` | `kernel [taps, in]` (tap `j` reads token `t + j - (taps - 1) / 2`), `bias [in]`                                                                                     | `in`                               | `taps * in`                |
+| `biScan(size)`   | `forward.gateWeight [size, in]`, `forward.gateBias [size]`, `forward.candidateWeight [size, in]`, `forward.candidateBias [size]`, then the same four for `backward` | `2 * size`, forward channels first | `4 * size * in + 2 * size` |
+| `dense(size)`    | `weight [size, in]`, `bias [size]`                                                                                                                                  | `size`                             | `size * in`                |
+| `tag` head       | `weight [labels, in]`, `bias [labels]`                                                                                                                              | `labels`                           | `in * labels`              |
+| `pooled` head    | `weight [out, 2 * in]`, `bias [out]`, after mean then max pooling over tokens; `out` is the label count or `outputs`                                                | `out`                              | `2 * in + 2 * in * out`    |
+| `retrieve` head  | As `pooled`, with `out = size`                                                                                                                                      | `size`                             | `2 * in + 2 * in * size`   |
+
+`rows` and `slots` come from the feature rows (Featurizer above). The linear step of a `pooled` or `retrieve` head runs once per input; it is counted in full per token, an upper bound.
+
+#### Definition-time checks
+
+`defineModel` plans the definition and throws, each with a fix from `src/errors.ts`:
+
+| Code                     | When                                                                                                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DEFINE_NET_ORDER`       | `net` is empty, does not start with `embed`, or has a second `embed`                                                                                                |
+| `DEFINE_LAYER_SHAPE`     | A size is not a positive integer, `taps` is not an odd positive integer, an activation is not `relu`, `tanh` or `none`, or a layer kind is outside the catalog      |
+| `DEFINE_HEAD_LABELS`     | Fewer than two labels, an empty or repeated label, both or neither of `labels` and `outputs` on a `pooled` head, `outputs` on a `tag` head, or an unknown head kind |
+| `DEFINE_FEATURE_ROW`     | The feature rows cannot be laid out (Featurizer above)                                                                                                              |
+| `DEFINE_BUDGET_EXCEEDED` | `macsPerToken` is above `budgets.macsPerToken`, or the packed int6 bytes of every tensor except the embedding table are above twice `budgets.brotliBytes`           |
+
+The multiply-add check is exact. The byte check is a floor, so it never rejects a model that could fit. Measured with Brotli at quality 11 on packed int6 tensors (`test/kit/quant.test.ts`): Gaussian weights shrink to 0.97 of their packed size, Laplace weights to 0.87 and Student t weights (3 degrees of freedom) to 0.57, so no trained tensor reaches half. The embedding table is left out because hashed rows that no token reaches stay zero: a table with two thirds of its rows zero shrinks to 0.39. The real Brotli size is checked after training (`BUDGET_BYTES_EXCEEDED`).
+
 ### Quantization
 
 - int6 quantization-aware training (QAT), switched on for the last part of the run (`qatFrom`).
-- One symmetric scale per tensor.
+- One symmetric scale per tensor: `scale = float32(max |w| / 31)` over the tensor, `level = clamp(round(w / scale), -31, 31)` (`round` is JavaScript `Math.round`, halves toward positive infinity), and the weight becomes `float32(level * scale)`. A tensor of zeros has scale 0 and every level 0.
+- `quantizeInto(plan, source, target)` applies this tensor by tensor. QAT (straight-through) and the weights writer both use it, so the quantized weights the trainer scores are bitwise the weights the runtime decodes.
 - The quantized model is the one that gets scored. Float scores are never reported as the model's score.
 
 ### Weights format
 
-A documented binary format with a header, so an external trainer (for example PyTorch) can export into it. The header names the format version, the model definition hash, and for each tensor its shape, its bit width and its scale. The exact byte layout is fixed in M1 and written in this section.
+A documented binary format with a header, so an external trainer (for example PyTorch) can export into it. The file carries the canonical definition, so `loadModel(weights)` needs nothing else, and an exporter writes the definition JSON and the tensors of the table above. With `quant` every tensor is int6; without it every tensor is float32.
+
+`encode(file)` writes it and `decode(bytes)` reads it; `encode(decode(bytes))` is byte-identical, because the reader rejects anything the writer would not write.
+
+#### Byte layout
+
+Format version 1. Little-endian. Every padding byte, reserved field and unused bit is zero. Offsets are from the start of the file.
+
+| Offset | Bytes | Field                                                                         |
+| ------ | ----- | ----------------------------------------------------------------------------- |
+| 0      | 4     | Magic, the ASCII bytes `GPEW`                                                 |
+| 4      | 2     | u16 format version, `1`                                                       |
+| 6      | 2     | u16 flags, `0`                                                                |
+| 8      | 4     | u32 definition hash, lane 0                                                   |
+| 12     | 4     | u32 definition hash, lane 1                                                   |
+| 16     | 4     | u32 `D`, the byte length of the definition JSON                               |
+| 20     | 4     | u32 `T`, the tensor count                                                     |
+| 24     | `D`   | The canonical definition JSON in UTF-8, then zero bytes up to a multiple of 4 |
+| then   |       | `T` tensor records, in plan order                                             |
+| then   |       | `T` payloads, in the same order                                               |
+
+A tensor record:
+
+| Bytes   | Field                                                                                      |
+| ------- | ------------------------------------------------------------------------------------------ |
+| 2       | u16 `L`, the byte length of the name                                                       |
+| `L`     | The tensor name in UTF-8, then zero bytes up to a multiple of 4 from the start of the file |
+| 1       | u8 bit width, `6` or `32`                                                                  |
+| 1       | u8 rank `R`                                                                                |
+| 2       | u16 reserved, `0`                                                                          |
+| `4 * R` | u32 dimensions, outermost first                                                            |
+| 4       | f32 scale: the int6 scale, `1` for float32 tensors                                         |
+| 4       | u32 payload bytes `P`: `ceil(6 * count / 8)` for bit width 6, `4 * count` for 32           |
+
+A payload is `P` bytes, then zero bytes up to a multiple of 4. A float32 payload holds the values as little-endian f32 in row-major order. An int6 payload holds each value as the code `level + 32` (1 to 63) in 6 bits, packed LSB first: value `k` occupies bits `6k` to `6k + 5` of the payload, where bit `b` is bit `b mod 8` of byte `floor(b / 8)`, and bit 0 of the code comes first. Code 0 is invalid. The weight is `float32(level * scale)`.
+
+Canonical definition JSON: the object `{ head, input, name, net, quant }` (`quant` only when the definition has one; budgets are not part of it), keys sorted by code unit at every level, no whitespace, as `JSON.stringify` writes it. The definition hash is two FNV-1a 32-bit lanes over its UTF-8 bytes (no padding): lane `j` starts at `basis_j = (2166136261 + j * 2654435769) mod 2^32` (lane 0 `0x811c9dc5`, lane 1 `0x1f54177e`), then for each byte `h = (h XOR byte) * 16777619 mod 2^32`. As text it is the 16 lowercase hex characters of lane 0 then lane 1.
+
+The reader fails with:
+
+| Code                          | When                                                                                                                                                                                                                                                                                                                                                            |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WEIGHTS_FORMAT_INVALID`      | Wrong magic, a nonzero flag, padding or reserved byte, a length past the end or trailing bytes, invalid UTF-8 or JSON, JSON not in canonical form, a definition that fails a definition-time check other than the budget, a bit width other than 6 or 32, a payload size that does not match the shape, a non-finite or negative scale or float, or int6 code 0 |
+| `WEIGHTS_VERSION_UNSUPPORTED` | The magic matches and the version is not 1                                                                                                                                                                                                                                                                                                                      |
+| `WEIGHTS_DEFINITION_MISMATCH` | The stored hash is not the hash of the stored JSON, or the tensor count, a name, a shape or a bit width differs from `plan(definition)`                                                                                                                                                                                                                         |
 
 The TypeScript trainer is only proven on models of a few thousand parameters. Larger models SHOULD be trained elsewhere and exported into the weights format.
 

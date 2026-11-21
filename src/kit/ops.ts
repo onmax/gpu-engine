@@ -1,22 +1,19 @@
 // Op contracts, frozen by K3 with `dense` (src/layers/dense.ts, dense.train.ts) as the reference op.
 //
 // An op is one layer or one head. It has two halves so the browser runtime never loads training code:
-// - `ForwardOp` (src/layers/<kind>.ts, src/heads/<kind>.ts): plan, forward, WGSL. Runtime and trainer share it.
+// - `ForwardOp` (src/layers/<kind>.ts, src/heads/<kind>.ts): forward and WGSL. Runtime and trainer share it.
 // - `TrainOp` (src/layers/<kind>.train.ts, src/heads/<kind>.train.ts): init and the hand-written backward pass.
 // Heads add `decode` (runtime) and `loss` with `encodeGold` (training).
 //
 // Data layout
 // - Activations are row-major per token: `x[t * width + i]` for token `t` of `n`. `embed` reads feature rows
 //   instead: `rows[t * slots + s]`, an embedding row index or -1 for an empty slot.
-// - `w` is the one Float32Array of all parameters. `plan` returns the op's tensors in a fixed order; the model
-//   plan places them contiguously in that order and keeps it in `op.tensors`, so an op finds its tensors by
-//   position (`const [weight, bias] = op.tensors`) and reads `w[tensor.offset + k]`. Tensor names may gain a
-//   prefix in the model plan; ops never look tensors up by name.
+// - `w` is the one Float32Array of all parameters. The model plan (src/kit/plan.ts) owns every op's output width,
+//   tensor shapes and multiply-adds, in one table (SPEC.md section 5, Tensors), so `defineModel` can check budgets
+//   before an op is built. It places an op's tensors contiguously in that table's order and keeps them in
+//   `op.tensors`, so an op finds its tensors by position (`const [weight, bias] = op.tensors`) and reads
+//   `w[tensor.offset + k]`. Ops never look tensors up by name.
 // - A matrix tensor of shape `[rows, cols]` is row-major: element `(r, c)` is at `offset + r * cols + c`.
-//
-// plan(spec, inWidth, ctx)
-// - Pure. Returns the output width, the tensor shapes and the multiply-adds per token. Throws nothing: the
-//   definition was validated before planning.
 //
 // forward(op, w, x, n, cache?)
 // - Reads `n * op.inWidth` input values (or `n * slots` rows) and returns a new Float32Array of
@@ -54,34 +51,7 @@
 // - `dispatch(n)` returns workgroup counts; invocations past the end return early. Softmax, argmax and decode
 //   stay on the CPU.
 
-import type {
-  Gold,
-  Head,
-  HeadOutput,
-  Layer,
-  OpPlan,
-  OpSpec,
-  Random,
-  RowLayout,
-  TensorShape,
-  TokensInput,
-} from '../types.ts'
-
-/** What `plan` knows besides the spec and the input width. */
-export interface PlanContext {
-  readonly input: TokensInput
-  readonly layout: RowLayout
-  /** Position of this op in the plan. */
-  readonly index: number
-}
-
-/** What an op asks the plan for. The plan places the tensors and sums the multiply-adds. */
-export interface OpShape {
-  readonly outWidth: number
-  readonly tensors: readonly TensorShape[]
-  /** Multiply-adds per token. */
-  readonly macs: number
-}
+import type { Gold, Head, HeadOutput, Layer, OpPlan, OpSpec, Random } from '../types.ts'
 
 /** Values an op's forward pass keeps for its backward pass, by name. */
 export type OpCache = Map<string, Float32Array | Int32Array>
@@ -105,7 +75,6 @@ export interface WgslPass {
 }
 
 export interface ForwardOp<S extends OpSpec = OpSpec> {
-  plan(spec: S, inWidth: number, ctx: PlanContext): OpShape
   /** Runs `n` tokens. Fills `cache` for the backward pass when given. */
   forward(op: OpPlan<S>, w: Float32Array, x: OpInput, n: number, cache?: OpCache): Float32Array
   wgsl(op: OpPlan<S>, io: WgslIo): readonly WgslPass[]

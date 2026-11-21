@@ -13,7 +13,7 @@ describe.skipIf(!rig)(`dense WGSL on ${rig?.adapter ?? 'no adapter'}`, () => {
   it.each(cases)('%s with n = %i equals the CPU forward within 1e-5', async (activation, n) => {
     const inWidth = 24
     const random = testRandom(n * 31 + activation.length)
-    const { op, size } = planOp(dense, { kind: 'dense', size: 20, activation }, inWidth, { offset: 5 })
+    const { op, size } = planOp({ kind: 'dense', size: 20, activation }, inWidth, { offset: 5 })
     const w = Float32Array.from({ length: size }, () => random() * 2 - 1)
     // The input buffer holds maxTokens rows; rows past n are noise the pass must not read.
     const input = Float32Array.from({ length: maxTokens * inWidth }, () => random() * 4 - 2)
