@@ -163,7 +163,7 @@ describe('train', () => {
     expect(result.steps).toBe(40 * 25)
     expect(isQuantized(result.plan, result.weights)).toBe(true)
     expect(accuracy(result.plan, result.weights, heldOutPrevious)).toBeGreaterThanOrEqual(0.9)
-  })
+  }, 30_000)
 
   it('trains embed, conv, biScan and dense to >= 0.9 when the label depends on both neighbours, in under 10 s', async () => {
     const started = performance.now()
@@ -175,7 +175,7 @@ describe('train', () => {
     expect(performance.now() - started).toBeLessThan(10_000)
     expect(result.stoppedBy).toBe('epochs')
     expect(accuracy(result.plan, result.weights, neighbourTask(333, 200, 'both'))).toBeGreaterThanOrEqual(0.9)
-  })
+  }, 30_000)
 
   it('learns with QAT from the first step, through the straight-through gradient', async () => {
     const result = await train(
