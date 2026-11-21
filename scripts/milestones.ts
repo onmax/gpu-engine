@@ -24,7 +24,7 @@ type Milestone = (typeof milestones)[number]
 const repo = resolve(import.meta.dirname, '..')
 const cli = join(repo, 'dist/cli.mjs')
 const layerKinds = ['embed', 'conv', 'biscan', 'dense']
-const optionalHeads = ['pooled', 'retrieve']
+const headKinds = ['tag', 'pooled', 'retrieve']
 const sectionSevenCodes = [
   'DATA_SET_MISSING',
   'DATA_SET_TOO_SMALL',
@@ -136,16 +136,6 @@ function specSection(n: number): string {
   return lines.slice(start, end === -1 ? undefined : end).join('\n')
 }
 
-function implementedHeads(): string[] {
-  return [
-    'tag',
-    ...optionalHeads.filter((head) => {
-      const source = join(repo, 'src/heads', `${head}.ts`)
-      return existsSync(source) && !readText(source).includes('not implemented:')
-    }),
-  ]
-}
-
 function exampleDirsWithReport(): string[] {
   const examples = join(repo, 'examples')
   if (!existsSync(examples)) return []
@@ -209,7 +199,7 @@ console.log(JSON.stringify({ accuracy: right / total, roundTrip }))
 `
 
 function m1(): void {
-  for (const kind of [...layerKinds, ...implementedHeads()]) {
+  for (const kind of [...layerKinds, ...headKinds]) {
     check(
       existsSync(join(repo, 'test/layers', `${kind}.gradient.test.ts`)),
       `test/layers/${kind}.gradient.test.ts is missing`,
@@ -302,7 +292,7 @@ function m2(): void {
 }
 
 function m3(): void {
-  for (const kind of [...layerKinds, ...implementedHeads()]) {
+  for (const kind of [...layerKinds, ...headKinds]) {
     check(existsSync(join(repo, 'test/gpu', `${kind}.test.ts`)), `test/gpu/${kind}.test.ts is missing`)
   }
   const ci = readText(join(repo, '.github/workflows/ci.yml'))

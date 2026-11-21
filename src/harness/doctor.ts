@@ -70,16 +70,6 @@ async function isFolder(path: string): Promise<boolean> {
   }
 }
 
-/** An `Error` from any realm, where `instanceof Error` is false. */
-function isError(value: unknown): value is Error {
-  return Object.prototype.toString.call(value) === '[object Error]'
-}
-
-/** A hook that a later version of gpu-engine fills in. It throws `not implemented: <unit>` until then. */
-function isUnbuilt(error: unknown): boolean {
-  return isError(error) && !(error instanceof GpuEngineError) && error.message.startsWith('not implemented:')
-}
-
 const plural = (count: number, noun: string) => `${count} ${count === 1 ? noun : `${noun}s`}`
 
 /** Sets whose folder holds no file at all while `defineDataset` declares generators: `loop` will write them. */
@@ -286,16 +276,9 @@ async function checkReport(project: Project, inputs: ReportInputs, result: Docto
   }
 }
 
-/** Runs a check a later version fills in; until then a note says it was skipped. */
-async function hook(name: string, check: () => Promise<Diagnostic[]>, result: DoctorResult): Promise<void> {
-  let found: Diagnostic[]
-  try {
-    found = await check()
-  } catch (error) {
-    if (!isUnbuilt(error)) throw error
-    result.lines.push(`note  ${name}: skipped, this version of gpu-engine does not run them yet`)
-    return
-  }
+/** Runs one group of checks and records its findings, or a pass line when it found nothing. */
+async function runChecks(name: string, check: () => Promise<Diagnostic[]>, result: DoctorResult): Promise<void> {
+  const found = await check()
   result.findings.push(...found)
   if (found.length === 0) result.lines.push(`pass  ${name}: nothing found`)
 }
@@ -325,12 +308,12 @@ export async function diagnose(ctx: CommandContext): Promise<DoctorResult> {
   await checkReport(project, { lock, gate, weights }, result)
 
   if (await isFolder(join(project.dir, 'dist'))) {
-    await hook('ship checks', () => checkShip(project), result)
+    await runChecks('ship checks', () => checkShip(project), result)
     if (project.evaluation.ship === undefined) {
       result.lines.push('note  ship checks: the eval file has no `ship`, so the file and size checks did not run')
     }
   } else result.lines.push('note  ship checks: no dist/ folder, nothing built to check')
-  if (gate?.level === 3) await hook('level 3 checks', () => checkSeal(project), result)
+  if (gate?.level === 3) await runChecks('level 3 checks', () => checkSeal(project), result)
   return result
 }
 
