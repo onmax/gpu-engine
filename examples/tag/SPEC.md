@@ -32,3 +32,31 @@ The model is a `tag` head: one label per token, `amount`, `from`, `to` or `none`
 ## Ship
 
 `gpu-engine promote` writes `weights/unit-phrases.bin` and `src/weights.ts`. `npm run build` writes `dist/index.mjs`, which exports `load({ backend, gpu? })`; `run(text)` returns `[error, result]` and never throws.
+
+## Attempt 2
+
+Attempt 1 was promoted once. Its tables, copied from `RESULTS.md` at that promotion:
+
+| dev            | main (300) |
+| -------------- | ---------- |
+| model          | 0.953      |
+| baseline rules | 0.527      |
+| oracle         | 1.000      |
+
+| test           | main (300) |
+| -------------- | ---------- |
+| model          | 0.530      |
+| baseline rules | 0.713      |
+| oracle         | 1.000      |
+
+Why a second attempt: train had 14 sentence frames and dev and test 5 each. The model learned where a slot sits in the frames it saw rather than the cue words around the slot, so the dev score did not carry over to the test frames. With 5 frames per set, one frame the model fails moves a set's score by about 0.2, so the evaluation itself was noisy. Attempt 2 changes the data, not the measurement rules.
+
+The protocol, in this order, each step its own commit:
+
+1. This section, written before any data changes.
+2. A fresh test set first. The attempt 1 test set has been read and is retired: its files are deleted, not moved or copied, and none of its rows go to another set. The new test frames (at least 12) and unit words are written by someone who sees only the Task section of this file and the generator conventions, never the model, the tries or the scores. That commit regenerates only the test set, removes `promoted` from `gate.json` (floors measured on retired data must not apply) and replaces the lock's test entry by the documented route: delete the entry and rerun. The test generator is never edited after that commit.
+3. Train and dev get more frames (30 or more train, 12 or more dev), disjoint from each other and from test as before, and with the same kinds of variation as test by construction: slot order, units of one to three words, words before, between and after the slots, capitals and a trailing `?`. Then tuning on dev only, one change per try, each logged with `loop --log` and marked with `loop --mark`.
+4. One `promote`, then `parity`, the build, `doctor` and `promote --verify`.
+5. The repository README reports both attempts' test tables.
+
+There is one promotion in attempt 2 and no third attempt. Both attempts' results are reported, whatever attempt 2 scores. `reads.jsonl` and `tries.jsonl` keep every attempt 1 row.
