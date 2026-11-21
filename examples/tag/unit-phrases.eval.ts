@@ -230,7 +230,7 @@ export default defineEval<Result, string, readonly Tag[]>({
       ),
     },
   }),
-  train: { seeds: [1, 2, 3, 4], epochs: 12, batch: 16, learningRate: 0.02, warmup: 0.1, budgetSeconds: 40 },
+  train: { seeds: [1, 2, 3, 4], epochs: 12, batch: 16, learningRate: 0.01, warmup: 0.1, budgetSeconds: 40 },
   metric: (pred, gold) => (pred.amount === gold.amount && pred.from === gold.from && pred.to === gold.to ? 1 : 0),
   decode,
   baselines: { rules },
