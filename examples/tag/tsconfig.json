@@ -11,7 +11,10 @@
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "gpu-engine": ["../../src/index.ts"]
+    }
   },
   "include": ["*.ts", "src", "scripts"]
 }
