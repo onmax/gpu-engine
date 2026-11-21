@@ -11,7 +11,8 @@
     "skipLibCheck": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
-    "erasableSyntaxOnly": true
+    "erasableSyntaxOnly": true,
+    "paths": { "gpu-engine": ["./src/index.ts"] }
   },
   "include": ["src", "test", "scripts", "vite.config.ts"]
 }

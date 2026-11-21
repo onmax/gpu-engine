@@ -1,0 +1,16 @@
+{"input":"Marta baked 2 loaves in the kitchen","gold":["name","other","number","other","other","other","other"],"group":"held-kitchen"}
+{"input":"9 boats passed Marta on the river","gold":["number","other","other","name","other","other","other"],"group":"held-river"}
+{"input":"Nikolai baked 16 loaves in the kitchen","gold":["name","other","number","other","other","other","other"],"group":"held-kitchen"}
+{"input":"23 boats passed Nikolai on the river","gold":["number","other","other","name","other","other","other"],"group":"held-river"}
+{"input":"Olga baked 30 loaves in the kitchen","gold":["name","other","number","other","other","other","other"],"group":"held-kitchen"}
+{"input":"37 boats passed Olga on the river","gold":["number","other","other","name","other","other","other"],"group":"held-river"}
+{"input":"Pablo baked 4 loaves in the kitchen","gold":["name","other","number","other","other","other","other"],"group":"held-kitchen"}
+{"input":"11 boats passed Pablo on the river","gold":["number","other","other","name","other","other","other"],"group":"held-river"}
+{"input":"Marta baked 18 loaves in the kitchen","gold":["name","other","number","other","other","other","other"],"group":"held-kitchen"}
+{"input":"25 boats passed Marta on the river","gold":["number","other","other","name","other","other","other"],"group":"held-river"}
+{"input":"Nikolai baked 32 loaves in the kitchen","gold":["name","other","number","other","other","other","other"],"group":"held-kitchen"}
+{"input":"39 boats passed Nikolai on the river","gold":["number","other","other","name","other","other","other"],"group":"held-river"}
+{"input":"Olga baked 6 loaves in the kitchen","gold":["name","other","number","other","other","other","other"],"group":"held-kitchen"}
+{"input":"13 boats passed Olga on the river","gold":["number","other","other","name","other","other","other"],"group":"held-river"}
+{"input":"Pablo baked 20 loaves in the kitchen","gold":["name","other","number","other","other","other","other"],"group":"held-kitchen"}
+{"input":"27 boats passed Pablo on the river","gold":["number","other","other","name","other","other","other"],"group":"held-river"}

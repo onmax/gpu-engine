@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite-plus'
 import { configDefaults } from 'vite-plus/test/config'
 
@@ -21,6 +22,8 @@ export default defineConfig({
   },
   test: {
     include: ['test/**/*.test.ts'],
+    // Fixture model packages import 'gpu-engine' the way users do; in tests that is the source.
+    alias: [{ find: /^gpu-engine$/, replacement: fileURLToPath(new URL('src/index.ts', import.meta.url)) }],
     // WGSL tests need an adapter; they run only through `pnpm test:gpu` (GPU_ENGINE_GPU=1).
     exclude: process.env.GPU_ENGINE_GPU === '1' ? configDefaults.exclude : [...configDefaults.exclude, 'test/gpu/**'],
   },

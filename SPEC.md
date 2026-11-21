@@ -315,17 +315,35 @@ The test set is kept out of the loop at one of three levels:
 
 | Level | Name                | How                                                                                                                                    |
 | ----- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| 1     | Convention and lint | Code outside `promote` that references `data/test/` fails the check                                                                    |
+| 1     | Convention and lint | Code that names `data/test` fails the check, except the `sealed('data/test/...')` call in the eval file                                |
 | 2     | Counted reads       | Every test read is logged, and the count appears in the model card                                                                     |
 | 3     | Out of reach        | The test set is encrypted in the repository with a key only CI holds, or lives outside the working tree, and `promote` runs only in CI |
 
 Levels 1 and 2 are on by default. Level 3 is one command to turn on. It is the only real guarantee against an agent that can read every file.
 
+### Reads and digests
+
+The checks above need facts about the test set before any training, while only `promote` may read it. The harness separates two ways of touching the test files:
+
+- A read decodes examples: inputs, gold, `expect` or groups leave the guard as data a command can use. Only `promote` reads, and every read is counted.
+- A digest opens the files inside the guard and returns only SHA-256 file hashes, row counts, the number of rows that do not parse, and fingerprints. Any command may ask for one. No text, label or score leaves it.
+
+A fingerprint is the first 16 hex characters of the SHA-256 of a string after lowercasing, collapsing runs of whitespace to one space and trimming. The digest fingerprints each example's input text, each group name and each word the dataset's `vocabulary` returns, so the overlap, group and vocabulary checks compare fingerprints, never text. `data.lock.json` keeps them, so a command can check the test set against the other sets without opening it again.
+
+How the harness enforces it:
+
+- One module opens data files (`src/harness/io.ts`). It refuses any path inside `data/test/`, after resolving `..` and symbolic links, with `DATA_TEST_READ`. Only the guard (`src/harness/sealed.ts`) holds the handle that opens test files.
+- Level 1: `doctor` and every `loop` scan the package's code files (`.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.vue`, `.svelte`, outside `node_modules`, `dist`, `.git` and `.gpu-engine`) for `data/test`, with either slash, and for the segments `'data', 'test'` passed side by side. The only allowed occurrence is the `sealed('data/test/...')` call in a `*.eval.ts` file. Anything else is `DATA_TEST_READ` with the file and line.
+- Level 2: every call to the guard appends one row to `reads.jsonl`: `{ at, kind, command, commit, files, examples, outcome }`. `kind` is `digest` or `examples`; `examples` is the number of rows the call touched; `outcome` is `ok` or `failed`. Only `examples` rows are reads. A read is refused, and not logged, unless the command is `promote` without `--verify`.
+
+Limit: a fingerprint is a membership oracle. Someone who guesses a test input, group or vocabulary word can hash the guess and look it up in `data.lock.json`. Fingerprints never reveal an example nobody guessed, but they do confirm a guess. Level 3 does not remove this; it is the price of checking overlap without a read.
+
 The rules these checks enforce are the invariants in section 8.
 
 ## 8. The sealed test set (invariants)
 
-- Only `promote` MAY read test data.
+- Only `promote` MAY read test data. A read is decoding examples (section 7, Reads and digests).
+- Any command MAY take a digest of the test set: hashes, counts and fingerprints only, never text.
 - The loop and the tries log MUST record dev scores only.
 - Test cases and test failures MUST NOT be printed or written to any file.
 - Every read of the test set MUST be counted, and the count MUST be reported.
