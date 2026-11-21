@@ -1,0 +1,182 @@
+// How the model is trained and judged. The generators write each set the first time `loop` runs. Every set has its
+// own sentence frames (its groups) and its own unit words (its vocab), so dev and test hold frames and units the model
+// never trained on: it has to find the units from the words around them.
+import { defineDataset, defineEval, sealed, tokenize } from 'gpu-engine'
+import type { Example, Random } from 'gpu-engine'
+import { decode } from './src/decode.ts'
+import type { Result, Tag } from './src/decode.ts'
+
+/** Frame name to frame. `{amount}`, `{from}` and `{to}` are slots; every other word is tagged `none`. */
+type Frames = Readonly<Record<string, string>>
+/** Units of one kind, such as lengths; a phrase converts between two units of the same kind. */
+type Units = readonly (readonly string[])[]
+
+function pick<T>(random: Random, list: readonly T[]): T {
+  const item = list[Math.floor(random() * list.length)]
+  if (item === undefined) throw new Error('pick from an empty list')
+  return item
+}
+
+/** A whole number, a decimal such as `2.5`, or a thousands figure such as `1,500`. */
+function amount(random: Random): string {
+  const kind = random()
+  if (kind < 0.7) return String(1 + Math.floor(random() * 999))
+  if (kind < 0.85) return `${Math.floor(random() * 100)}.${1 + Math.floor(random() * 9)}`
+  return `${1 + Math.floor(random() * 9)},${String(Math.floor(random() * 1000)).padStart(3, '0')}`
+}
+
+/** Frame words that say where the units are; the made-up filler words never replace them. */
+const cueWords = new Set(['to', 'in', 'into', 'how', 'many', 'much'])
+
+/** One letter of an ASCII string, drawn as `pick` draws. */
+function letter(random: Random, letters: string): string {
+  return letters.charAt(Math.floor(random() * letters.length))
+}
+
+/** A made-up word such as `bekatos`, so a unit can be a word the model has never seen. */
+function invented(random: Random): string {
+  const syllables = 2 + Math.floor(random() * 2)
+  let word = ''
+  for (let index = 0; index < syllables; index++) word += letter(random, 'bdfgklmnprstvz') + letter(random, 'aeiou')
+  return random() < 0.6 ? `${word}s` : word
+}
+
+/**
+ * Conversion phrases from `frames` over `units`. The gold tags every token of a slot with the slot's label. With
+ * `invent` above 0, each unit and each frame word other than a cue word is replaced by a made-up word with that
+ * probability; the draws happen only then, so a set generated with 0 is the same as before the option existed.
+ */
+function phrases(frames: Frames, units: Units, size: number, invent = 0) {
+  const unit = (random: Random, chosen: string) => (invent > 0 && random() < invent ? invented(random) : chosen)
+  const filler = (random: Random, word: string) =>
+    invent > 0 && !cueWords.has(word) && random() < invent ? invented(random) : word
+  return (random: Random): Example<Result>[] =>
+    Array.from({ length: size }, () => {
+      const [group, frame] = pick(random, Object.entries(frames))
+      const kind = pick(random, units)
+      const from = unit(random, pick(random, kind))
+      let to = unit(random, pick(random, kind))
+      while (to === from) to = unit(random, pick(random, kind))
+      const value = amount(random)
+      const parts: [string, Tag][] = frame.split(' ').map((word) => {
+        if (word === '{amount}') return [value, 'amount']
+        if (word === '{from}') return [from, 'from']
+        if (word === '{to}') return [to, 'to']
+        return [filler(random, word), 'none']
+      })
+      const first = parts[0]
+      if (first !== undefined && first[1] === 'none' && random() < 0.2) {
+        parts[0] = [first[0].charAt(0).toUpperCase() + first[0].slice(1), 'none']
+      }
+      if (random() < 0.25) parts.push(['?', 'none'])
+      const input = parts.map(([text]) => text).join(' ')
+      const gold = parts.flatMap(([text, tag]) => tokenize(text).map(() => tag))
+      return {
+        input,
+        gold,
+        expect: { amount: Number(value.replaceAll(',', '')), from, to },
+        group,
+        vocab: [...from.split(' '), ...to.split(' ')],
+      }
+    })
+}
+
+/** Words the rule baseline skips when it looks for the first unit. */
+const functionWords = new Set(
+  'a an the is are was be it that this there what how many much of for as to in into from me you i can could please convert change turn express equals equal make give need want s do does'.split(
+    ' ',
+  ),
+)
+
+/** The rule baseline: numbers are amounts, the first other content word is `from`, the word after "to", "in" or "into" is `to`. */
+function rules(input: string): Result {
+  const number = /\d[\d,]*(?:\.\d+)?/u.exec(input)
+  const words = tokenize(input).map((token) => token.text)
+  const at = words.findIndex((word) => ['to', 'in', 'into'].includes(word.toLowerCase()))
+  const to = at === -1 ? null : (words[at + 1] ?? null)
+  const from =
+    words.find((word, index) => /^\p{L}+$/u.test(word) && !functionWords.has(word.toLowerCase()) && index !== at + 1) ??
+    null
+  return { amount: number === null ? null : Number(number[0].replaceAll(',', '')), from, to }
+}
+
+export default defineEval<Result, string, readonly Tag[]>({
+  sets: { train: 'data/train/*.jsonl', dev: 'data/dev/*.jsonl', test: sealed('data/test/*.jsonl') },
+  data: defineDataset<Result>({
+    seed: 1,
+    minSize: { train: 1200, dev: 300, test: 300 },
+    generate: {
+      train: phrases(
+        {
+          'train-to': '{amount} {from} to {to}',
+          'train-in': '{amount} {from} in {to}',
+          'train-convert-to': 'convert {amount} {from} to {to}',
+          'train-how-many-in': 'how many {to} in {amount} {from}',
+          'train-what-is': 'what is {amount} {from} in {to}',
+          'train-change-into': 'change {amount} {from} into {to}',
+          'train-please-convert': 'please convert {amount} {from} into {to}',
+          'train-how-much': 'how much is {amount} {from} in {to}',
+          'train-equals-how-many': '{amount} {from} equals how many {to}',
+          'train-turn-into': 'turn {amount} {from} into {to}',
+          'train-need-in': 'i need {amount} {from} in {to}',
+          'train-how-many-is': 'how many {to} is {amount} {from}',
+          'train-as': '{amount} {from} as {to}',
+          'train-express': 'express {amount} {from} in {to}',
+        },
+        [
+          ['meters', 'kilometers', 'miles', 'feet', 'inches', 'yards', 'centimeters', 'km', 'cm', 'mm'],
+          ['kilograms', 'kg', 'grams', 'pounds', 'ounces', 'tons', 'metric tons'],
+          ['liters', 'gallons', 'cups', 'pints', 'quarts', 'fluid ounces'],
+          ['acres', 'hectares', 'square meters', 'square feet'],
+          ['celsius', 'fahrenheit'],
+          ['seconds', 'minutes', 'hours', 'days', 'weeks', 'years'],
+          ['bytes', 'kilobytes', 'megabytes', 'gigabytes'],
+          ['mph', 'knots', 'km per hour'],
+        ],
+        1200,
+        0.5,
+      ),
+      dev: phrases(
+        {
+          'dev-into': '{amount} {from} into {to}',
+          'dev-how-many-are-in': 'how many {to} are in {amount} {from}',
+          'dev-can-you': 'can you convert {amount} {from} to {to}',
+          'dev-what-are': 'what are {amount} {from} in {to}',
+          'dev-is-how-many': '{amount} {from} is how many {to}',
+        },
+        [
+          ['furlongs', 'leagues', 'decimeters'],
+          ['stones', 'milligrams', 'lb'],
+          ['tablespoons', 'teaspoons', 'barrels', 'milliliters', 'cubic decimeters'],
+          ['decades', 'fortnights', 'centuries'],
+          ['terabytes', 'bits'],
+        ],
+        300,
+      ),
+      test: phrases(
+        {
+          'test-convert-please': 'convert {amount} {from} into {to} please',
+          'test-how-many-make': 'how many {to} make {amount} {from}',
+          'test-whats': "what's {amount} {from} in {to}",
+          'test-converted-to': '{amount} {from} converted to {to}',
+          'test-give-me': 'give me {amount} {from} in {to}',
+        },
+        [
+          ['fathoms', 'chains', 'cubits', 'angstroms', 'microns', 'parsecs'],
+          ['carats', 'grains', 'drams', 'slugs'],
+          ['bushels', 'pecks', 'gills', 'hogsheads', 'imperial gills'],
+          ['millennia', 'nanoseconds', 'milliseconds'],
+          ['petabytes', 'nibbles', 'exabytes'],
+        ],
+        300,
+      ),
+    },
+  }),
+  train: { seeds: [1, 2], epochs: 12, batch: 16, learningRate: 0.02, warmup: 0.1, budgetSeconds: 40 },
+  metric: (pred, gold) => (pred.amount === gold.amount && pred.from === gold.from && pred.to === gold.to ? 1 : 0),
+  decode,
+  baselines: { rules },
+  gate: { floors: 'promoted', noise: 0.03 },
+  parity: { tolerance: 1e-3 },
+  ship: { brotliBytes: 40_000, files: ['dist/index.mjs'] },
+})
