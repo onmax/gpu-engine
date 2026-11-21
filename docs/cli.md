@@ -1,0 +1,97 @@
+# CLI
+
+`gpu-engine <command> [arguments]`. Six commands. Every command but `new` runs in a model package: the working directory, or the folder `--dir` names. `gpu-engine --help` lists the commands and `gpu-engine <command> --help` the flags of one.
+
+Exit codes: 0 when the command did what it says, 1 on any finding or failure. Every failure prints its diagnostic code with a why and a fix ([diagnostics.md](./diagnostics.md)). An unknown command is `CLI_COMMAND_UNKNOWN`; an unknown flag, a missing value or a missing argument is `CLI_FLAG_INVALID`. Flags take their value as the next argument or after `=`, such as `--head=tag`.
+
+| Command            | Reads the test set | Writes                                                                                  |
+| ------------------ | ------------------ | --------------------------------------------------------------------------------------- |
+| `new`              | no                 | a new package folder                                                                    |
+| `loop`             | no (digest only)   | missing data sets, `data.lock.json` entries, `.gpu-engine/`, one `tries.jsonl` row      |
+| `loop --fail`      | no (digest only)   | what the data step writes; no try                                                       |
+| `loop --mark`      | no                 | the `status` of the last row of `tries.jsonl`                                           |
+| `promote`          | yes, once, counted | weights, `src/weights.ts`, `gate.json`, `report.json`, `MODEL_CARD.md`, `RESULTS.md`    |
+| `promote --verify` | no (digest only)   | nothing but the digest row in `reads.jsonl`                                             |
+| `promote --seal`   | no (digest only)   | sealed test files, the key file outside the tree, lock, `gate.json`, a promote workflow |
+| `parity`           | no                 | `parity.json`, `MODEL_CARD.md`                                                          |
+| `inspect`          | no                 | nothing                                                                                 |
+| `doctor`           | no (digest only)   | nothing but the digest row in `reads.jsonl`                                             |
+
+A digest returns hashes, counts and fingerprints of the test set, never its text ([sealed-test-set.md](./sealed-test-set.md)).
+
+## new
+
+```sh
+gpu-engine new <name> --head tag|pooled|retrieve [--dir <path>]
+```
+
+Writes a model package into `<dir>/<name>` from the starter of the head kind: the model and eval files with a seeded generator per set and a rule baseline, `src/decode.ts`, `src/index.ts`, `src/weights.ts`, the build script, `AGENTS.md`, `SPEC.md`, the skill, a CI workflow, `package.json` with `gpu-engine` as its only devDependency. It writes no data: the generators run on the first `loop`.
+
+| Flag     | Value                         | What it does                                       |
+| -------- | ----------------------------- | -------------------------------------------------- |
+| `--head` | `tag`, `pooled` or `retrieve` | Required. The head kind of the starter             |
+| `--dir`  | a path                        | Where to create the package (default: working dir) |
+
+The name must match `^[a-z][a-z0-9-]{0,63}$` (`NEW_NAME_INVALID`). It never overwrites: a target folder holding any file is `NEW_TARGET_EXISTS`.
+
+## loop
+
+```sh
+gpu-engine loop [--log "<idea>"] [--status kept|dropped] [--dir <path>]
+gpu-engine loop --fail [--set <name>] [--dir <path>]
+gpu-engine loop --mark kept|dropped [--dir <path>]
+```
+
+One try: level 1 scan, data step, training, dev table with baselines and oracle, gate lines, candidate in `.gpu-engine/`, one row in `tries.jsonl`. Exit 1 when a check or a gate line fails.
+
+| Flag       | Value               | What it does                                                   |
+| ---------- | ------------------- | -------------------------------------------------------------- |
+| `--log`    | the idea, quoted    | What this try changes, written to the try's `idea`             |
+| `--status` | `kept` or `dropped` | Marks this try before it runs; `--mark` records it after       |
+| `--fail`   |                     | Train nothing; list every dev example the candidate gets wrong |
+| `--set`    | a dev set name      | With `--fail`, only that dev set                               |
+| `--mark`   | `kept` or `dropped` | Train nothing; record the decision on the last try, once       |
+| `--dir`    | a path              | The model package folder                                       |
+
+## promote
+
+```sh
+gpu-engine promote [--dir <path>]
+gpu-engine promote --verify [--dir <path>]
+gpu-engine promote --seal [--key-out <path>] [--dir <path>]
+```
+
+`promote` alone needs a fresh candidate from `loop`, reads the test set once, scores dev and test, gates them, and on a pass writes the promoted model. `--verify` is the CI gate: it checks the committed promotion without reading test data. `--seal` turns on level 3: it encrypts the test set so only CI can read it.
+
+| Flag        | Value  | What it does                                                                                      |
+| ----------- | ------ | ------------------------------------------------------------------------------------------------- |
+| `--verify`  |        | Check the committed promotion without reading test data                                           |
+| `--seal`    |        | Encrypt the test set and require CI and the key for every later `promote`                         |
+| `--key-out` | a path | With `--seal`, where to write the key (default `~/.gpu-engine/keys/<name>.key`, outside the tree) |
+| `--dir`     | a path | The model package folder                                                                          |
+
+At level 3, `promote` refuses outside CI (`PROMOTE_OUTSIDE_CI`) and without the key in `GPU_ENGINE_TEST_KEY` (`SEAL_KEY_MISSING`, `SEAL_KEY_INVALID`).
+
+## parity
+
+```sh
+gpu-engine parity [--dir <path>]
+```
+
+Compares the promoted weights on the trainer's forward pass, the CPU runtime and WGSL, on every dev input and four edge inputs, and writes `parity.json`. Needs `report.json` and the `webgpu` package as a devDependency of the model package with a Vulkan driver (`PARITY_ADAPTER_MISSING`). Flags: `--dir`.
+
+## inspect
+
+```sh
+gpu-engine inspect "<text>" [--dir <path>]
+```
+
+Tokens, feature rows, raw logits, head output, decoded result, backend and reason for one input, on the promoted weights or else the last candidate. Every flag is off. Flags: `--dir`.
+
+## doctor
+
+```sh
+gpu-engine doctor [--dir <path>]
+```
+
+Every check that needs no training and no test read, each finding with its code, why and fix. Exit 1 on any finding. Flags: `--dir`.

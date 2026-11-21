@@ -1,0 +1,22 @@
+# gpu-engine
+
+> A zero-dependency TypeScript library to build, train, evaluate and ship tiny models (a few kilobytes to about 1 MB of int6 weights) that run on WebGPU with hand-written WGSL or on the CPU, with a workflow harness that keeps a sealed test set out of the tuning loop.
+
+The API is low-level and written for coding agents: `net` is always an explicit list of layers from a closed catalog (`embed`, `conv`, `biScan`, `dense`) followed by one head (`tag`, `pooled`, `retrieve`), and your own code decodes the head's output. Commands: `gpu-engine new`, `loop`, `promote`, `parity`, `inspect`, `doctor`. WebGPU parity and the CPU or WebGPU threshold were measured on a software adapter (llvmpipe) only; real GPU and real browser runs have not been done.
+
+## Docs
+
+- [Skill](skills/gpu-engine/SKILL.md): starting layouts per head, tuning advice, the agent rules, how to read the tries log and the promoted report
+- [Layers](docs/layers.md): what each layer and head does, its bytes and multiply-adds as formulas, when it helps and when it does not
+- [Harness](docs/harness.md): the model package, data and its checks, scores, loop, tries log, gate, promote, verify, doctor, inspect, parity, ship
+- [CLI](docs/cli.md): every command and flag, what each reads and writes, exit codes
+- [Runtime](docs/runtime.md): `loadModel`, `run`, `inspect`, `availability`, backends and the `auto` rule
+- [Sealed test set](docs/sealed-test-set.md): the three levels and `promote --seal`
+- [Weights format](docs/weights-format.md): the binary layout byte by byte, with a worked example, for exporters
+- [Diagnostics](docs/diagnostics.md): every diagnostic code with its why and fix
+
+## Optional
+
+- [Spec](SPEC.md): the source of truth for behaviour
+- [Auto threshold measurement](docs/measurements/auto-threshold.md): the CPU and WebGPU timings behind `AUTO_WEBGPU_MIN_MACS`
+- [README](README.md): status and quickstart

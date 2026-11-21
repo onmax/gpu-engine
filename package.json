@@ -22,8 +22,11 @@
   },
   "files": [
     "dist",
+    "docs",
     "skills",
-    "templates"
+    "templates",
+    "llms.txt",
+    "SPEC.md"
   ],
   "type": "module",
   "sideEffects": false,

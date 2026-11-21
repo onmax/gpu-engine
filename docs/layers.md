@@ -1,8 +1,22 @@
 # Layers
 
-The layer catalog is closed: `embed`, `conv`, `biScan`, `dense`, then one head, `tag`, `pooled` or `retrieve`. Each section says what the layer does, what it costs in bytes and multiply-adds, when it helps and when it does not. Widths are per token: `in` is the width the layer reads, `out` the width it writes, `n` the token count. Bytes are for int6 weights (6 bits per parameter, packed) before Brotli; the weights file adds a small header per tensor (SPEC.md section 5).
+The layer catalog is closed: `embed`, `conv`, `biScan`, `dense`, then one head, `tag`, `pooled` or `retrieve`. A model is `featurize -> net -> head -> decode`: `net` is an explicit list that starts with one `embed`, the head comes last, and your decode step turns the head's output into your result. Each section says what the layer does, what it costs in bytes and multiply-adds, when it helps and when it does not.
 
-The contract every layer implements (forward, backward, WGSL bindings, numeric rules) is at the top of `src/kit/ops.ts`.
+Widths are per token: `in` is the width the layer reads, `out` the width it writes, `n` the token count. Bytes are for int6 weights (6 bits per parameter, packed per tensor) before Brotli; the [weights file](./weights-format.md) adds the definition and a small record per tensor. The formulas are what `plan(definition)` from `gpu-engine/harness` computes; a test in this repository (`test/docs.test.ts`) evaluates every formula on this page and compares it with `plan()`.
+
+| Op         | Output width | Parameters                 | Multiply-adds per token    | Sees other tokens          |
+| ---------- | ------------ | -------------------------- | -------------------------- | -------------------------- |
+| `embed`    | `size`       | `rows * size + size`       | `slots * size`             | no                         |
+| `conv`     | `in`         | `taps * in + in`           | `taps * in`                | `(taps - 1) / 2` each side |
+| `biScan`   | `2 * size`   | `4 * size * in + 4 * size` | `4 * size * in + 2 * size` | all, both sides            |
+| `dense`    | `size`       | `size * in + size`         | `size * in`                | no                         |
+| `tag`      | `labels`     | `labels * in + labels`     | `in * labels`              | no                         |
+| `pooled`   | `out`        | `out * 2 * in + out`       | `2 * in + 2 * in * out`    | all, by pooling            |
+| `retrieve` | `size`       | `size * 2 * in + size`     | `2 * in + 2 * in * size`   | all, by pooling            |
+
+A model's totals are the sums over its ops: `loop` prints its multiply-adds per token and the Brotli bytes of the trained weights, and `defineModel` throws `DEFINE_BUDGET_EXCEEDED` when the layers already exceed `budgets`. In a small model the `embed` table is most of the bytes; hashed rows that no training token reaches stay zero and Brotli shrinks them to almost nothing, so the trained file is usually well under the packed size.
+
+The contract every layer implements (forward, backward, WGSL bindings, numeric rules) is at the top of `src/kit/ops.ts` in this repository.
 
 ## embed
 
@@ -12,11 +26,11 @@ layers.embed(size) // must be the first layer, once
 
 What it does: turns each token's feature rows into one vector. The featurizer gives every token `slots` embedding row indices (`-1` for an empty slot); `embed` adds the matching rows of a `[rows, size]` table to a bias of length `size`: `y[t] = b + sum of table[r]` over the token's filled slots. `in = slots`, `out = size`. A row that fills two slots, or two tokens, is added each time. `rows` and `slots` come from `features.tokens({ rows })` (SPEC.md section 5, Feature rows). It sees one token at a time.
 
-| Cost                    | Formula                                           |
-| ----------------------- | ------------------------------------------------- |
-| Parameters              | `rows * size + size`                              |
-| Bytes (int6, packed)    | `ceil(6 * (rows * size + size) / 8)`, two tensors |
-| Multiply-adds per token | `slots * size` (additions: no multiplies)         |
+| Cost                    | Formula                                          |
+| ----------------------- | ------------------------------------------------ |
+| Parameters              | `rows * size + size`                             |
+| Bytes (int6, packed)    | `ceil(6 * rows * size / 8) + ceil(6 * size / 8)` |
+| Multiply-adds per token | `slots * size` (additions: no multiplies)        |
 
 For example `embed(20)` over `features.shape()` and `features.hash({ buckets: 2048, k: 2 })` (2061 rows, 4 slots): 41,240 parameters, 30,930 bytes, 80 multiply-adds per token. The table is nearly all of a small model's bytes, while its compute is the cheapest of any layer.
 
@@ -43,11 +57,11 @@ layers.conv({ taps }) // taps: odd, 1, 3, 5, ...
 
 What it does: mixes each token with its neighbours, channel by channel. With `h = (taps - 1) / 2`, `y[t, i] = tanh(b[i] + sum over j of kernel[j, i] * x[t + j - h, i])`: tap `h` is the token itself, taps below it the tokens before, taps above it the tokens after. Tokens past either end read as zero. It is depthwise: channel `i` reads only channel `i` of its neighbours, so it never mixes channels. `out = in`.
 
-| Cost                    | Formula                                       |
-| ----------------------- | --------------------------------------------- |
-| Parameters              | `taps * in + in`                              |
-| Bytes (int6, packed)    | `ceil(6 * (taps * in + in) / 8)`, two tensors |
-| Multiply-adds per token | `taps * in`                                   |
+| Cost                    | Formula                                      |
+| ----------------------- | -------------------------------------------- |
+| Parameters              | `taps * in + in`                             |
+| Bytes (int6, packed)    | `ceil(6 * taps * in / 8) + ceil(6 * in / 8)` |
+| Multiply-adds per token | `taps * in`                                  |
 
 For example `conv({ taps: 3 })` after a 20-wide `embed`: 80 parameters, 60 bytes, 60 multiply-adds per token.
 
@@ -76,11 +90,11 @@ layers.dense(size, activation) // activation: 'relu' | 'tanh' | 'none'
 
 What it does: a fully connected layer applied to each token on its own. For token `t`, `y[t] = act(W x[t] + b)` with `W` of shape `[size, in]` and `b` of length `size`. `out = size`. It mixes the channels of one token and never looks at other tokens.
 
-| Cost                    | Formula                                         |
-| ----------------------- | ----------------------------------------------- |
-| Parameters              | `size * in + size`                              |
-| Bytes (int6, packed)    | `ceil(6 * (size * in + size) / 8)`, two tensors |
-| Multiply-adds per token | `size * in`                                     |
+| Cost                    | Formula                                        |
+| ----------------------- | ---------------------------------------------- |
+| Parameters              | `size * in + size`                             |
+| Bytes (int6, packed)    | `ceil(6 * size * in / 8) + ceil(6 * size / 8)` |
+| Multiply-adds per token | `size * in`                                    |
 
 For example `dense(20, 'relu')` after a 40-wide `biScan`: 820 parameters, 615 bytes, 800 multiply-adds per token.
 
@@ -108,11 +122,11 @@ layers.biScan(size)
 
 What it does: a bidirectional gated scan over the tokens. Each direction keeps `size` channels of state. For channel `d` at token `t`, `gate = sigmoid(Wg x[t] + bg)`, `candidate = (1 - gate) * tanh(Wc x[t] + bc)` and `state[t] = gate * state[t-1] + candidate`, with the state at 0 before the first token. The forward direction runs left to right, the backward direction right to left, and the output for token `t` is the forward states followed by the backward states, so `out = 2 * size`. Because of the `(1 - gate)` factor each state is a weighted mix of the previous state and a value in (-1, 1), so it stays in (-1, 1) at any length. A gate near 1 keeps what the channel holds; a gate near 0 replaces it with the current token.
 
-| Cost                    | Formula                                               |
-| ----------------------- | ----------------------------------------------------- |
-| Parameters              | `4 * size * in + 4 * size`                            |
-| Bytes (int6, packed)    | `ceil(6 * (4 * size * in + 4 * size) / 8)`, 8 tensors |
-| Multiply-adds per token | `4 * size * in + 2 * size`                            |
+| Cost                    | Formula                                                |
+| ----------------------- | ------------------------------------------------------ |
+| Parameters              | `4 * size * in + 4 * size`                             |
+| Bytes (int6, packed)    | `4 * ceil(6 * size * in / 8) + 4 * ceil(6 * size / 8)` |
+| Multiply-adds per token | `4 * size * in + 2 * size`                             |
 
 For example `biScan(20)` after a 32-wide `conv`: 2640 parameters, 1980 bytes, 2600 multiply-adds per token, output 40 wide.
 
@@ -140,11 +154,11 @@ head: { kind: 'tag', labels: ['amount', 'from', 'to', 'none'] }
 
 What it does: a linear step from the last layer to one logit per label for every token, `logits[t] = W x[t] + b` with `W` of shape `[labels, in]`. `run` decodes each token to the label with the largest logit (the first label on a tie). Softmax is not part of the forward pass; training uses softmax cross-entropy per token, averaged over the tokens. Gold is one label per token of the tokenized text; labels for tokens cut at `input.max` are dropped with them.
 
-| Cost                    | Formula                                             |
-| ----------------------- | --------------------------------------------------- |
-| Parameters              | `labels * in + labels`                              |
-| Bytes (int6, packed)    | `ceil(6 * (labels * in + labels) / 8)`, two tensors |
-| Multiply-adds per token | `in * labels`                                       |
+| Cost                    | Formula                                            |
+| ----------------------- | -------------------------------------------------- |
+| Parameters              | `labels * in + labels`                             |
+| Bytes (int6, packed)    | `ceil(6 * labels * in / 8) + ceil(6 * labels / 8)` |
+| Multiply-adds per token | `in * labels`                                      |
 
 For example four labels after `dense(20, 'relu')`: 84 parameters, 63 bytes, 80 multiply-adds per token.
 
@@ -175,7 +189,7 @@ In the backward pass the mean half spreads its gradient evenly over the tokens a
 | Cost                    | Formula                                                    |
 | ----------------------- | ---------------------------------------------------------- |
 | Parameters              | `out * 2 * in + out`                                       |
-| Bytes (int6, packed)    | `ceil(6 * (out * 2 * in + out) / 8)`, two tensors          |
+| Bytes (int6, packed)    | `ceil(6 * out * 2 * in / 8) + ceil(6 * out / 8)`           |
 | Multiply-adds per token | `2 * in + 2 * in * out` (the plan's count, an upper bound) |
 
 The plan counts the linear step per token, an upper bound: it runs once per input, so a run costs about `2 * in` per token for the pool plus `2 * in * out` once. For example three labels after `dense(20, 'relu')`: 123 parameters, 93 bytes, 160 multiply-adds per token in the plan.
@@ -210,7 +224,7 @@ Training: gold is the array of ids of the rows that answer the input. Each examp
 | Cost                    | Formula                                                                     |
 | ----------------------- | --------------------------------------------------------------------------- |
 | Parameters              | `size * 2 * in + size`                                                      |
-| Bytes (int6, packed)    | `ceil(6 * (size * 2 * in + size) / 8)`, two tensors                         |
+| Bytes (int6, packed)    | `ceil(6 * size * 2 * in / 8) + ceil(6 * size / 8)`                          |
 | Multiply-adds per token | `2 * in + 2 * in * size` (the plan's count, an upper bound)                 |
 | Score step, per run     | `rows * size` multiply-adds, not in the plan's count; no parameters         |
 | At load                 | one tower pass per table row; `rows * size` floats kept, uploaded to WebGPU |

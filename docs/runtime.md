@@ -1,0 +1,97 @@
+# Runtime
+
+The runtime loads a weights file and runs it on WebGPU or on the CPU. It lives in the `gpu-engine` entry, which imports no `node:` module, so it runs in browsers, workers and Node. [SPEC.md](../SPEC.md) section 9 is the normative text.
+
+Measured so far: WebGPU parity and the `auto` threshold were measured on a software adapter only (Mesa llvmpipe through Dawn, the `webgpu` package, in Node). Real GPU: not run. Real browser: not run.
+
+## Load and run
+
+```ts
+import { availability, loadModel } from 'gpu-engine'
+import definition from './my-model.model.ts'
+
+const model = await loadModel(weights, { backend: 'auto', definition })
+const [error, tags] = await model.run('12 kg to pounds')
+if (error) console.error(error.code, error.message, error.fix)
+model.inspect() // { backend, reason, bytes, macs }
+```
+
+`loadModel(weights, options)` never rejects, and `run` never throws. Both report failures as data.
+
+| Option       | Required             | What it does                                                                                                                                                                                |
+| ------------ | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `backend`    | yes                  | `'auto'`, `'webgpu'` or `'cpu'`. There is no default; anything else is `RUN_BACKEND_UNAVAILABLE`                                                                                            |
+| `definition` | no                   | The model definition the weights were trained from. It types the result (the head's labels type the tags or the class) and must hash to the file's hash, else `WEIGHTS_DEFINITION_MISMATCH` |
+| `gpu`        | no                   | A WebGPU entry point for hosts without `navigator.gpu`. In Node it is `create([])` from the `webgpu` package; keep it referenced while the model lives                                      |
+| `table`      | for `retrieve` heads | The `{ id, text }` rows the model scores against, encoded once at load. Without it every `run` is `RUN_TABLE_MISSING`. Other heads ignore it                                                |
+
+`weights` is a `Uint8Array` or an `ArrayBuffer` in the [weights format](./weights-format.md). The file carries the definition, so nothing else is needed to run it.
+
+A model that fails to load still resolves: every `run` returns the load error and `inspect().reason` names it.
+
+## Results
+
+`run(input)` returns `[error, undefined]` or `[undefined, data]`.
+
+- `input` is a string or `{ text, flags }`, where `flags` maps each declared `features.flag(name)` to one boolean per token of `tokenize(text)`. An input of any other shape, an undeclared flag or a flag list of the wrong length is `RUN_INPUT_INVALID`.
+- Empty text runs and gives an empty result. Text longer than `input.max` tokens runs on its first `max` tokens; the tokens after them get no output.
+- `tag` head: one label per kept token. `pooled` head: the label (class form) or the numbers (values form). `retrieve` head: one `{ id, score }` per table row, the highest score first, table order on a tie.
+- The decode step is yours: turn this output into your result in plain code. A model package's `src/decode.ts` holds it, and its `src/index.ts` wraps `loadModel` and the decode into `load({ backend, gpu? })` with `run(text)`.
+
+An error is a diagnostic: `{ code, message, why, fix }`. Run-time codes:
+
+| Code                          | When                                                                        |
+| ----------------------------- | --------------------------------------------------------------------------- |
+| `WEIGHTS_FORMAT_INVALID`      | The bytes are not a weights file                                            |
+| `WEIGHTS_VERSION_UNSUPPORTED` | The file is from another format version                                     |
+| `WEIGHTS_DEFINITION_MISMATCH` | The file does not match its own definition or the `definition` option       |
+| `RUN_BACKEND_UNAVAILABLE`     | No or an unknown `backend`, or `'webgpu'` without an entry point or adapter |
+| `RUN_GPU_FAILED`              | A device or pipeline failed at load, a validation error, a lost device      |
+| `RUN_INPUT_INVALID`           | The input or its flags have the wrong shape                                 |
+| `RUN_TABLE_MISSING`           | A `retrieve` model without a valid `table`                                  |
+| `RUN_FAILED`                  | Any other failure inside a backend                                          |
+
+[diagnostics.md](./diagnostics.md) has the why and fix of each.
+
+## Backends
+
+| Request  | Runs on                                                                   |
+| -------- | ------------------------------------------------------------------------- |
+| `cpu`    | The CPU, always                                                           |
+| `webgpu` | WebGPU, or `RUN_BACKEND_UNAVAILABLE` without an entry point or an adapter |
+| `auto`   | The first rule below that applies                                         |
+
+`auto` rules, in order:
+
+1. No WebGPU entry point (no `gpu` option and no `navigator.gpu`): CPU.
+2. `macsPerToken * input.max < AUTO_WEBGPU_MIN_MACS`: CPU, without opening a device, since no run of this model can reach the threshold.
+3. The entry point finds no adapter, or the device or a pipeline fails to start: CPU.
+4. Otherwise the model opens WebGPU and picks per run: the CPU when `macsPerToken * tokens < AUTO_WEBGPU_MIN_MACS`, WebGPU from there.
+
+`inspect()` returns the backend of the latest run (before any run, of the load), the rule that chose it with its numbers, the byte length of the weights file and the multiply-adds per token. `availability({ gpu? })` answers what `auto` would choose before anything loads; it cannot see a model, so it applies rule 1 and the adapter half of rule 3.
+
+### The threshold
+
+`AUTO_WEBGPU_MIN_MACS` is 51,314,688 multiply-adds per run (`src/runtime/auto.ts`). It was measured by `scripts/bench-threshold.ts`, which runs tag models of widths 8 to 256 on inputs of 1 to 256 tokens through `loadModel` on both backends and takes the smallest count from which WebGPU won every measured cell. [measurements/auto-threshold.md](./measurements/auto-threshold.md) has the table.
+
+That number comes from a software adapter (llvmpipe) on a shared 4-core VM, so it says nothing about a real GPU. On that machine it is the largest count measured, so `auto` runs almost every input on the CPU. Real GPU: not run. Real browser: not run. Treat it as a placeholder until someone measures real devices; use `backend: 'webgpu'` or `'cpu'` when you know which one you want.
+
+## WebGPU in Node
+
+```ts
+import { create } from 'webgpu'
+
+const gpu = create([]) // keep this referenced while the model lives
+const model = await loadModel(weights, { backend: 'webgpu', gpu, definition })
+```
+
+The `webgpu` package (pin `^0.6.2`; 0.3.8 crashes) is Dawn for Node. On Linux without a GPU it runs on Mesa lavapipe (`apt-get install mesa-vulkan-drivers`), the software adapter this repository's CI and measurements use. It is a devDependency only: a shipped model never depends on it.
+
+## What runs where
+
+- The CPU featurizes every input, on both backends. WebGPU receives the feature rows; there is no second featurizer.
+- The CPU backend calls `forward`, the same function the trainer calls, so trainer and CPU logits are bitwise equal.
+- On WebGPU each op runs its own WGSL template, all passes in one command encoder, with one readback of the logits. Weights upload once at load, as the same float32 array the CPU uses; pipelines compile at load. Softmax, argmax and the decode stay on the CPU.
+- A `retrieve` model encodes every table row once at load with the CPU forward pass and uploads the row vectors after the weights.
+
+`gpu-engine parity` checks a promoted model on both backends: trainer and CPU bitwise identical, CPU and WGSL within the eval's `parity.tolerance` with the same decoded result on every fixture. It writes `parity.json` with the adapter name and `realGpu: "not run"`, `realBrowser: "not run"` until someone runs those. See [harness.md](./harness.md#parity).
