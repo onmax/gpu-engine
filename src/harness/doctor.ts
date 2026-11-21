@@ -324,8 +324,12 @@ export async function diagnose(ctx: CommandContext): Promise<DoctorResult> {
   const weights = await checkWeightsBudget(project, result)
   await checkReport(project, { lock, gate, weights }, result)
 
-  if (await isFolder(join(project.dir, 'dist'))) await hook('ship checks', () => checkShip(project), result)
-  else result.lines.push('note  ship checks: no dist/ folder, nothing built to check')
+  if (await isFolder(join(project.dir, 'dist'))) {
+    await hook('ship checks', () => checkShip(project), result)
+    if (project.evaluation.ship === undefined) {
+      result.lines.push('note  ship checks: the eval file has no `ship`, so the file and size checks did not run')
+    }
+  } else result.lines.push('note  ship checks: no dist/ folder, nothing built to check')
   if (gate?.level === 3) await hook('level 3 checks', () => checkSeal(project), result)
   return result
 }

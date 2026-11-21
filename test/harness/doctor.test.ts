@@ -120,10 +120,30 @@ afterAll(async () => {
   await Promise.all(temps.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
 })
 
-type Base = 'fixture' | 'promoted'
+type Base = 'fixture' | 'promoted' | 'shipped'
 
 const model = 'tag.model.ts'
 const evaluation = 'tag.eval.ts'
+
+/** Builds a promoted copy the way the template build does: package.json, and dist/index.mjs holding the weights. */
+async function ship(dir: string): Promise<void> {
+  await edit(
+    join(dir, evaluation),
+    'parity: { tolerance: 1e-3 },',
+    "parity: { tolerance: 1e-3 },\n  ship: { brotliBytes: 40_000, files: ['dist/index.mjs'] },",
+  )
+  const manifest = { name: 'project-tag', version: '0.0.0', private: true, type: 'module', files: ['dist'] }
+  await writeFile(join(dir, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`)
+  const base64 = (await readFile(join(dir, 'weights/project-tag.bin'))).toString('base64')
+  await mkdir(join(dir, 'dist'))
+  await writeFile(join(dir, 'dist/index.mjs'), `const weightsBase64 = '${base64}'\nexport { weightsBase64 }\n`)
+}
+
+async function base(kind: Base): Promise<string> {
+  const dir = await copyOf(kind === 'fixture' ? fixture : promoted)
+  if (kind === 'shipped') await ship(dir)
+  return dir
+}
 
 /** One fixture per code doctor can emit: the package it starts from and the change that makes doctor report it. */
 const cases: [DiagnosticCode, Base, (dir: string) => Promise<void>][] = [
@@ -209,6 +229,19 @@ const cases: [DiagnosticCode, Base, (dir: string) => Promise<void>][] = [
   ],
   ['VERIFY_READS_MISSING', 'promoted', (dir) => writeFile(join(dir, 'reads.jsonl'), '')],
   ['VERIFY_FILE_STALE', 'promoted', (dir) => appendFile(join(dir, 'MODEL_CARD.md'), '\nEdited by hand.\n')],
+  ['SHIP_PACKAGE_INVALID', 'shipped', (dir) => writeFile(join(dir, 'package.json'), '{\n')],
+  [
+    'SHIP_DEPENDENCY_FOUND',
+    'shipped',
+    (dir) => editJson(join(dir, 'package.json'), (manifest) => (manifest.dependencies = { 'left-pad': '1.3.0' })),
+  ],
+  [
+    'SHIP_BUILD_STALE',
+    'shipped',
+    (dir) => writeFile(join(dir, 'dist/index.mjs'), "const weightsBase64 = ''\nexport { weightsBase64 }\n"),
+  ],
+  ['SHIP_FILE_NOT_ALLOWED', 'shipped', (dir) => writeFile(join(dir, 'dist/index.mjs.map'), '{}\n')],
+  ['SHIP_SIZE_EXCEEDED', 'shipped', (dir) => edit(join(dir, evaluation), 'brotliBytes: 40_000', 'brotliBytes: 100')],
 ]
 
 describe('gpu-engine doctor', () => {
@@ -231,8 +264,8 @@ describe('gpu-engine doctor', () => {
     expect(out).toMatch(/^pass {2}budget: weights\/project-tag\.bin is \d+ Brotli bytes/mu)
   })
 
-  it.each(cases)('reports %s with its why and fix, exits 1 and prints no example', async (code, base, change) => {
-    const dir = await copyOf(base === 'fixture' ? fixture : promoted)
+  it.each(cases)('reports %s with its why and fix, exits 1 and prints no example', async (code, kind, change) => {
+    const dir = await base(kind)
     await change(dir)
     const result = await cli(dir, 'doctor')
     expect(result.code).toBe(1)
@@ -282,13 +315,26 @@ describe('gpu-engine doctor', () => {
     expect(await readdir(dir)).not.toContain('data.lock.json')
   })
 
-  it('skips the ship checks with a note while they are not built, without crashing', async () => {
-    const dir = await copyOf(fixture)
-    await mkdir(join(dir, 'dist'))
-    const { code, out, err } = await cli(dir, 'doctor')
-    expect(err).toBe('')
-    expect(code).toBe(0)
-    expect(out).toContain('note  ship checks: skipped, this version of gpu-engine does not run them yet')
+  it('runs the ship checks on a built package, and notes when nothing is built or the eval has no ship options', async () => {
+    const built = await base('shipped')
+    const shipped = await cli(built, 'doctor')
+    expect(shipped.err).toBe('')
+    expect(shipped.code).toBe(0)
+    expect(shipped.out).toContain('pass  ship checks: nothing found')
+
+    const unbuilt = await cli(await copyOf(promoted), 'doctor')
+    expect(unbuilt.code).toBe(0)
+    expect(unbuilt.out).toContain('note  ship checks: no dist/ folder, nothing built to check')
+
+    // A fresh copy: the eval module of `built` is already imported, and the import is cached by path.
+    const bare = await base('shipped')
+    await edit(join(bare, evaluation), "ship: { brotliBytes: 40_000, files: ['dist/index.mjs'] },", '')
+    const optionless = await cli(bare, 'doctor')
+    expect(optionless.code).toBe(0)
+    expect(optionless.out).toContain('pass  ship checks: nothing found')
+    expect(optionless.out).toContain(
+      'note  ship checks: the eval file has no `ship`, so the file and size checks did not run',
+    )
   })
 
   it('runs the level 3 checks when gate.json is at level 3: a package that was never sealed fails them', async () => {

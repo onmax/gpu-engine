@@ -459,6 +459,22 @@ Every string `promote` prints or writes after the read, error messages included,
 
 Verify cannot re-measure the test scores without a read, so it checks that the report, `gate.json` and the generated files agree on them. An edit to all of them together shows only in the repository history.
 
+### Ship
+
+The shipped model is one module that imports nothing: `npm run build` bundles `src/index.ts`, the gpu-engine runtime and the promoted weights into `dist/index.mjs` (section 12). The ship checks look at the package the way npm would publish it. `gpu-engine doctor` runs them when the package has a `dist/` folder; CI builds first, so they run on every push. They read `package.json`, the files `npm pack --dry-run --json --ignore-scripts` lists and `weights/<name>.bin`, and write nothing.
+
+| Check                                                                                                                                                                                                                  | Code                    |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `package.json` exists and parses, and `npm pack --dry-run --json` lists the packed files                                                                                                                               | `SHIP_PACKAGE_INVALID`  |
+| `package.json` has no `dependencies`, `peerDependencies`, `optionalDependencies`, `bundleDependencies` or `bundledDependencies` field, and no packed `.js`, `.mjs` or `.cjs` file has an `import` or `export ... from` | `SHIP_DEPENDENCY_FOUND` |
+| Once `weights/<name>.bin` exists, a packed file holds it as base64, so the build includes the promoted weights                                                                                                         | `SHIP_BUILD_STALE`      |
+| Every packed file is `package.json`, which npm always packs, or a path listed in `ship.files`                                                                                                                          | `SHIP_FILE_NOT_ALLOWED` |
+| The Brotli bytes (quality 11) of every packed file but `package.json`, summed, are at most `ship.brotliBytes`                                                                                                          | `SHIP_SIZE_EXCEEDED`    |
+
+`ship.files` holds exact paths, such as `dist/index.mjs`. Without `ship` in the eval file the last two checks do not run, and doctor says so in a note.
+
+The repository's CI runs the gate in verify mode in a `gate` job, under `set -euo pipefail`: it builds gpu-engine, then in every `examples/*` folder with a `report.json` it builds the example, runs `gpu-engine doctor` (so the ship checks run) and `gpu-engine promote --verify`. A folder without a report is skipped, and no examples at all pass. A scaffolded package's own workflow does the same for itself (section 12).
+
 ### Doctor
 
 `gpu-engine doctor` runs every check that needs no training and no test read. It prints each finding with its code, why and fix, a `pass` or `note` line for every check that has nothing to report, and exits 1 on any finding, 0 when there is none.

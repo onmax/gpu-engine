@@ -320,11 +320,23 @@ Why: The built model package, with its weights, is larger than `ship.brotliBytes
 
 Fix: Shrink the model or the decode code, or raise `ship.brotliBytes`.
 
+### SHIP_PACKAGE_INVALID
+
+Why: The ship checks read what the package ships from `package.json` and `npm pack --dry-run --json`, and one of them is missing, does not parse or failed.
+
+Fix: Run doctor in the model package folder, fix `package.json` until `npm pack --dry-run` lists its files, and check that `npm` is on the PATH.
+
 ### SHIP_DEPENDENCY_FOUND
 
-Why: The model package has a `dependencies` field. The shipped model must have zero runtime dependencies.
+Why: The model package declares a runtime dependency (`dependencies`, `peerDependencies`, `optionalDependencies` or `bundleDependencies`), or a shipped script imports another module. The shipped model must have zero runtime dependencies.
 
-Fix: Move the package to `devDependencies` and bundle what the model needs into the build.
+Fix: Move the package to `devDependencies` and bundle what the model needs into the build with `npm run build`.
+
+### SHIP_BUILD_STALE
+
+Why: The package has promoted weights, but no packed file holds them, so the build predates the promotion and the size check would measure a model without its weights.
+
+Fix: Run `npm run build` after `gpu-engine promote`, then run doctor again.
 
 ### SHIP_FILE_NOT_ALLOWED
 

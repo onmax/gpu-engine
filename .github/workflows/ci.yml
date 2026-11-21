@@ -77,3 +77,37 @@ jobs:
               (cd "$dir" && node "$GITHUB_WORKSPACE/dist/cli.mjs" parity)
             fi
           done
+
+  gate:
+    # The gate in verify mode (SPEC.md section 6, Ship): in every example with a report.json, build it, then doctor (with
+    # the ship checks) and promote --verify. No examples at all pass.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: ./.github/actions/setup-pnpm
+      # The examples import the built package.
+      - run: pnpm build
+      - name: doctor and promote --verify in every example with a report
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          cli="$GITHUB_WORKSPACE/dist/cli.mjs"
+          checked=0
+          for dir in examples/*/; do
+            if [ -f "${dir}report.json" ]; then
+              echo "gate in ${dir}"
+              (
+                cd "$dir"
+                pnpm run --if-present build
+                node "$cli" doctor
+                node "$cli" promote --verify
+              )
+              checked=$((checked + 1))
+            fi
+          done
+          echo "gate: ${checked} example(s) checked"
