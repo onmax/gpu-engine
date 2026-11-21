@@ -28,6 +28,20 @@ function amount(random: Random): string {
 /** Frame words that say where the units are; the made-up filler words never replace them. */
 const cueWords = new Set(['to', 'in', 'into', 'how', 'many', 'much'])
 
+/**
+ * Frequent English words, a generic list rather than words picked from any set's frames, with no unit word of any
+ * set. In train they replace frame words, so the model learns that a common word next to a unit is not part of it.
+ */
+const commonWords = (
+  'the be and a that have it for not on with he as you do at this but his by they we say her she or an will my ' +
+  'all would there their what so up out if about who get which go me when make can like no just him know take ' +
+  'people your good some could them see other than then now look only come its over think also back after use our ' +
+  'work well way even new want because any these give most us is are was were been has had did does said may might ' +
+  'must should very more such here where why each both those again once still never always often really quite ' +
+  'exactly please thanks maybe perhaps around roughly simply quickly hey ok sure tell show find need help let try ' +
+  'ask got going doing done being am'
+).split(' ')
+
 /** One letter of an ASCII string, drawn as `pick` draws. */
 function letter(random: Random, letters: string): string {
   return letters.charAt(Math.floor(random() * letters.length))
@@ -50,12 +64,18 @@ function inventedUnit(random: Random): string {
 /**
  * Conversion phrases from `frames` over `units`. The gold tags every token of a slot with the slot's label. With
  * `invent` above 0, each unit is replaced by one to three made-up words and each frame word other than a cue word by one made-up word, with that
- * probability; the draws happen only then, so a set generated with 0 is the same as before the option existed.
+ * probability, and with `common` above 0 a frame word that was not made up is replaced by a common English word with
+ * that probability. The draws happen only when `invent` is above 0, so a set generated with 0 is the same as before
+ * either option existed.
  */
-function phrases(frames: Frames, units: Units, size: number, invent = 0) {
+function phrases(frames: Frames, units: Units, size: number, invent = 0, common = 0) {
   const unit = (random: Random, chosen: string) => (invent > 0 && random() < invent ? inventedUnit(random) : chosen)
-  const filler = (random: Random, word: string) =>
-    invent > 0 && !cueWords.has(word) && random() < invent ? invented(random) : word
+  const filler = (random: Random, word: string) => {
+    if (invent === 0 || cueWords.has(word)) return word
+    const draw = random()
+    if (draw < invent) return invented(random)
+    return draw < invent + common ? pick(random, commonWords) : word
+  }
   return (random: Random): Example<Result>[] =>
     Array.from({ length: size }, () => {
       const [group, frame] = pick(random, Object.entries(frames))
@@ -169,6 +189,7 @@ export default defineEval<Result, string, readonly Tag[]>({
         ],
         2400,
         0.5,
+        0.25,
       ),
       dev: phrases(
         {
