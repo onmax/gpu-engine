@@ -25,7 +25,15 @@ What works and is tested:
 
 What ran only on a software adapter: every WebGPU result, the WGSL tests, `parity` and the `auto` threshold were measured on Mesa llvmpipe through Dawn (the `webgpu` package) in Node, on a shared 4-core VM. Real GPU: not run. Real browser: not run. The threshold (`AUTO_WEBGPU_MIN_MACS`) is a placeholder until someone measures real devices ([measurements](./docs/measurements/auto-threshold.md)).
 
-Examples: [examples/tag](./examples/tag) tags unit conversion phrases. It is promoted, with parity on the software adapter (llvmpipe); its [RESULTS.md](./examples/tag/RESULTS.md) has the model, the rule baseline and the oracle on dev and test. On its test set, whose sentence frames and unit words train never saw, the model scores below the rule baseline (0.530 against 0.713), while it beats the baseline on dev (0.953 against 0.527).
+Examples: [examples/tag](./examples/tag) tags unit conversion phrases. It is promoted, with parity on the software adapter (llvmpipe); its [RESULTS.md](./examples/tag/RESULTS.md) has the model, the rule baseline and the oracle on dev and test. It took two attempts, both reported here. Attempt 1 trained on 14 sentence frames and beat the rule baseline on dev but lost to it on test: the model learned where slots sit in the frames it saw. Attempt 2 retired that test set, had a fresh one of 14 frames written blind, gave train 38 frames and dev 13, and promoted once ([protocol](./examples/tag/SPEC.md#attempt-2)). On each test set the sentence frames and unit words are ones train never saw.
+
+| test, `main` | Attempt 1 (300 rows, 5 frames) | Attempt 2 (600 rows, 14 frames) |
+| ------------ | ------------------------------ | ------------------------------- |
+| model        | 0.530                          | 0.418                           |
+| rules        | 0.713                          | 0.093                           |
+| oracle       | 1.000                          | 1.000                           |
+
+The two test sets differ, so the rows compare the model with the baseline within an attempt, not one attempt with the other. Attempt 2 beats the baseline on test, but the model still gets fewer than half of the unseen phrasings right. There is no third attempt.
 
 Not done yet: the `pooled` and `retrieve` examples, and level 3 switched on for an example (it needs a repository secret).
 
