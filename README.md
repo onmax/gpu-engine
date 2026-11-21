@@ -69,6 +69,12 @@ const [error, result] = await model.run('Ana bought 3 pens') // { count: 3, item
 
 The package's `AGENTS.md` and `skills/gpu-engine/SKILL.md` tell a coding agent how to tune it.
 
+## Playground examples
+
+[recipe-quantities](./examples/recipe-quantities) tags the amounts and units of a recipe line (a `tag` head), and [command-search](./examples/command-search) ranks editor commands for a typed query (a `retrieve` head). Each folder has the model file, `train.ts` with its data and training options, `input.txt` with inputs to try, and the trained `weights.bin`. `pnpm examples` trains them again.
+
+[playground/render.ts](./playground/render.ts) runs an example in the browser or Node: `render(files)` loads its weights, runs each line of the input file on the CPU and returns the output as HTML, with issues for broken input. An edit to the model file gives an issue that says the model needs training.
+
 ## Docs
 
 - [Skill](./skills/gpu-engine/SKILL.md): starting layouts, tuning, the agent rules

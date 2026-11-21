@@ -1,0 +1,8 @@
+{
+  "title": "Command search",
+  "model": "command-search.model.ts",
+  "input": "input.txt",
+  "weights": "weights.bin",
+  "table": "table.jsonl",
+  "trained": "bcfec884b7205d27"
+}

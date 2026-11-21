@@ -640,7 +640,7 @@ model.inspect() // { backend, reason, bytes, macs }
 - There is no default backend. A missing or unknown `backend` is `RUN_BACKEND_UNAVAILABLE`.
 - A model that failed to load still resolves. Every `run` returns the load error, and `inspect()` names it in `reason`.
 - `run(input)` returns `[error, undefined]` or `[undefined, data]` and never throws. An input that is not a string or a `{ text, flags }` object, an undeclared flag, or a flag list without one boolean per token is `RUN_INPUT_INVALID`. Empty text runs and gives an empty result. Text longer than `input.max` tokens runs on its first `max` tokens; the tokens after them get no output. Any other failure inside the backend is `RUN_FAILED`.
-- `inspect()` returns `{ backend, reason, bytes, macs }`: the backend that runs, the rule that chose it, the byte length of the weights file, and the multiply-adds per token from the plan (`macsPerToken`).
+- `inspect()` returns `{ backend, reason, bytes, macs, inputMax? }`: the backend that runs, the rule that chose it, the byte length of the weights file, the multiply-adds per token from the plan (`macsPerToken`), and the loaded definition's token limit (`input.max`). `inputMax` is absent if loading failed.
 - A `retrieve` model needs `table`: a non-empty array of `{ id, text }` rows, each `id` a non-empty string no other row uses and each `text` a string. Without it, or with a row that breaks this, the model does not load and every `run` returns `RUN_TABLE_MISSING`, naming the row. At load the CPU encodes every row once with the one forward pass, so the row vectors are bitwise those the harness scored on dev, and the WebGPU backend uploads them after the weights. `run(input)` returns the ranking: one `{ id, score }` per table row, the highest score first, table order on a tie. The table types `id`: a table written inline or `as const` gives the union of its ids, any other table `string`. `runLogits` returns the scores in table order. Other heads ignore `table`.
 - `availability({ gpu? })` returns the `{ backend, reason }` that `auto` would choose, without loading anything.
 
@@ -815,6 +815,16 @@ Rules for agents, written into every scaffolded `AGENTS.md` and the skill:
 - Make one change per try.
 - Log every try, kept or dropped.
 - Never open the test set.
+
+### Examples and the playground runner
+
+`examples/<id>/` holds a small trained model the docs show and run: `<id>.model.ts`, `train.ts` (exports `title`, `options`, `rows(split, random)` and, for a `retrieve` head, `table`), `input.txt` with one input per line, the trained `weights.bin`, and `example.json`, which names those files and holds `trained`, the fingerprint of the model file the weights came from. `pnpm examples [id ...]` trains each example with `train` on the built package and writes `weights.bin` and `example.json`. The weights are committed: a few kilobytes each, so the docs build trains nothing. A test fails when a committed model file no longer matches its weights.
+
+`playground/render.ts` exports `render(files): Promise<{ html, issues? }>`, where `files` maps a path in the example folder to text, or to bytes for the weights. It imports only the `gpu-engine` entry, reads nothing but `files`, and never throws.
+
+- It runs each non-empty line of the input file on the CPU and returns HTML: tags per token for a `tag` head, the top 3 rows with their scores for a `retrieve` head, the class or the values for a `pooled` head.
+- An issue is `{ file?, line?, message }`. A missing or empty file, a table line that is not a `{ id, text }` row, a line longer than the loaded definition's `input.max` tokens (for any head), and a run error each give one; the lines that run still render. A retrieve example with no `table` setting gets an issue on `example.json`.
+- The model file is not run, since the weights carry the definition. For declarative examples, the fingerprint ignores comments and formatting between source tokens, but preserves literal contents and token boundaries, including numeric literals. It recognizes division after a numeric literal. For ambiguous syntax such as other uses of `/`, interpolated templates, or unmatched quotes, it compares exact source text instead, so even comment or formatting edits can require retraining. When the fingerprint differs from `trained`, the result is one issue on the model file that says the model needs training, and the HTML shows that message instead of model output.
 
 ## 13. Prior art
 

@@ -56,7 +56,8 @@
     "test:gpu": "GPU_ENGINE_GPU=1 vp test run test/gpu",
     "milestones": "node scripts/milestones.ts",
     "leak": "node scripts/leak.ts",
-    "docs:diagnostics": "node scripts/diagnostics.ts"
+    "docs:diagnostics": "node scripts/diagnostics.ts",
+    "examples": "pnpm build && node scripts/examples.ts"
   },
   "devDependencies": {
     "@types/node": "catalog:build",

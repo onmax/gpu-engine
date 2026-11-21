@@ -257,7 +257,12 @@ async function load(weights: unknown, options: Partial<LoadOptions> | undefined)
 
 function inspectionOf(state: LoadState): Inspection {
   if (!state.ok) return state.inspection
-  return { ...state.runner.chosen, bytes: state.bytes, macs: state.plan.macsPerToken }
+  return {
+    ...state.runner.chosen,
+    bytes: state.bytes,
+    macs: state.plan.macsPerToken,
+    inputMax: state.plan.definition.input.max,
+  }
 }
 
 async function logitsOf(state: LoadState, input: ModelInput): Promise<RunResult<RawLogits>> {

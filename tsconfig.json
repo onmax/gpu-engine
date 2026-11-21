@@ -12,7 +12,7 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
-    "paths": { "gpu-engine": ["./src/index.ts"] }
+    "paths": { "gpu-engine": ["./src/index.ts"], "gpu-engine/harness": ["./src/harness/index.ts"] }
   },
-  "include": ["src", "test", "scripts", "templates", "vite.config.ts"]
+  "include": ["src", "test", "scripts", "templates", "examples", "playground", "vite.config.ts"]
 }

@@ -407,6 +407,7 @@ export interface Inspection {
   readonly reason: string
   readonly bytes: number
   readonly macs: number
+  readonly inputMax?: number
 }
 
 /** Which backend would run, before anything loads. */
