@@ -48,3 +48,17 @@ jobs:
           path: dist
           if-no-files-found: error
           retention-days: 7
+
+  gpu:
+    # WGSL against the CPU forward pass on a software WebGPU adapter: Dawn (the webgpu package) over Mesa lavapipe.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || github.sha }}
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
+      - uses: ./.github/actions/setup-pnpm
+      # Fails, not skips, when no adapter is found
+      - run: pnpm test:gpu
