@@ -1,0 +1,93 @@
+{
+  "name": "unit-phrases",
+  "date": "2026-11-21T17:59:45.044Z",
+  "commit": "125fda4fc56287c6841bd67d978e5a116dbdb671",
+  "definition": "782ab7993c028d50",
+  "weights": {
+    "sha256": "6dd253deb8733c9a3a5bf11256c3d603cb22c5c4621007b5bfc581dd33508362",
+    "bytes": 8084,
+    "brotliBytes": 6593
+  },
+  "params": 9364,
+  "macsPerToken": 960,
+  "train": {
+    "seeds": [1, 2],
+    "chosenSeed": 1,
+    "checkpoint": "best",
+    "steps": 900,
+    "seconds": 5.320232654,
+    "devBySeed": {
+      "1": 0.9533333333333334,
+      "2": 0.9
+    }
+  },
+  "data": {
+    "train": {
+      "data/train/main.jsonl": {
+        "sha256": "b316c3704c336aab792ec4b2e557fa4d9cbe73a323ca2b711c3ff8fa40862f79",
+        "examples": 1200
+      }
+    },
+    "dev": {
+      "data/dev/main.jsonl": {
+        "sha256": "5ad7c784b24b361b632404d199a1ab7539f0104be8fa92f8209b028879de64ae",
+        "examples": 300
+      }
+    },
+    "test": {
+      "data/test/main.jsonl": {
+        "sha256": "97b07f5e897b54776d4e83a28e3da6f526d650f79670a6698f4ecc636d01667c",
+        "examples": 300
+      }
+    }
+  },
+  "dev": {
+    "main": {
+      "examples": 300,
+      "model": 0.9533333333333334,
+      "baselines": {
+        "rules": 0.5266666666666666
+      },
+      "oracle": 1
+    }
+  },
+  "test": {
+    "main": {
+      "examples": 300,
+      "model": 0.53,
+      "baselines": {
+        "rules": 0.7133333333333334
+      },
+      "oracle": 1
+    }
+  },
+  "gate": [
+    {
+      "name": "floor dev main",
+      "pass": true,
+      "detail": "model 0.953, nothing promoted yet (noise 0.030, seed spread 0.053)"
+    },
+    {
+      "name": "floor test main",
+      "pass": true,
+      "detail": "model 0.530, nothing promoted yet (noise 0.030, seed spread 0.053)"
+    },
+    {
+      "name": "budget bytes",
+      "pass": true,
+      "detail": "weights 6593 Brotli bytes <= budgets.brotliBytes 8000"
+    },
+    {
+      "name": "budget macs",
+      "pass": true,
+      "detail": "960 multiply-adds per token <= budgets.macsPerToken 2000"
+    },
+    {
+      "name": "data",
+      "pass": true,
+      "detail": "3 files match data.lock.json"
+    }
+  ],
+  "testReads": 1,
+  "level": 2
+}
