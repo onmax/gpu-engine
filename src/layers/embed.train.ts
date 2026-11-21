@@ -5,12 +5,13 @@ import type { EmbedLayer } from '../types.ts'
 import { embedTensors } from './embed.ts'
 
 export const embedTrain: TrainOp<EmbedLayer> = {
-  // Everything starts at zero: a row no training token reaches, such as an unseen hash bucket, adds nothing at run
-  // time. The layers after `embed` start random, so each row's first gradient already differs.
-  init(op, w) {
+  // The table starts at zero, so a row no training token reaches, such as an unseen hash bucket, adds nothing at run
+  // time. The bias starts uniform in [-0.1, 0.1): an all-zero embed feeds zeros forward, and a `relu` after it then
+  // sits at its kink with slope 0, so no gradient would ever reach the table.
+  init(op, w, random) {
     const { table, bias, rows } = embedTensors(op)
     w.fill(0, table, table + rows * op.outWidth)
-    w.fill(0, bias, bias + op.outWidth)
+    for (let o = 0; o < op.outWidth; o++) w[bias + o] = (random() * 2 - 1) * 0.1
   },
 
   backward(op, _w, grads, cache, dy, n) {

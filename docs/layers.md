@@ -20,7 +20,7 @@ What it does: turns each token's feature rows into one vector. The featurizer gi
 
 For example `embed(20)` over `features.shape()` and `features.hash({ buckets: 2048, k: 2 })` (2061 rows, 4 slots): 41,240 parameters, 30,930 bytes, 80 multiply-adds per token. The table is nearly all of a small model's bytes, while its compute is the cheapest of any layer.
 
-Initial values: the table and the bias start at zero. A row that no training token reaches, such as a hash bucket only unseen words land in, stays zero, so it adds nothing at run time and Brotli shrinks it to almost nothing.
+Initial values: the table starts at zero and the bias uniform in `±0.1`. A row that no training token reaches, such as a hash bucket only unseen words land in, stays zero, so it adds nothing at run time and Brotli shrinks it to almost nothing. The bias is not zero because an all-zero `embed` sends zeros forward: a `relu` layer after it then sits at its kink, passes no gradient, and the table never learns.
 
 When it helps:
 

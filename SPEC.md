@@ -154,7 +154,7 @@ Every layer MUST ship, in one change:
 
 The contract these five parts follow (data layout, what the backward pass may write, the fixed WGSL bindings) is written at the top of `src/kit/ops.ts`. Each layer's cost and use are in `docs/layers.md`.
 
-`embed(size)` computes `out[t] = bias + sum of table[r]` over the token's slots `r`: an empty slot (`-1`) adds nothing, and a row that appears in several slots adds once per slot. The table and the bias start at zero, so a row that no training token reaches, such as an unseen hash bucket, adds nothing at run time. `conv({ taps })` is depthwise, one kernel per channel: `out[t, i] = tanh(bias[i] + sum over j of kernel[j, i] * x[t + j - (taps - 1) / 2, i])`, where tokens before the first and after the last read as zero. Its centre tap starts at 1.
+`embed(size)` computes `out[t] = bias + sum of table[r]` over the token's slots `r`: an empty slot (`-1`) adds nothing, and a row that appears in several slots adds once per slot. The table starts at zero, so a row that no training token reaches, such as an unseen hash bucket, adds nothing at run time. The bias starts uniform in [-0.1, 0.1): with the bias at zero too, every activation after `embed` starts at zero, a `relu` there passes no gradient, and the model cannot learn. `conv({ taps })` is depthwise, one kernel per channel: `out[t, i] = tanh(bias[i] + sum over j of kernel[j, i] * x[t + j - (taps - 1) / 2, i])`, where tokens before the first and after the last read as zero. Its centre tap starts at 1.
 
 ### Plan
 

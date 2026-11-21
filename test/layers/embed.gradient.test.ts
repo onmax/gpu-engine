@@ -3,6 +3,8 @@ import { features } from '../../src/define.ts'
 import { featurize, rowLayout } from '../../src/kit/featurize.ts'
 import { embed } from '../../src/layers/embed.ts'
 import { embedTrain } from '../../src/layers/embed.train.ts'
+import { dense } from '../../src/layers/dense.ts'
+import { denseTrain } from '../../src/layers/dense.train.ts'
 import type { EmbedLayer } from '../../src/types.ts'
 import { gradcheck, planOp, testRandom } from '../helpers/gradcheck.ts'
 
@@ -86,10 +88,52 @@ describe('embed forward pass', () => {
 })
 
 describe('embed init', () => {
-  it('starts the table and the bias at zero, so a row no token reaches adds nothing', () => {
+  it('starts the table at zero, so a row no token reaches adds nothing, and the bias uniform in +-0.1', () => {
     const { op, size } = planOp(layer(4), layout.slots, { layout })
     const w = new Float32Array(size).fill(Number.NaN)
     embedTrain.init(op, w, testRandom(3))
-    expect(w.every((value) => value === 0)).toBe(true)
+    const [table, bias] = op.tensors
+    if (!table || !bias) throw new Error('embed plans a table and a bias')
+    expect(w.subarray(table.offset, table.offset + table.length).every((value) => value === 0)).toBe(true)
+    const biases = [...w.subarray(bias.offset, bias.offset + bias.length)]
+    expect(biases.every((value) => Math.abs(value) <= 0.1)).toBe(true)
+    expect(new Set(biases).size).toBe(biases.length)
+  })
+
+  it('draws the bias from the seed, so one seed gives the same weights', () => {
+    const { op, size } = planOp(layer(4), layout.slots, { layout })
+    const a = new Float32Array(size)
+    const b = new Float32Array(size)
+    embedTrain.init(op, a, testRandom(5))
+    embedTrain.init(op, b, testRandom(5))
+    expect([...a]).toEqual([...b])
+  })
+
+  it('gives a relu dense after it a gradient: a nonzero bias moves the activations off the kink', () => {
+    const { op: embedOp, size: embedSize } = planOp(layer(4), layout.slots, { layout })
+    const { op: denseOp, size } = planOp({ kind: 'dense', size: 3, activation: 'relu' }, 4, { offset: embedSize })
+    const w = new Float32Array(size)
+    embedTrain.init(embedOp, w, testRandom(9))
+    denseTrain.init(denseOp, w, testRandom(10))
+    const rows = Int32Array.from([2, 8, 15, 16, -1])
+    const embedCache = new Map()
+    const denseCache = new Map()
+    const hidden = embed.forward(embedOp, w, rows, 1, embedCache)
+    const out = dense.forward(denseOp, w, hidden, 1, denseCache)
+    const grads = new Float32Array(size)
+    const dHidden = denseTrain.backward(
+      denseOp,
+      w,
+      grads,
+      denseCache,
+      out.map(() => 1),
+      1,
+    )
+    if (!dHidden) throw new Error('dense returns an input gradient')
+    embedTrain.backward(embedOp, w, grads, embedCache, dHidden, 1)
+    const [table] = embedOp.tensors
+    if (!table) throw new Error('embed plans a table')
+    const tableGrads = grads.subarray(table.offset, table.offset + table.length)
+    expect(tableGrads.some((value) => value !== 0)).toBe(true)
   })
 })
