@@ -275,41 +275,43 @@ The reader fails with:
 | `WEIGHTS_VERSION_UNSUPPORTED` | The magic matches and the version is not 1                                                                                                                                                                                                                                                                                                                      |
 | `WEIGHTS_DEFINITION_MISMATCH` | The stored hash is not the hash of the stored JSON, or the tensor count, a name, a shape or a bit width differs from `plan(definition)`                                                                                                                                                                                                                         |
 
-The TypeScript trainer is only proven on models of a few thousand parameters. Larger models SHOULD be trained elsewhere and exported into the weights format.
+The TypeScript trainer is only proven on models of up to about 130,000 parameters, most of them embedding rows (section 14). Larger models SHOULD be trained elsewhere and exported into the weights format.
 
 ## 6. Workflow harness
 
-| Stage               | Feature                                                   | Version |
-| ------------------- | --------------------------------------------------------- | ------- |
-| Define              | `defineModel` with a typed config                         | v1      |
-| Define              | Budgets for Brotli bytes and multiply-adds                | v1      |
-| Data                | `defineDataset` with seeded generators                    | v1      |
-| Data                | Splits by group, such as schema, domain or meaning        | v1      |
-| Data                | Data hashes                                               | v1      |
-| Data                | A check that splits share no vocabulary                   | v1      |
-| Data                | Written or teacher data with provenance                   | later   |
-| Data                | Blind second labels                                       | later   |
-| Train               | Adam, warm-up and cosine decay                            | v1      |
-| Train               | QAT                                                       | v1      |
-| Train               | Best and last checkpoints                                 | v1      |
-| Train               | A wall-clock budget                                       | v1      |
-| Train               | Multi-seed runs                                           | v1      |
-| Train               | Warm start and distillation                               | later   |
-| Evaluate            | Baselines and an oracle in the same table as the model    | v1      |
-| Evaluate            | Per-set floors against the last promoted model            | v1      |
-| Evaluate            | A noise-tolerant gate                                     | v1      |
-| Sealed test set     | Only `promote` reads it (section 8)                       | v1      |
-| Tune loop           | One command that runs in under a minute                   | v1      |
-| Tune loop           | A tries log                                               | v1      |
-| Tune loop           | Sweeps inside size budgets                                | later   |
-| Quantize and export | int6 weights in the weights format                        | v1      |
-| Runtime             | `loadModel` on WebGPU and CPU (section 9)                 | v1      |
-| Parity              | Trainer, CPU and WGSL agree (section 10)                  | v1      |
-| Ship                | Size check with the weights included                      | v1      |
-| Ship                | Package check: zero dependencies, only allowed files      | v1      |
-| Ship                | MODEL_CARD and RESULTS generated from the promoted report | v1      |
-| Ship                | CI runs the gate in verify mode with strict shell flags   | v1      |
-| Agent support       | Scaffolded AGENTS.md, a shipped skill, docs (section 12)  | v1      |
+| Stage               | Feature                                                   | Version | Proven by                                                                                          |
+| ------------------- | --------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------- |
+| Define              | `defineModel` with a typed config                         | v1      | `test/kit/define.test.ts`, `test/index.test.ts`                                                    |
+| Define              | Budgets for Brotli bytes and multiply-adds                | v1      | `test/kit/define.test.ts`, `test/harness/gate.test.ts`                                             |
+| Data                | `defineDataset` with seeded generators                    | v1      | `test/harness/dataset.test.ts`                                                                     |
+| Data                | Splits by group, such as schema, domain or meaning        | v1      | `test/harness/dataset.test.ts`                                                                     |
+| Data                | Data hashes                                               | v1      | `test/harness/dataset.test.ts`, `test/harness/gate.test.ts`                                        |
+| Data                | A check that splits share no vocabulary                   | v1      | `test/harness/dataset.test.ts`                                                                     |
+| Data                | Written or teacher data with provenance                   | later   |                                                                                                    |
+| Data                | Blind second labels                                       | later   |                                                                                                    |
+| Train               | Adam, warm-up and cosine decay                            | v1      | `test/train/adam.test.ts`                                                                          |
+| Train               | QAT                                                       | v1      | `test/train/trainer.test.ts`, `test/kit/quant.test.ts`                                             |
+| Train               | Best and last checkpoints                                 | v1      | `test/train/trainer.test.ts`                                                                       |
+| Train               | A wall-clock budget                                       | v1      | `test/train/trainer.test.ts`                                                                       |
+| Train               | Multi-seed runs                                           | v1      | `test/train/trainer.test.ts`                                                                       |
+| Train               | Warm start and distillation                               | later   |                                                                                                    |
+| Evaluate            | Baselines and an oracle in the same table as the model    | v1      | `test/harness/evaluate.test.ts`, `test/harness/report.test.ts`                                     |
+| Evaluate            | Per-set floors against the last promoted model            | v1      | `test/harness/gate.test.ts`, `test/harness/promote.test.ts`                                        |
+| Evaluate            | A noise-tolerant gate                                     | v1      | `test/harness/gate.test.ts`                                                                        |
+| Sealed test set     | Only `promote` reads it (section 8)                       | v1      | `test/harness/sealed.test.ts`, `test/harness/sealed-e2e.test.ts`, `test/harness/callbacks.test.ts` |
+| Tune loop           | One command that runs in under a minute                   | v1      | `test/harness/loop.test.ts`                                                                        |
+| Tune loop           | A tries log                                               | v1      | `test/harness/tries.test.ts`                                                                       |
+| Tune loop           | Sweeps inside size budgets                                | later   |                                                                                                    |
+| Quantize and export | int6 weights in the weights format                        | v1      | `test/kit/quant.test.ts`, `test/kit/weights.test.ts`                                               |
+| Runtime             | `loadModel` on WebGPU and CPU (section 9)                 | v1      | `test/runtime/load.test.ts`, `test/gpu/model.test.ts`                                              |
+| Parity              | Trainer, CPU and WGSL agree (section 10)                  | v1      | `test/harness/parity.test.ts`, `test/gpu/*.test.ts`                                                |
+| Ship                | Size check with the weights included                      | v1      | `test/harness/ship.test.ts`                                                                        |
+| Ship                | Package check: zero dependencies, only allowed files      | v1      | `test/harness/ship.test.ts`                                                                        |
+| Ship                | MODEL_CARD and RESULTS generated from the promoted report | v1      | `test/harness/report.test.ts`, `test/harness/promote.test.ts`                                      |
+| Ship                | CI runs the gate in verify mode with strict shell flags   | v1      | `test/harness/scaffold.test.ts`, `test/harness/promote.test.ts`                                    |
+| Agent support       | Scaffolded AGENTS.md, a shipped skill, docs (section 12)  | v1      | `test/harness/scaffold.test.ts`, `test/docs.test.ts`                                               |
+
+Every v1 row is built. "Proven by" names the test files that check it; `pnpm test` runs them, and `pnpm test:gpu` runs `test/gpu`.
 
 ### Datasets
 
@@ -693,16 +695,16 @@ On a pass it writes `parity.json` (date, weights SHA-256, adapter name, toleranc
 
 Each layer and head is also checked on its own: its WGSL output equals its CPU forward pass within 1e-5 on random inputs for 1, 2 and the maximum number of tokens (`pnpm test:gpu`), and the `retrieve` score step equals its CPU scores within 1e-5. That run fails, rather than skips, when no adapter is found.
 
-## 11. API sketch
+## 11. API
 
-The types, the diagnostic registry and the CLI dispatcher exist. The behaviour behind them lands milestone by milestone (section 15); until then a call throws `not implemented: <unit>`.
+This is the API as built. The reference for each part is in `docs/`: `docs/runtime.md` (`loadModel`, `run`, `inspect`, `availability`), `docs/harness.md` (the model package and every command), `docs/cli.md` (every command and flag), `docs/layers.md` (the catalog), `docs/weights-format.md` and `docs/diagnostics.md`. `llms.txt` indexes them.
 
 The package has two entry points:
 
-| Entry                | Where it runs   | What it holds                                                                                                  |
-| -------------------- | --------------- | -------------------------------------------------------------------------------------------------------------- |
-| `gpu-engine`         | Browser or Node | `defineModel`, `defineEval`, `defineDataset`, the builders, `tokenize`, `loadModel`, `availability`, the types |
-| `gpu-engine/harness` | Node only       | The commands, `loadProject`, `train`, `plan`, `forward`, and the weights format (`encode`, `decode`)           |
+| Entry                | Where it runs   | What it holds                                                                                                                                                                                                                                                                           |
+| -------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gpu-engine`         | Browser or Node | `defineModel`, `defineEval`, `defineDataset`, the builders, `tokenize`, `loadModel`, `availability`, `GpuEngineError`, the types                                                                                                                                                        |
+| `gpu-engine/harness` | Node only       | The commands (`runNew`, `runLoop`, `runPromote`, `runParity`, `runInspect`, `runDoctor`), `loadProject`, `train`, `plan`, `forward`, the weights format (`encode`, `decode`, `dequantize`, `toWeightsFile`), the diagnostic registry and the `MODEL_CARD.md` and `RESULTS.md` renderers |
 
 Nothing reachable from `gpu-engine` imports a `node:` module. The `gpu-engine` executable is the CLI below.
 
@@ -756,12 +758,17 @@ Nothing in `defineEval` is defaulted: training, the gate and parity are always w
 ```sh
 gpu-engine new my-model --head tag     # package, AGENTS.md, SPEC.md, skill
 gpu-engine loop --log "hidden 12"      # data, train, dev benchmark, appends a try
+gpu-engine loop --fail                 # lists the dev examples the candidate gets wrong
+gpu-engine loop --mark dropped         # records kept or dropped on the last try
 gpu-engine promote                     # the only command that reads the test set
 gpu-engine promote --verify            # the CI gate: checks the promotion without reading test data
+gpu-engine promote --seal              # level 3: encrypts the test set (section 7)
 gpu-engine parity                      # trainer = CPU = WGSL
 gpu-engine inspect "some input text"   # tokens, features, tags, decoded result, backend
 gpu-engine doctor                      # diagnostic codes, each with a fix
 ```
+
+Every command takes `--dir <path>`; `docs/cli.md` lists every flag.
 
 API style rules:
 
@@ -776,7 +783,7 @@ API style rules:
 
 - `gpu-engine new` writes an `AGENTS.md` that points at the model's `SPEC.md`.
 - The npm package ships a skill (`skills/gpu-engine/SKILL.md`) and its docs as Markdown.
-- The docs site publishes an `llms.txt`.
+- The package ships `llms.txt` at its root, an index of the docs for agents. There is no docs site.
 
 ### New
 
@@ -824,15 +831,22 @@ Rules for agents, written into every scaffolded `AGENTS.md` and the skill:
 - [fastText autotune](https://fasttext.cc/docs/en/autotune.html): hyperparameter search inside a model size limit. We take sweeps inside size budgets.
 - [Chrome Decisions API explainer](https://github.com/explainers-by-googlers/decisions-api): on-device classification with an `availability()` check before creating a model. We take `availability()` for backends.
 
-What is different here: each project above ships one model, and some share code between their own models. gpu-engine is a published library for building your own, and the tool enforces the evaluation method (sealed test set, floors, data hashes, parity) instead of leaving it to each project's discipline.
+What is different here: each project above ships one model, and some share code between their own models. gpu-engine is a library for building your own, and the tool enforces the evaluation method (sealed test set, floors, data hashes, parity) instead of leaving it to each project's discipline.
 
 ## 14. Open questions
 
-- Does one harness really cover the `retrieve` shape, where the input is scored against a table? Answered for the head: yes. It trains through `train`, is scored by `evaluate` and runs through `loadModel` with hooks every head could use: a `table` file in the eval with its own data checks and lock entry, `table` and `negatives` for `train`, and `table` for `loadModel`. No retrieve-only command or data layout was needed. The one retrieve-only path is inside the trainer, where a loss needs a tower pass per candidate row. The example package (`examples/retrieve`) still has to show the whole flow.
-- How far does the TypeScript trainer scale before an external trainer is required?
-- Do WGSL templates per layer stay enough, or do fused kernels become necessary for speed?
-- What is the measured CPU or GPU threshold for single inputs, per device class? Answered for one device class only: on a software adapter (llvmpipe) on a shared 4-core VM, with each cell the median of five sweeps, WebGPU beat the CPU in every cell only from 51314688 multiply-adds per run, the largest count measured. It won 4 of the 6 cells from 3207168 up, and earlier single-sweep runs gave 12828672 and 13074432 (`docs/measurements/auto-threshold.md`). Real GPUs and real browsers: not run, still open.
-- Can browser parity run in CI, not only locally?
+### Answered
+
+- Does one harness cover the `retrieve` shape, where the input is scored against a table? Yes. It trains through `train`, is scored by `evaluate` and runs through `loadModel` with hooks every head could use: a `table` file in the eval with its own data checks and lock entry, `table` and `negatives` for `train`, and `table` for `loadModel`. No retrieve-only command or data layout was needed. The one retrieve-only path is inside the trainer, where a loss needs a tower pass per candidate row. `examples/retrieve` goes through the whole flow, `new` to `promote` and `parity`, like the other heads (milestone M6).
+- What is the measured CPU or GPU threshold for single inputs? Measured for one device class only: a software adapter (llvmpipe) on a shared 4-core VM, where WebGPU beat the CPU in every cell only from 51314688 multiply-adds per run, the largest count measured (section 9, `docs/measurements/auto-threshold.md`). The measurement is noisy: earlier single-sweep runs gave 12828672 and 13074432.
+- How far does the TypeScript trainer scale? Far enough for every model in this repository: the examples train 3,519 to 131,888 parameters (the larger one is `examples/retrieve`, most of it embedding rows) in 2 to 49 seconds of training per promote, all seeds included, on a shared 4-core VM. Larger models were not tried; they SHOULD be trained elsewhere and exported into the weights format (section 5).
+- Do WGSL templates per layer stay enough? Yes at these sizes: every layer and head runs as its own template, every example passes `parity`, and on the software adapter WebGPU already beats the CPU in some cells from 258048 multiply-adds per run. No fused kernel was needed. Speed on a real GPU was not measured.
+
+### Still open
+
+- The CPU or GPU threshold on real GPUs and in real browsers, per device class. Real GPU: not run. Real browser: not run.
+- Can browser parity run in CI, not only locally? Not done: parity runs in Node on Dawn over lavapipe only.
+- Where the TypeScript trainer stops being enough, and whether fused kernels pay off on real GPUs for larger models.
 
 ### Ideas, not planned
 
@@ -843,12 +857,14 @@ These are parked. Neither is designed.
 
 ## 15. Milestones
 
-| Milestone | Scope                                                                        | Done when                                                                                                       |
-| --------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| M0        | Repository skeleton, SPEC.md, AGENTS.md, public types                        | CI passes on `main` with check, typecheck, doctor, test and validate                                            |
-| M1        | Model kit for `tag` on CPU: featurizer, layers, trainer, QAT, weights format | A `tag` model trains, quantizes, saves, loads and runs on the CPU, and every layer passes its gradient test     |
-| M2        | Harness: datasets, loop, gate, sealed test set, promote                      | `loop` runs in under a minute, and tests prove only `promote` reads the test set                                |
-| M3        | WGSL runtime and parity                                                      | `parity` passes in CI on Dawn over lavapipe for every layer and fixture                                         |
-| M4        | Scaffold, skill and docs                                                     | `gpu-engine new` creates a package whose own checks pass, and the npm package contains the skill and `llms.txt` |
-| M5        | `pooled` head                                                                | A `pooled` example model goes through the whole pipeline to promote and parity                                  |
-| M6        | `retrieve` head                                                              | A `retrieve` example model goes through the whole pipeline (section 14: one harness covers it)                  |
+`scripts/milestones.ts` (`pnpm milestones`) holds one end-to-end check per milestone, run against the built CLI. CI runs it with `--require M1,M2,M3,M4,M5,M6`, so every milestone stays required on every push.
+
+| Milestone | Scope                                                                        | Done when                                                                                                       | Status | How it was checked                                                                                                                                                        |
+| --------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M0        | Repository skeleton, SPEC.md, AGENTS.md, public types                        | CI passes on `main` with check, typecheck, doctor, test and validate                                            | Done   | The `ci` job runs those five steps on every push                                                                                                                          |
+| M1        | Model kit for `tag` on CPU: featurizer, layers, trainer, QAT, weights format | A `tag` model trains, quantizes, saves, loads and runs on the CPU, and every layer passes its gradient test     | Done   | `pnpm milestones` M1: a gradient test per layer and head, a QAT-trained tag model at >= 0.9 held-out accuracy through `loadModel`, byte-identical `encode(decode(bytes))` |
+| M2        | Harness: datasets, loop, gate, sealed test set, promote                      | `loop` runs in under a minute, and tests prove only `promote` reads the test set                                | Done   | `pnpm milestones` M2: `loop`, `promote` and `promote --verify` on a copy of `test/fixtures/project-tag`, and `test/harness` names every section 7 code                    |
+| M3        | WGSL runtime and parity                                                      | `parity` passes in CI on Dawn over lavapipe for every layer and fixture                                         | Done   | `pnpm milestones` M3: `pnpm test:gpu` with a WGSL test per layer and head, and `parity` in every example with a `report.json`; the CI `gpu` job runs both on lavapipe     |
+| M4        | Scaffold, skill and docs                                                     | `gpu-engine new` creates a package whose own checks pass, and the npm package contains the skill and `llms.txt` | Done   | `pnpm milestones` M4: `new` from the packed tarball, then `doctor` and `loop` pass in the new package; the pack holds the skill, `llms.txt` and the docs                  |
+| M5        | `pooled` head                                                                | A `pooled` example model goes through the whole pipeline to promote and parity                                  | Done   | `pnpm milestones` M5 on `examples/pooled`: report rows, `promote --verify` and `parity`; the CI `gate` job runs `doctor` and `promote --verify` there                     |
+| M6        | `retrieve` head                                                              | A `retrieve` example model goes through the whole pipeline (section 14: one harness covers it)                  | Done   | `pnpm milestones` M6 on `examples/retrieve`, the same checks as M5                                                                                                        |

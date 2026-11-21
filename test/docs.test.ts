@@ -453,3 +453,29 @@ describe('docs/weights-format.md worked example', () => {
     expect(doc).toContain(`The whole file is ${bytes.length} bytes`)
   })
 })
+
+describe('SPEC.md section 6 feature table', () => {
+  const section = read('SPEC.md').split('## 6. Workflow harness')[1]?.split('\n### ')[0] ?? ''
+  const rows = section
+    .split('\n')
+    .filter((line) => line.startsWith('| ') && !line.startsWith('| Stage') && !line.startsWith('| ---'))
+    .map((line) => line.split('|').map((cell) => cell.trim()))
+
+  it('finds the rows', () => {
+    expect(rows.length).toBeGreaterThan(20)
+  })
+
+  it('names, for every v1 row, test files that exist', () => {
+    for (const [, stage, feature, version, proof = ''] of rows) {
+      if (version !== 'v1') continue
+      const files = [...proof.matchAll(/`([^`]+)`/gu)].map((match) => match[1] ?? '')
+      expect(files.length, `${stage}: ${feature}`).toBeGreaterThan(0)
+      for (const file of files) {
+        const found = file.includes('*')
+          ? readdirSync(join(repo, dirname(file))).some((name) => name.endsWith('.test.ts'))
+          : existsSync(join(repo, file))
+        expect(found, `${stage}: ${feature} names ${file}`).toBe(true)
+      }
+    }
+  })
+})
