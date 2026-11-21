@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { defineEval, defineModel } from '../define.ts'
 import { engineError } from '../errors.ts'
 import type { EvalDefinition, ModelDefinition, Project } from '../types.ts'
+import { readTable } from './dataset.ts'
 
 async function packageFile(dir: string, suffix: string): Promise<string> {
   let entries
@@ -61,7 +62,8 @@ async function defaultExport(file: string): Promise<unknown> {
 
 /**
  * Loads the one `*.model.ts` and one `*.eval.ts` in `dir`. Throws `PROJECT_FILE_MISSING`, `PROJECT_FILE_AMBIGUOUS`,
- * `PROJECT_EXPORT_INVALID`, or a `DEFINE_*` code when an export skipped `defineModel` or `defineEval`.
+ * `PROJECT_EXPORT_INVALID`, or a `DEFINE_*` code when an export skipped `defineModel` or `defineEval`. A retrieve head
+ * also gets the rows of its `eval.table` that parse (RH1); the data step reports a missing or broken table.
  */
 export async function loadProject(dir: string): Promise<Project> {
   const root = resolve(dir)
@@ -75,5 +77,7 @@ export async function loadProject(dir: string): Promise<Project> {
   if (!isEvalDefinition(evaluation)) {
     throw engineError('PROJECT_EXPORT_INVALID', `${evalFile} does not default-export an eval definition`)
   }
-  return { dir: root, modelFile, evalFile, model: defineModel(model), evaluation: defineEval(evaluation) }
+  const project = { dir: root, modelFile, evalFile, model: defineModel(model), evaluation: defineEval(evaluation) }
+  const table = await readTable(project.model, project.evaluation, root)
+  return table === undefined ? project : { ...project, table }
 }

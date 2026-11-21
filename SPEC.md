@@ -58,11 +58,11 @@ The decode step turns tags or scores into a typed result. It is always the devel
 
 Head kinds:
 
-| Kind       | Output                                                      | Version | Status          |
-| ---------- | ----------------------------------------------------------- | ------- | --------------- |
-| `tag`      | A label per token                                           | v1      | Implemented     |
-| `pooled`   | One output for the whole input: a class or a few numbers    | v1      | Implemented     |
-| `retrieve` | A score for the input against each row of a candidate table | later   | Not implemented |
+| Kind       | Output                                                      | Version | Status      |
+| ---------- | ----------------------------------------------------------- | ------- | ----------- |
+| `tag`      | A label per token                                           | v1      | Implemented |
+| `pooled`   | One output for the whole input: a class or a few numbers    | v1      | Implemented |
+| `retrieve` | A score for the input against each row of a candidate table | v1      | Implemented |
 
 Implemented means forward, backward, gradient test, CPU and WGSL, trained through the generic trainer and run through `loadModel` (section 5, Layer catalog).
 
@@ -153,6 +153,13 @@ The `pooled` head pools, then takes one linear step for the whole input. Over th
 
 On WGSL the pool is one pass, one invocation per channel, writing `2 * in` floats to `temp`, and the linear step a second pass, one invocation per output. A model whose `temp` holds fewer than `2 * in` floats has `maxTokens` 1, where mean and max both equal the one token, so it runs a single linear pass that reads the input directly.
 
+The `retrieve` head scores an input against the rows of a table through one shared tower. The tower is the `net` and the head's op, which is the `pooled` pool and linear step with `out = size`, so any text becomes a vector of `size` floats. A table is a list of `{ id, text }` rows; each row's text goes through the same tower, giving the row vectors `table [rows, size]`. The score step is an op of its own, with no tensors: `score[r] = sum over i of query[i] * table[r, i]`, accumulated in doubles and stored as float32. Its backward pass sends `dQuery[i] = sum over r of dScore[r] * table[r, i]` to the input's tower and `dTable[r, i] = dScore[r] * query[i]` to each row's tower, so the gradient flows through both sides of the one tower.
+
+- Gold is the array of the ids of the rows that answer the input: at least one, no id twice. Anything else is `DATA_ROW_INVALID`; an id that names no table row is `DATA_LABEL_UNKNOWN`. Train and dev ids are checked against the table in the data step, test ids when `promote` reads the test set.
+- Training. The candidates of an example are its gold rows, then `train.negatives` other rows drawn without replacement from the seed's stream (every other row when the table has no more). The loss is softmax cross-entropy over the candidates' scores with every gold row counted as right: `loss = log sum over candidates of exp(score) - log sum over gold of exp(score)`. The input and each candidate run the forward pass with caches, and the backward walk runs once for the input and once per candidate. The default dev score is minus the mean of the same loss with the whole table as candidates.
+- Decode ranks the rows: one `{ id, score }` per table row, the highest score first, table order on a tie.
+- On WGSL the tower runs the `pooled` passes, then the score step is one pass, one invocation per table row, reading the input's vector from the tower's output and the row vectors from the weights buffer, where they follow the model's parameters.
+
 Every layer MUST ship, in one change:
 
 1. a forward pass,
@@ -185,7 +192,7 @@ A tensor's name in the plan and in the weights file is `<op index>.<kind>.<tenso
 | `pooled` head    | `weight [out, 2 * in]`, `bias [out]`, after mean then max pooling over tokens; `out` is the label count or `outputs`                                                | `out`                              | `2 * in + 2 * in * out`    |
 | `retrieve` head  | As `pooled`, with `out = size`                                                                                                                                      | `size`                             | `2 * in + 2 * in * size`   |
 
-`rows` and `slots` come from the feature rows (Featurizer above). The linear step of a `pooled` or `retrieve` head runs once per input; it is counted in full per token, an upper bound.
+`rows` and `slots` come from the feature rows (Featurizer above). The linear step of a `pooled` or `retrieve` head runs once per input; it is counted in full per token, an upper bound. The `retrieve` score step has no tensors and costs `rows * size` multiply-adds per run for a table of `rows` rows, which `macsPerToken` does not count.
 
 #### Definition-time checks
 
@@ -210,12 +217,12 @@ The multiply-add check is exact. The byte check is a floor, so it never rejects 
 
 ### Trainer
 
-`train(definition, { train, dev }, options, score?)` (in `gpu-engine/harness`) trains in TypeScript with the hand-written backward passes. It reads and writes no files: checkpoints come back as weights, and the harness writes them.
+`train(definition, { train, dev, table? }, options, score?)` (in `gpu-engine/harness`) trains in TypeScript with the hand-written backward passes. It reads and writes no files: checkpoints come back as weights, and the harness writes them. A `retrieve` head needs `table`, its `{ id, text }` rows (`RUN_TABLE_MISSING` without), and `options.negatives`, a positive integer; other heads ignore both.
 
-- Each example is featurized once. A step runs the one forward pass (`forward`, the CPU runtime's code) with caches, the head's `loss`, then each op's `backward` from the head back to `embed`. The trainer knows no head: a head supplies `encodeGold` and `loss`. The batch gradient is the mean of the examples' gradients.
+- Each example is featurized once. A step runs the one forward pass (`forward`, the CPU runtime's code) with caches, the head's `loss`, then each op's `backward` from the head back to `embed`. The trainer knows no head: a head supplies `encodeGold` and `loss`. The batch gradient is the mean of the examples' gradients. A `retrieve` head is the one exception: its loss needs a tower pass per candidate row, so the trainer runs the walk above for the input and for each candidate, joined by the score step (Layer catalog above). Table rows are featurized once.
 - Optimizer: Adam (beta1 0.9, beta2 0.999, epsilon 1e-8, bias-corrected). Learning rate at step `k` of `total = epochs * ceil(train / batch)` planned steps, with `W = round(warmup * total)`: `learningRate * k / W` for `k <= W`, then `learningRate * (1 + cos(pi * (k - W) / (total - W))) / 2`, which reaches 0 at the last step.
 - QAT, straight-through: from step `round(qatFrom * total)` on (counting from 0), forward and backward run on `quantizeInto` of the float weights and the step updates the float weights.
-- Seeds run one after another. Seed `s` initialises every op from `createRandom(s)` in plan order and shuffles the train set from the same stream at each epoch start, so one seed gives the same weights, bit for bit, whenever the budget does not stop it.
+- Seeds run one after another. Seed `s` initialises every op from `createRandom(s)` in plan order and shuffles the train set from the same stream at each epoch start (a `retrieve` head also draws its negatives from it), so one seed gives the same weights, bit for bit, whenever the budget does not stop it.
 - Budget: each seed gets an equal share of the time `budgetSeconds` has left when it starts. A seed that runs past its share stops after the current step, with `stoppedBy: 'budget'`.
 - Dev scoring: at each epoch end, and once more for the final weights when the budget stops a run between epoch ends, the weights are quantized (when the definition has `quant`) and passed to `score`; higher is better. The default `score` is minus the mean dev loss. A seed's `best` checkpoint has the highest score it reached (the earliest on a tie) and its `last` checkpoint is its final weights, so `best` is never worse than `last`. The result is the best checkpoint of the seed with the highest best score (the first seed on a tie), with every seed's score in `devBySeed` and every run's `best` and `last` in `runs`.
 - Float scores are never reported: `score` only ever sees quantized weights when the definition has `quant`, and the returned weights are those quantized weights.
@@ -311,6 +318,7 @@ The TypeScript trainer is only proven on models of a few thousand parameters. La
 - Generate. `generate.<set>` is `(random) => examples`. The harness runs the generator of each set whose folder holds no file, with `random = createRandom((seed + j * 2654435769) mod 2^32)` where `j` is 0 for train, 1 for dev and 2 for test, and writes one `JSON.stringify(example)` per line to the set's pattern with `*` read as `main` and `?` as `0`, such as `data/train/main.jsonl`. A folder that holds any file is never written, and the write creates the file or fails, so an existing set, above all the test set, is never rewritten. The same seed writes the same bytes. Writing the test set is not a read: nothing the generator returns reaches the command.
 - Check. The checks in section 7, each a pure function over hashes, counts and fingerprints. `minSize.<set>` is the least number of rows in each file of that set. A row's `vocab` lists its words that no two sets may share, such as the unit words when the test units must be unseen. Vocabulary is a declared row field, like `group`, and not a function: the checks run on the test set without calling any code the package supplies, so no user function ever receives a test row outside `promote` (section 8).
 - Record. When every check passes, each set without an entry in `data.lock.json` gets one.
+- Table. A `retrieve` head scores against `eval.table`, a JSONL file of `{ "id": string, "text": string }` rows outside the three set folders. It is an input, not a split: no overlap, group or vocabulary check compares it with the sets. The checks need it: no `eval.table` with a `retrieve` head, or no file there, is `DATA_SET_MISSING`; a row that is not JSON with a non-empty string `id` and a string `text`, or whose `id` an earlier row already used, is `DATA_ROW_INVALID`; and every gold id in train and dev must name a row, else `DATA_LABEL_UNKNOWN`. The lock records its SHA-256 and row count under `table`, recorded and compared like a set's files, so a change is `DATA_HASH_CHANGED`. Every command that loads the package reads it (`loadProject`), so scoring needs no data step.
 
 `data.lock.json` records, per set, the SHA-256 and row count of each file; the test entry also keeps the test set's fingerprints (section 7, Reads and digests):
 
@@ -325,13 +333,13 @@ The TypeScript trainer is only proven on models of a few thousand parameters. La
 }
 ```
 
-- The harness never rewrites an entry. When a set's files differ from its entry (a hash, a file added or removed), every run reports `DATA_HASH_CHANGED`. To accept a change, delete that set's entry by hand and rerun.
+- The harness never rewrites an entry. When a set's files differ from its entry (a hash, a file added or removed), every run reports `DATA_HASH_CHANGED`. To accept a change, delete that set's entry by hand and rerun. A `retrieve` package adds `"table": { "files": { "data/table.jsonl": { "sha256": "<64 hex>", "examples": 20 } } }`, which follows the same rule.
 - When every test file matches its recorded hash, the checks take the test set's counts and fingerprints from the lock, and rows the digest cannot decode are not reported. A test set the guard cannot decode, or that is out of reach at level 3, is still checked against the other sets without a read. Train and dev fingerprints are computed from their files on every run.
 - The recorded vocabulary fingerprints come from the test rows' `vocab` fields, so they change only with the test files.
 
 ### Scores
 
-A score table has one column per named set (one file is one set, named after the file without `.jsonl`) and one row per method: the model, each baseline in `baselines`, and the oracle. For each example the reference is `expect` when the row has one, else `decode(gold, input)`; the model scores `metric(decode(output, input), reference)`, where `output` is what the head decodes from the CPU forward pass on the weights; a baseline scores `metric(baseline(input), reference)` and the oracle `metric(decode(gold, input), reference)`. Without `decode`, the head output and the gold are used as they are. A set's score per method is the mean over its examples. The dev score is the mean of the model's scores over the dev sets. The model is always scored on its quantized weights, so a float score is never reported.
+A score table has one column per named set (one file is one set, named after the file without `.jsonl`) and one row per method: the model, each baseline in `baselines`, and the oracle. For each example the reference is `expect` when the row has one, else `decode(gold, input)`; the model scores `metric(decode(output, input), reference)`, where `output` is what the head decodes from the CPU forward pass on the weights; a baseline scores `metric(baseline(input), reference)` and the oracle `metric(decode(gold, input), reference)`. Without `decode`, the head output and the gold are used as they are. For a `retrieve` head the gold ids first become the head's output shape, the ranking a perfect model gives: the gold rows in gold order with score 1, then every other row in table order with score 0. So `decode` and `metric` see the same shape for the model and the gold, and `(raw) => raw[0].id` decodes both to the top row. The table rows are encoded once per scoring call with the weights being scored. A set's score per method is the mean over its examples. The dev score is the mean of the model's scores over the dev sets. The model is always scored on its quantized weights, so a float score is never reported.
 
 ### Loop
 
@@ -581,6 +589,7 @@ model.inspect() // { backend, reason, bytes, macs }
 - A model that failed to load still resolves. Every `run` returns the load error, and `inspect()` names it in `reason`.
 - `run(input)` returns `[error, undefined]` or `[undefined, data]` and never throws. An input that is not a string or a `{ text, flags }` object, an undeclared flag, or a flag list without one boolean per token is `RUN_INPUT_INVALID`. Empty text runs and gives an empty result. Text longer than `input.max` tokens runs on its first `max` tokens; the tokens after them get no output. Any other failure inside the backend is `RUN_FAILED`.
 - `inspect()` returns `{ backend, reason, bytes, macs }`: the backend that runs, the rule that chose it, the byte length of the weights file, and the multiply-adds per token from the plan (`macsPerToken`).
+- A `retrieve` model needs `table`: a non-empty array of `{ id, text }` rows, each `id` a non-empty string no other row uses and each `text` a string. Without it, or with a row that breaks this, the model does not load and every `run` returns `RUN_TABLE_MISSING`, naming the row. At load the CPU encodes every row once with the one forward pass, so the row vectors are bitwise those the harness scored on dev, and the WebGPU backend uploads them after the weights. `run(input)` returns the ranking: one `{ id, score }` per table row, the highest score first, table order on a tie. The table types `id`: a table written inline or `as const` gives the union of its ids, any other table `string`. `runLogits` returns the scores in table order. Other heads ignore `table`.
 - `availability({ gpu? })` returns the `{ backend, reason }` that `auto` would choose, without loading anything.
 
 ### Backend rules
@@ -608,7 +617,8 @@ A WebGPU entry point is the `gpu` option, else `navigator.gpu`. In Node, `gpu` i
 - The pipeline asks the op registries for each planned op's template and names no op itself, so a layer or head that ships a `wgsl` template runs on WebGPU without changes to the runtime.
 - Weights upload once at load, as the same dequantized float32 array the CPU uses. Pipelines compile at load.
 - A device or pipeline that fails at load, a validation error during a run, and a lost device are `RUN_GPU_FAILED`. After a device is lost every run on WebGPU returns `RUN_GPU_FAILED` (an `auto` run below the threshold still runs on the CPU); nothing throws.
-- WebGPU logits MUST match the CPU logits within the model's parity tolerance and decode the same. The test suite checks a whole tag model on 50 inputs within 1e-3, on a software adapter (llvmpipe); real GPU: not run, real browser: not run.
+- WebGPU logits MUST match the CPU logits within the model's parity tolerance and decode the same. The test suite checks a whole tag model on 50 inputs within 1e-3, and a whole retrieve model's scores against 100 rows on 30 inputs within 1e-3 with the same top score, on a software adapter (llvmpipe); real GPU: not run, real browser: not run.
+- A `retrieve` model's pipeline appends the score step after the tower, with the row vectors after the weights in binding 0, and reads back one score per row.
 
 ## 10. Parity
 
@@ -621,7 +631,9 @@ Trainer equals CPU equals WGSL, within a stated tolerance, on fixtures.
 | CPU and WGSL, real GPU         | Same as above                                                                    | Locally, reported in the model card              |
 | CPU and WGSL, real browser     | Same as above                                                                    | Locally, reported in the model card              |
 
-Each layer and head is also checked on its own: its WGSL output equals its CPU forward pass within 1e-5 on random inputs for 1, 2 and the maximum number of tokens (`pnpm test:gpu`). That run fails, rather than skips, when no adapter is found.
+For a `retrieve` model the compared logits are its scores against the table, so the parity fixtures need the package's table, and the trainer side is the forward pass followed by the score step.
+
+Each layer and head is also checked on its own: its WGSL output equals its CPU forward pass within 1e-5 on random inputs for 1, 2 and the maximum number of tokens (`pnpm test:gpu`), and the `retrieve` score step equals its CPU scores within 1e-5. That run fails, rather than skips, when no adapter is found.
 
 ## 11. API sketch
 
@@ -659,7 +671,7 @@ export default defineEval({
     minSize: { train: 2_000, dev: 300, test: 300 },
     generate: { train, dev, test }, // optional: seeded generators, each (random) => examples
   }),
-  train: { seeds: [1, 2, 3], epochs: 20, batch: 32, learningRate: 0.01, warmup: 0.1, budgetSeconds: 40 },
+  train: { seeds: [1, 2, 3], epochs: 20, batch: 32, learningRate: 0.01, warmup: 0.1, budgetSeconds: 40 }, // retrieve: also negatives
   metric: (pred, gold) => exactMatch(pred, gold),
   decode: (raw, input) => toResult(raw, input), // optional: head output to your typed result
   baselines: { rules },
@@ -677,10 +689,11 @@ model.inspect() // { backend, reason, bytes, macs }
 
 Nothing in `defineEval` is defaulted: training, the gate and parity are always written out.
 
-- `sets` MUST point inside `data/train/`, `data/dev/` and `data/test/`; any other folder throws `DEFINE_SET_FOLDER` at define time. One file is one named set.
-- A data row is one JSON object per line: `{ "input": text | { text, flags }, "gold": tags[] | label | number[] | rowId[], "expect"?: result, "group"?: string, "vocab"?: string[] }`. `flags` holds one boolean per token for each declared flag row. `group` and `vocab` feed the group and vocabulary checks (section 7).
+- `sets` MUST point inside `data/train/`, `data/dev/` and `data/test/`; any other folder throws `DEFINE_SET_FOLDER` at define time. One file is one named set. `table` MUST point outside those three folders, also `DEFINE_SET_FOLDER`.
+- A data row is one JSON object per line: `{ "input": text | { text, flags }, "gold": tags[] | label | number[] | rowId[], "expect"?: result, "group"?: string, "vocab"?: string[] }`. `rowId[]` is the ids of the table rows that answer a `retrieve` input. `flags` holds one boolean per token for each declared flag row. `group` and `vocab` feed the group and vocabulary checks (section 7).
 - Scores sit in one table per set: the model is `metric(decode(model(input)), expect ?? decode(gold))`, each baseline is `metric(baseline(input), ...)`, and the oracle is `metric(decode(gold), ...)`, the ceiling the decode step allows.
-- `loadModel(weights, options)` never rejects. `options.backend` is `'auto' | 'webgpu' | 'cpu'`. `definition` types the result and is checked against the hash in the file. `gpu` is a WebGPU entry point for hosts without `navigator.gpu`, such as Node with the `webgpu` package. `table` holds the `{ id, text }` rows a retrieve head scores against.
+- `loadModel(weights, options)` never rejects. `options.backend` is `'auto' | 'webgpu' | 'cpu'`. `definition` types the result and is checked against the hash in the file. `gpu` is a WebGPU entry point for hosts without `navigator.gpu`, such as Node with the `webgpu` package. `table` holds the `{ id, text }` rows a retrieve head scores against, and its ids type the ranking `run` returns.
+- `train.negatives` is the number of other table rows a `retrieve` head trains against per example. Only a `retrieve` head reads it, and it needs it.
 
 ```sh
 gpu-engine new my-model --head tag     # package, AGENTS.md, SPEC.md, skill
@@ -734,7 +747,7 @@ What is different here: each project above ships one model, and some share code 
 
 ## 14. Open questions
 
-- Does one harness really cover the `retrieve` shape, where the input is scored against a table?
+- Does one harness really cover the `retrieve` shape, where the input is scored against a table? Answered for the head: yes. It trains through `train`, is scored by `evaluate` and runs through `loadModel` with hooks every head could use: a `table` file in the eval with its own data checks and lock entry, `table` and `negatives` for `train`, and `table` for `loadModel`. No retrieve-only command or data layout was needed. The one retrieve-only path is inside the trainer, where a loss needs a tower pass per candidate row. The example package (`examples/retrieve`) still has to show the whole flow.
 - How far does the TypeScript trainer scale before an external trainer is required?
 - Do WGSL templates per layer stay enough, or do fused kernels become necessary for speed?
 - What is the measured CPU or GPU threshold for single inputs, per device class? Answered for one device class only: on a software adapter (llvmpipe) on a shared 4-core VM, WebGPU beat the CPU in every cell only from 51314688 multiply-adds per run, the largest count measured, and two earlier runs gave 12828672 and 13074432 (`docs/measurements/auto-threshold.md`). Real GPUs and real browsers: not run, still open.

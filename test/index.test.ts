@@ -1,5 +1,13 @@
 import { describe, expect, expectTypeOf, it } from 'vite-plus/test'
-import type { EvalDefinition, Model, ModelDefinition, ModelInput, ModelOutput, RunResult } from '../src/index.ts'
+import type {
+  EvalDefinition,
+  Model,
+  ModelDefinition,
+  ModelInput,
+  ModelOutput,
+  RetrieveMatch,
+  RunResult,
+} from '../src/index.ts'
 import {
   defineEval,
   defineModel,
@@ -45,9 +53,10 @@ describe('defineModel', () => {
     expectTypeOf<ModelOutput<typeof model>>().toEqualTypeOf<number[]>()
   })
 
-  it('infers one score per table row for a retrieve head', () => {
+  it('infers a ranking of the table rows for a retrieve head', () => {
     const model = defineModel({ ...tagModel, name: 'lookup', head: { kind: 'retrieve', size: 8 } })
-    expectTypeOf<ModelOutput<typeof model>>().toEqualTypeOf<number[]>()
+    expectTypeOf<ModelOutput<typeof model>>().toEqualTypeOf<RetrieveMatch[]>()
+    expectTypeOf<ModelOutput<typeof model, 'open' | 'close'>>().toEqualTypeOf<RetrieveMatch<'open' | 'close'>[]>()
   })
 
   it('rejects a layer outside the catalog', () => {
@@ -111,6 +120,27 @@ describe('loadModel', () => {
     expectTypeOf<Parameters<Model<typeof tagModel>['run']>>().toEqualTypeOf<[input: ModelInput]>()
     expectTypeOf<Awaited<ReturnType<Model<typeof tagModel>['run']>>>().toEqualTypeOf<
       RunResult<('start' | 'inside' | 'none')[]>
+    >()
+  })
+
+  it('types a retrieve ranking by the ids of the table it is given', () => {
+    const lookup = defineModel({ ...tagModel, name: 'lookup', head: { kind: 'retrieve', size: 8 } })
+    const load = () =>
+      loadModel(new Uint8Array(), {
+        backend: 'cpu',
+        definition: lookup,
+        table: [
+          { id: 'open', text: 'open a file' },
+          { id: 'close', text: 'close the window' },
+        ],
+      })
+    expectTypeOf<Awaited<ReturnType<Awaited<ReturnType<typeof load>>['run']>>>().toEqualTypeOf<
+      RunResult<RetrieveMatch<'open' | 'close'>[]>
+    >()
+    const rows: { id: string; text: string }[] = []
+    const loose = () => loadModel(new Uint8Array(), { backend: 'cpu', definition: lookup, table: rows })
+    expectTypeOf<Awaited<ReturnType<Awaited<ReturnType<typeof loose>>['run']>>>().toEqualTypeOf<
+      RunResult<RetrieveMatch[]>
     >()
   })
 })

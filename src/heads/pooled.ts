@@ -5,18 +5,19 @@
 //   logits[o] = b[o] + sum over j of W[o, j] * pooled[j], with W of shape [out, 2 * in]
 // `out` is the label count (class form) or `outputs` (values form). The forward pass returns `out` values, not
 // `n * out`. Decode is the argmax label (first on a tie) or the logits as numbers.
+// The `retrieve` head runs the same pool and linear step (`poolLinear`, `poolLinearWgsl`) with `out = size`.
 
-import type { HeadForwardOp, WgslPass } from '../kit/ops.ts'
+import type { HeadForwardOp, OpCache, OpInput, WgslIo, WgslPass } from '../kit/ops.ts'
 import type { OpPlan, PooledClassHead, PooledValuesHead } from '../types.ts'
 
 const WORKGROUP = 64
 
 export type PooledHead = PooledClassHead | PooledValuesHead
 
-/** Offsets of the weight matrix and the bias in the parameter array. */
-export function pooledTensors(op: OpPlan<PooledHead>): { readonly weight: number; readonly bias: number } {
+/** Offsets of the weight matrix and the bias of a pooled or retrieve op in the parameter array. */
+export function pooledTensors(op: OpPlan): { readonly weight: number; readonly bias: number } {
   const [weight, bias] = op.tensors
-  if (!weight || !bias) throw new Error(`pooled op ${op.index} has ${op.tensors.length} tensors, expected 2`)
+  if (!weight || !bias) throw new Error(`${op.spec.kind} op ${op.index} has ${op.tensors.length} tensors, expected 2`)
   return { weight: weight.offset, bias: bias.offset }
 }
 
@@ -51,33 +52,33 @@ export function pool(
   return { pooled, argmax }
 }
 
-export const pooled: HeadForwardOp<PooledHead> = {
-  forward(op, w, x, n, cache) {
-    const { inWidth, outWidth } = op
-    const width = 2 * inWidth
-    const { weight, bias } = pooledTensors(op)
-    const { pooled: vector, argmax } = pool(x, n, inWidth)
-    const logits = new Float32Array(outWidth)
-    for (let o = 0; o < outWidth; o++) {
-      const wRow = weight + o * width
-      let z = w[bias + o] ?? 0
-      for (let j = 0; j < width; j++) z += (w[wRow + j] ?? 0) * (vector[j] ?? 0)
-      logits[o] = z
-    }
-    if (cache) {
-      cache.set('pooled', vector)
-      cache.set('argmax', argmax)
-    }
-    return logits
-  },
+/** Mean and max pool over the tokens, then `logits = W pooled + b`: `op.outWidth` values. */
+export function poolLinear(op: OpPlan, w: Float32Array, x: OpInput, n: number, cache?: OpCache): Float32Array {
+  const { inWidth, outWidth } = op
+  const width = 2 * inWidth
+  const { weight, bias } = pooledTensors(op)
+  const { pooled: vector, argmax } = pool(x, n, inWidth)
+  const logits = new Float32Array(outWidth)
+  for (let o = 0; o < outWidth; o++) {
+    const wRow = weight + o * width
+    let z = w[bias + o] ?? 0
+    for (let j = 0; j < width; j++) z += (w[wRow + j] ?? 0) * (vector[j] ?? 0)
+    logits[o] = z
+  }
+  if (cache) {
+    cache.set('pooled', vector)
+    cache.set('argmax', argmax)
+  }
+  return logits
+}
 
-  // Two passes: pool (one invocation per channel, into `temp`), then the linear step (one invocation per output).
-  // A model whose buffers hold fewer than `2 * in` floats has `maxTokens` 1, where mean and max both equal the one
-  // token, so it gets a single linear pass that reads the input directly.
-  wgsl(op, io) {
-    const { inWidth, outWidth } = op
-    const { weight, bias } = pooledTensors(op)
-    const header = /* wgsl */ `
+// Two passes: pool (one invocation per channel, into `temp`), then the linear step (one invocation per output).
+// A model whose buffers hold fewer than `2 * in` floats has `maxTokens` 1, where mean and max both equal the one
+// token, so it gets a single linear pass that reads the input directly.
+export function poolLinearWgsl(op: OpPlan, io: WgslIo): readonly WgslPass[] {
+  const { inWidth, outWidth } = op
+  const { weight, bias } = pooledTensors(op)
+  const header = /* wgsl */ `
 const IN_WIDTH: u32 = ${inWidth}u;
 const OUT: u32 = ${outWidth}u;
 const WEIGHT: u32 = ${weight}u;
@@ -85,9 +86,9 @@ const BIAS: u32 = ${bias}u;
 
 struct Params { n: u32 }
 `
-    const linear: WgslPass = {
-      label: `pooled ${op.index} linear`,
-      code: /* wgsl */ `${header}
+  const linear: WgslPass = {
+    label: `${op.spec.kind} ${op.index} linear`,
+    code: /* wgsl */ `${header}
 @group(0) @binding(0) var<storage, read> weights: array<f32>;
 @group(0) @binding(3) var<storage, read_write> output: array<f32>;
 @group(0) @binding(4) var<storage, read_write> temp: array<f32>;
@@ -105,13 +106,13 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   output[o] = z;
 }
 `,
-      dispatch: () => [Math.ceil(outWidth / WORKGROUP), 1, 1],
-    }
+    dispatch: () => [Math.ceil(outWidth / WORKGROUP), 1, 1],
+  }
 
-    if (io.maxTokens * io.maxWidth < 2 * inWidth) {
-      const single: WgslPass = {
-        label: `pooled ${op.index} one token`,
-        code: /* wgsl */ `${header}
+  if (io.maxTokens * io.maxWidth < 2 * inWidth) {
+    const single: WgslPass = {
+      label: `${op.spec.kind} ${op.index} one token`,
+      code: /* wgsl */ `${header}
 @group(0) @binding(0) var<storage, read> weights: array<f32>;
 @group(0) @binding(1) var<uniform> params: Params;
 @group(0) @binding(2) var<storage, read> input: array<f32>;
@@ -132,14 +133,14 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   output[o] = z;
 }
 `,
-        dispatch: () => [Math.ceil(outWidth / WORKGROUP), 1, 1],
-      }
-      return [single]
+      dispatch: () => [Math.ceil(outWidth / WORKGROUP), 1, 1],
     }
+    return [single]
+  }
 
-    const poolPass: WgslPass = {
-      label: `pooled ${op.index} pool`,
-      code: /* wgsl */ `${header}
+  const poolPass: WgslPass = {
+    label: `${op.spec.kind} ${op.index} pool`,
+    code: /* wgsl */ `${header}
 @group(0) @binding(1) var<uniform> params: Params;
 @group(0) @binding(2) var<storage, read> input: array<f32>;
 @group(0) @binding(4) var<storage, read_write> temp: array<f32>;
@@ -167,10 +168,14 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   temp[IN_WIDTH + i] = best;
 }
 `,
-      dispatch: () => [Math.ceil(inWidth / WORKGROUP), 1, 1],
-    }
-    return [poolPass, linear]
-  },
+    dispatch: () => [Math.ceil(inWidth / WORKGROUP), 1, 1],
+  }
+  return [poolPass, linear]
+}
+
+export const pooled: HeadForwardOp<PooledHead> = {
+  forward: poolLinear,
+  wgsl: poolLinearWgsl,
 
   decode(head, logits) {
     if ('outputs' in head) {

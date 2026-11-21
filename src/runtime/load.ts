@@ -1,14 +1,18 @@
 // loadModel, availability and the internal runLogits. Never reject, never throw (SPEC.md section 9).
-// Owner: R1. W1 owns the backend switch (`openBackend`, `autoAvailability`); RH1 adds the table.
+// Owner: R1. W1 owns the backend switch (`openBackend`, `autoAvailability`); RH1 adds the table: a retrieve model
+// encodes its table once at load, the CPU scores the rows after the forward pass, and WebGPU runs the score step as a
+// tail op with the row vectors after the weights.
 
 import { diagnostic, engineError, GpuEngineError } from '../errors.ts'
 import { headForwardOps } from '../heads/index.ts'
+import { scoreRows, scoreWgsl } from '../heads/retrieve.ts'
 import { featurize } from '../kit/featurize.ts'
 import { definitionHash, kindOf, plan as planOf } from '../kit/plan.ts'
 import { decode, dequantize } from '../kit/weights.ts'
 import { AUTO_WEBGPU_MIN_MACS, chooseBackend } from './auto.ts'
 import { runCpu } from './cpu.ts'
-import { createWebGpuBackend, type WebGpuBackend } from './webgpu.ts'
+import { checkTable, encodeTable, type EncodedTable } from './table.ts'
+import { createWebGpuBackend, type WebGpuBackend, type WgslTail } from './webgpu.ts'
 import type {
   Availability,
   AvailabilityOptions,
@@ -46,6 +50,8 @@ interface Ready {
   readonly weights: Float32Array
   readonly bytes: number
   readonly runner: Runner
+  /** A retrieve model's table, encoded at load. */
+  readonly table?: EncodedTable
 }
 
 interface Failed {
@@ -98,6 +104,7 @@ async function openBackend(
   gpu: GPU | undefined,
   modelPlan: ModelPlan,
   weights: Float32Array,
+  tail: WgslTail | undefined,
 ): Promise<RunResult<Runner>> {
   if (request === 'cpu') return [undefined, { chosen: { backend: 'cpu', reason: "backend 'cpu' was requested" } }]
   const entry = entryPoint(gpu)
@@ -111,7 +118,7 @@ async function openBackend(
         undefined,
       ]
     }
-    const [error, device] = await createWebGpuBackend(entry, modelPlan, weights)
+    const [error, device] = await createWebGpuBackend(entry, modelPlan, weights, undefined, tail)
     if (error) return [{ ...error, message: `backend 'webgpu' was requested: ${error.message}` }, undefined]
     return [
       undefined,
@@ -129,7 +136,7 @@ async function openBackend(
       { chosen: { ...longest, reason: `${longest.reason}, at input.max, the most tokens a run can have` } },
     ]
   }
-  const [error, device] = await createWebGpuBackend(entry, modelPlan, weights)
+  const [error, device] = await createWebGpuBackend(entry, modelPlan, weights, undefined, tail)
   if (error) {
     const rule = error.code === 'RUN_BACKEND_UNAVAILABLE' ? 'no WebGPU adapter' : 'WebGPU failed to start'
     return [undefined, { chosen: autoCpu(rule, `${error.code}: ${error.message}`) }]
@@ -232,9 +239,17 @@ async function load(weights: unknown, options: Partial<LoadOptions> | undefined)
     macs = modelPlan.macsPerToken
     const values = dequantize(file, modelPlan)
     if (requestError) return failed(requestError)
-    const [backendError, runner] = await openBackend(request, settings.gpu, modelPlan, values)
+    const table =
+      modelPlan.definition.head.kind === 'retrieve'
+        ? encodeTable(modelPlan, values, checkTable(settings.table))
+        : undefined
+    const tail: WgslTail | undefined =
+      table === undefined
+        ? undefined
+        : { weights: table.vectors, passes: scoreWgsl(table.size, table.rows, values.length), outputs: table.rows }
+    const [backendError, runner] = await openBackend(request, settings.gpu, modelPlan, values, tail)
     if (backendError) return failed(backendError)
-    return { ok: true, plan: modelPlan, weights: values, bytes, runner }
+    return { ok: true, plan: modelPlan, weights: values, bytes, runner, ...(table === undefined ? {} : { table }) }
   } catch (error) {
     return failed(toRunError(error))
   }
@@ -254,7 +269,10 @@ async function logitsOf(state: LoadState, input: ModelInput): Promise<RunResult<
       runner.chosen = chooseBackend(state.plan.macsPerToken, rows.count, AUTO_WEBGPU_MIN_MACS)
     }
     if (runner.gpu === undefined || runner.chosen.backend === 'cpu') {
-      return [undefined, { logits: runCpu(state.plan, state.weights, rows), count: rows.count }]
+      const { table } = state
+      const out = runCpu(state.plan, state.weights, rows)
+      const logits = table === undefined ? out : scoreRows(out, table.vectors, table.rows, table.size)
+      return [undefined, { logits, count: rows.count }]
     }
     const [error, logits] = await runner.gpu.run(rows)
     if (error) return [error, undefined]
@@ -264,14 +282,19 @@ async function logitsOf(state: LoadState, input: ModelInput): Promise<RunResult<
   }
 }
 
-function decodeHead(head: Head, logits: Float32Array, count: number): HeadOutput<Head> {
+function decodeHead(
+  head: Head,
+  logits: Float32Array,
+  count: number,
+  ids: readonly string[] | undefined,
+): HeadOutput<Head> {
   switch (head.kind) {
     case 'tag':
       return headForwardOps.tag.decode(head, logits, count)
     case 'pooled':
       return headForwardOps.pooled.decode(head, logits, count)
     case 'retrieve':
-      return headForwardOps.retrieve.decode(head, logits, count)
+      return headForwardOps.retrieve.decode(head, logits, count, ids)
     default:
       throw new Error(`no decode for head kind '${kindOf(head)}'`)
   }
@@ -281,6 +304,20 @@ function decodeHead(head: Head, logits: Float32Array, count: number): HeadOutput
 function matchesHead(output: unknown, head: Head): boolean {
   const labels: readonly unknown[] | undefined = 'labels' in head ? head.labels : undefined
   if (head.kind === 'tag') return Array.isArray(output) && output.every((tag) => labels?.includes(tag) === true)
+  if (head.kind === 'retrieve') {
+    return (
+      Array.isArray(output) &&
+      output.every(
+        (match: unknown) =>
+          typeof match === 'object' &&
+          match !== null &&
+          'id' in match &&
+          typeof match.id === 'string' &&
+          'score' in match &&
+          typeof match.score === 'number',
+      )
+    )
+  }
   if (labels !== undefined) return labels.includes(output)
   return Array.isArray(output) && output.every((value) => typeof value === 'number')
 }
@@ -288,23 +325,25 @@ function matchesHead(output: unknown, head: Head): boolean {
 /**
  * Loads a weights file. Never rejects: a model that failed to load returns its load error from every `run`, and
  * `inspect()` names it. The file carries its definition; `options.definition` types the result and must hash the same.
+ * A retrieve model needs `options.table`, whose ids type the ranking.
  */
-export async function loadModel<D extends ModelDefinition = ModelDefinition>(
+export async function loadModel<D extends ModelDefinition = ModelDefinition, Id extends string = string>(
   weights: Uint8Array | ArrayBuffer,
-  options: LoadOptions<D>,
-): Promise<Model<D>> {
+  options: LoadOptions<D, Id>,
+): Promise<Model<D, Id>> {
   const state = await load(weights, options)
   // The head is the one the file carries; when `options.definition` is given it hashed the same, so it is `D`'s head.
-  const isOutput = (output: HeadOutput<Head>): output is ModelOutput<D> =>
+  // A retrieve head's ids are the table's, which `Id` types.
+  const isOutput = (output: HeadOutput<Head>): output is ModelOutput<D, Id> =>
     state.ok && matchesHead(output, state.plan.definition.head)
-  const model: Model<D> = {
+  const model: Model<D, Id> = {
     async run(input) {
       if (!state.ok) return [state.error, undefined]
       const [error, raw] = await logitsOf(state, input)
       if (error) return [error, undefined]
       try {
         const { head } = state.plan.definition
-        const output = decodeHead(head, raw.logits, raw.count)
+        const output = decodeHead(head, raw.logits, raw.count, state.table?.ids)
         if (isOutput(output)) return [undefined, output]
         return [diagnostic('RUN_FAILED', `the ${head.kind} head decoded to a value outside its labels`), undefined]
       } catch (caught) {

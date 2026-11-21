@@ -41,6 +41,11 @@ export function defineEval<Output, Input = string, Raw = unknown>(
       throw engineError('DEFINE_SET_FOLDER', `sets.${set} is '${path}', expected a path inside '${folder}'`)
     }
   }
+  // A retrieve table is an input, not a split, so it lives outside the three set folders.
+  const { table } = definition
+  if (table !== undefined && folders.some(([, , folder]) => table.startsWith(folder))) {
+    throw engineError('DEFINE_SET_FOLDER', `table is '${table}', expected a path outside the set folders`)
+  }
   return definition
 }
 

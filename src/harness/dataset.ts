@@ -1,6 +1,8 @@
 // Datasets, the lock and the section 7 data checks. Owner: H2. SPEC.md sections 6 (Datasets) and 7.
 // Train and dev files open through io.ts. The test set is only digested by the guard (sealed.ts), never read: its
 // counts and fingerprints come from the digest, or from data.lock.json when every test file matches its hash.
+// A retrieve head's table (`eval.table`) is an input, not a split: it is read, checked and hashed in the lock under
+// `table`, and train and dev gold ids are checked against it (RH1).
 
 import { createHash } from 'node:crypto'
 import { basename, dirname, extname } from 'node:path'
@@ -8,7 +10,7 @@ import { diagnostic } from '../errors.ts'
 import { featurize } from '../kit/featurize.ts'
 import { createRandom } from '../kit/rng.ts'
 import { tokenize } from '../kit/tokenize.ts'
-import type { CommandContext, Diagnostic, Example, ModelDefinition, Project, SetKind } from '../types.ts'
+import type { CommandContext, Diagnostic, Example, ModelDefinition, Project, SetKind, TableRow } from '../types.ts'
 import { listSetFiles, parseRow, readDataBytes, readDataFile, rowLines, writeDataFile } from './io.ts'
 import { digestSealed, fingerprint, inputText } from './sealed.ts'
 import type { SealedDigest } from './sealed.ts'
@@ -37,8 +39,8 @@ export interface LockedSet {
   readonly fingerprints?: Fingerprints
 }
 
-/** `data.lock.json`: per set, the files it was recorded with. */
-export type DataLock = { readonly [K in SetKind]?: LockedSet }
+/** `data.lock.json`: per set, and for a retrieve head per table, the files it was recorded with. */
+export type DataLock = { readonly [K in SetKind | 'table']?: LockedSet }
 
 export type FingerprintKind = keyof Fingerprints
 
@@ -55,6 +57,14 @@ export type DataFacts = { readonly [K in SetKind]: SetFacts }
 
 /** The decoded train and dev examples per named set (one file is one set, named after the file). */
 export type SetExamples = Readonly<Record<string, readonly Example[]>>
+
+/** A retrieve head's table file as the checks see it. */
+export interface TableFacts {
+  readonly files: Readonly<Record<string, LockedFile>>
+  /** The ids of the rows that parse, or `undefined` when there is no table to check gold against. */
+  readonly ids?: ReadonlySet<string>
+  readonly diagnostics: readonly Diagnostic[]
+}
 
 export interface DataStep {
   readonly diagnostics: readonly Diagnostic[]
@@ -110,8 +120,26 @@ function plural(count: number, noun: string, verb?: readonly [string, string]): 
   return verb === undefined ? words : `${words} ${count === 1 ? verb[0] : verb[1]}`
 }
 
+/**
+ * Why a retrieve gold does not fit: not an array of at least one id without repeats, or an id outside the table's
+ * `ids` (unchecked when there is no table).
+ */
+function retrieveGoldProblem(
+  gold: Example['gold'],
+  ids: ReadonlySet<string> | undefined,
+): 'invalid' | 'unknown' | undefined {
+  if (typeof gold === 'string' || gold.length === 0) return 'invalid'
+  const values: readonly unknown[] = gold
+  if (!values.every((id) => typeof id === 'string') || new Set(values).size !== values.length) return 'invalid'
+  return ids === undefined || values.every((id) => typeof id === 'string' && ids.has(id)) ? undefined : 'unknown'
+}
+
 /** Why a decoded row does not fit the head, or `undefined` when it does. */
-function goldProblem(model: ModelDefinition, example: Example): 'invalid' | 'unknown' | undefined {
+function goldProblem(
+  model: ModelDefinition,
+  example: Example,
+  ids: ReadonlySet<string> | undefined,
+): 'invalid' | 'unknown' | undefined {
   const { head } = model
   const { gold } = example
   if (typeof example.input !== 'string') {
@@ -121,7 +149,7 @@ function goldProblem(model: ModelDefinition, example: Example): 'invalid' | 'unk
       return 'invalid'
     }
   }
-  if (head.kind === 'retrieve') return typeof gold !== 'string' && gold.length > 0 ? undefined : 'invalid'
+  if (head.kind === 'retrieve') return retrieveGoldProblem(gold, ids)
   if ('outputs' in head) {
     if (typeof gold === 'string') return 'invalid'
     const values: readonly unknown[] = gold
@@ -158,17 +186,102 @@ interface ReadSet {
 const rowProblems = {
   DATA_ROW_INVALID: { verb: ['is', 'are'], what: 'not a JSON { input, gold } row with gold in the shape of the head' },
   DATA_LABEL_UNKNOWN: { verb: ['has', 'have'], what: 'a gold label outside the head labels' },
+  TABLE_ROW_INVALID: {
+    verb: ['is', 'are'],
+    what: 'not a JSON { id, text } row with a non-empty string id no earlier row uses',
+  },
+  TABLE_ID_UNKNOWN: { verb: ['has', 'have'], what: 'a gold id that names no row of the table' },
 } as const
 
-function rowDiagnostic(code: keyof typeof rowProblems, file: string, lines: readonly number[]): Diagnostic {
+const rowCodes = {
+  DATA_ROW_INVALID: 'DATA_ROW_INVALID',
+  DATA_LABEL_UNKNOWN: 'DATA_LABEL_UNKNOWN',
+  TABLE_ROW_INVALID: 'DATA_ROW_INVALID',
+  TABLE_ID_UNKNOWN: 'DATA_LABEL_UNKNOWN',
+} as const
+
+function rowDiagnostic(problem: keyof typeof rowProblems, file: string, lines: readonly number[]): Diagnostic {
   const [first] = lines
-  const { verb, what } = rowProblems[code]
+  const code = rowCodes[problem]
+  const { verb, what } = rowProblems[problem]
   const message = `${file}: ${plural(lines.length, 'row', verb)} ${what} (first at line ${first})`
   return diagnostic(code, message, { file, line: first })
 }
 
-/** Reads and checks the rows of the train or dev set. */
-async function readSet(project: Project, kind: 'train' | 'dev'): Promise<ReadSet> {
+/** The rows of a table file that parse, and the lines that do not (or repeat an earlier id). */
+export function parseTable(text: string): { readonly rows: TableRow[]; readonly invalid: number[] } {
+  const rows: TableRow[] = []
+  const invalid: number[] = []
+  const seen = new Set<string>()
+  for (const { line, text: row } of rowLines(text)) {
+    let value: unknown
+    try {
+      value = JSON.parse(row)
+    } catch {
+      invalid.push(line)
+      continue
+    }
+    const id: unknown = typeof value === 'object' && value !== null && 'id' in value ? value.id : undefined
+    const label: unknown = typeof value === 'object' && value !== null && 'text' in value ? value.text : undefined
+    if (typeof id !== 'string' || id === '' || typeof label !== 'string' || seen.has(id)) {
+      invalid.push(line)
+      continue
+    }
+    seen.add(id)
+    rows.push({ id, text: label })
+  }
+  return { rows, invalid }
+}
+
+/**
+ * A retrieve head's table: the rows of `eval.table` that parse, or `undefined` for another head or when the file does
+ * not exist. `loadProject` calls it; the data step reports what is wrong with the file.
+ */
+export async function readTable(
+  model: ModelDefinition,
+  evaluation: Project['evaluation'],
+  dir: string,
+): Promise<TableRow[] | undefined> {
+  if (model.head.kind !== 'retrieve' || evaluation.table === undefined) return undefined
+  try {
+    return parseTable(await readDataFile({ dir }, evaluation.table)).rows
+  } catch (error) {
+    if (isMissingFile(error)) return undefined
+    throw error
+  }
+}
+
+/** Reads and checks a retrieve head's table file: `DATA_SET_MISSING` without one, `DATA_ROW_INVALID` for bad rows. */
+async function readTableFacts(project: Project): Promise<TableFacts | undefined> {
+  if (project.model.head.kind !== 'retrieve') return undefined
+  const file = project.evaluation.table
+  if (file === undefined) {
+    const message = 'a retrieve head needs eval.table, a JSONL file of { id, text } rows, and the eval has none'
+    return { files: {}, diagnostics: [diagnostic('DATA_SET_MISSING', message)] }
+  }
+  let bytes: Uint8Array
+  try {
+    bytes = await readDataBytes(project, file)
+  } catch (error) {
+    if (!isMissingFile(error)) throw error
+    const message = `0 files match ${file}, so the retrieve head has no table`
+    return { files: {}, diagnostics: [diagnostic('DATA_SET_MISSING', message, { file })] }
+  }
+  const { rows, invalid } = parseTable(new TextDecoder().decode(bytes))
+  const diagnostics: Diagnostic[] = []
+  if (invalid.length > 0) diagnostics.push(rowDiagnostic('TABLE_ROW_INVALID', file, invalid))
+  if (rows.length === 0 && invalid.length === 0) {
+    diagnostics.push(diagnostic('DATA_SET_MISSING', `${file} has 0 rows, so the retrieve head has no table`, { file }))
+  }
+  return {
+    files: { [file]: { sha256: sha256(bytes), examples: rows.length + invalid.length } },
+    ids: new Set(rows.map((row) => row.id)),
+    diagnostics,
+  }
+}
+
+/** Reads and checks the rows of the train or dev set; a retrieve head's gold ids against the table's `ids`. */
+async function readSet(project: Project, kind: 'train' | 'dev', ids?: ReadonlySet<string>): Promise<ReadSet> {
   const pattern = setPattern(project, kind)
   const found: FingerprintMaps = { inputs: new Map(), groups: new Map(), vocabulary: new Map() }
   const files: Record<string, LockedFile> = {}
@@ -183,7 +296,7 @@ async function readSet(project: Project, kind: 'train' | 'dev'): Promise<ReadSet
     const unknown: number[] = []
     for (const { line, text } of rows) {
       const example = parseRow(text)
-      const problem = example === undefined ? 'invalid' : goldProblem(project.model, example)
+      const problem = example === undefined ? 'invalid' : goldProblem(project.model, example, ids)
       if (problem === 'invalid' || example === undefined) {
         invalid.push(line)
         continue
@@ -195,7 +308,10 @@ async function readSet(project: Project, kind: 'train' | 'dev'): Promise<ReadSet
       for (const word of example.vocab ?? []) addFingerprint(found.vocabulary, word, file)
     }
     if (invalid.length > 0) diagnostics.push(rowDiagnostic('DATA_ROW_INVALID', file, invalid))
-    if (unknown.length > 0) diagnostics.push(rowDiagnostic('DATA_LABEL_UNKNOWN', file, unknown))
+    if (unknown.length > 0) {
+      const problem = project.model.head.kind === 'retrieve' ? 'TABLE_ID_UNKNOWN' : 'DATA_LABEL_UNKNOWN'
+      diagnostics.push(rowDiagnostic(problem, file, unknown))
+    }
     examples[basename(file, extname(file))] = decoded
   }
   return { facts: { kind, pattern, files, fingerprints: found }, examples, diagnostics }
@@ -300,13 +416,20 @@ export function checkShared(facts: DataFacts, kind: FingerprintKind): Diagnostic
   return found
 }
 
-/** `DATA_HASH_CHANGED`: a recorded set whose files differ from its lock entry. */
-export function checkLock(facts: DataFacts, lock: DataLock): Diagnostic[] {
+/** `DATA_HASH_CHANGED`: a recorded set, or the recorded table, whose files differ from its lock entry. */
+export function checkLock(
+  facts: DataFacts,
+  lock: DataLock,
+  table?: Readonly<Record<string, LockedFile>>,
+): Diagnostic[] {
   const found: Diagnostic[] = []
-  for (const kind of SET_KINDS) {
+  const entries: readonly (readonly [SetKind | 'table', Readonly<Record<string, LockedFile>>])[] = [
+    ...SET_KINDS.map((kind) => [kind, facts[kind].files] as const),
+    ...(table === undefined ? [] : [['table', table] as const]),
+  ]
+  for (const [kind, current] of entries) {
     const entry = lock[kind]
     if (entry === undefined) continue
-    const current = facts[kind].files
     for (const file of [...new Set([...Object.keys(entry.files), ...Object.keys(current)])].toSorted()) {
       const recorded = entry.files[file]
       const now = current[file]
@@ -334,7 +457,10 @@ function stringList(value: unknown): string[] | undefined {
   return items.every((item) => typeof item === 'string') ? items.filter((item) => typeof item === 'string') : undefined
 }
 
-function lockedSet(value: unknown, kind: SetKind): LockedSet | undefined {
+/** The entries of the lock in written order: the three sets, then a retrieve head's table. */
+const LOCK_KEYS: readonly (SetKind | 'table')[] = [...SET_KINDS, 'table']
+
+function lockedSet(value: unknown, kind: SetKind | 'table'): LockedSet | undefined {
   if (!isRecord(value) || !isRecord(value.files)) return undefined
   const files: Record<string, LockedFile> = {}
   for (const [file, entry] of Object.entries(value.files)) {
@@ -361,9 +487,9 @@ export function parseLock(text: string): DataLock | undefined {
     return undefined
   }
   if (!isRecord(value)) return undefined
-  const lock: { [K in SetKind]?: LockedSet } = {}
+  const lock: { [K in SetKind | 'table']?: LockedSet } = {}
   for (const key of Object.keys(value)) {
-    const kind = SET_KINDS.find((name) => name === key)
+    const kind = LOCK_KEYS.find((name) => name === key)
     if (kind === undefined) return undefined
     const entry = lockedSet(value[key], kind)
     if (entry === undefined) return undefined
@@ -372,10 +498,10 @@ export function parseLock(text: string): DataLock | undefined {
   return lock
 }
 
-/** The lock as written: sets in train, dev, test order, files sorted, two-space indent, final newline. */
+/** The lock as written: sets in train, dev, test order, then the table, files sorted, two-space indent, final newline. */
 export function lockText(lock: DataLock): string {
   const ordered: Record<string, unknown> = {}
-  for (const kind of SET_KINDS) {
+  for (const kind of LOCK_KEYS) {
     const entry = lock[kind]
     if (entry === undefined) continue
     const files: Record<string, LockedFile> = {}
@@ -413,6 +539,7 @@ async function readLock(project: Project): Promise<{ readonly lock: DataLock; re
 interface Inspected {
   readonly diagnostics: readonly Diagnostic[]
   readonly facts: DataFacts
+  readonly table?: TableFacts
   readonly lock: DataLock
   readonly testFingerprints: Fingerprints
   readonly examples: DataStep['examples']
@@ -420,36 +547,46 @@ interface Inspected {
 
 async function inspectData(ctx: CommandContext, project: Project): Promise<Inspected> {
   const { lock, problem } = await readLock(project)
-  const train = await readSet(project, 'train')
-  const dev = await readSet(project, 'dev')
+  const table = await readTableFacts(project)
+  const train = await readSet(project, 'train', table?.ids)
+  const dev = await readSet(project, 'dev', table?.ids)
   const test = testFacts(setPattern(project, 'test'), await digestSealed(ctx, project), lock.test)
   const facts: DataFacts = { train: train.facts, dev: dev.facts, test: test.facts }
   const diagnostics = [
     ...checkSetsExist(facts),
     ...checkSizes(facts, project.evaluation.data.minSize),
+    ...(table?.diagnostics ?? []),
     ...train.diagnostics,
     ...dev.diagnostics,
     ...test.diagnostics,
     ...checkShared(facts, 'inputs'),
     ...checkShared(facts, 'groups'),
     ...checkShared(facts, 'vocabulary'),
-    ...(problem === undefined ? checkLock(facts, lock) : [problem]),
+    ...(problem === undefined ? checkLock(facts, lock, table?.files) : [problem]),
   ]
   return {
     diagnostics,
     facts,
+    ...(table === undefined ? {} : { table }),
     lock,
     testFingerprints: test.fingerprints,
     examples: { train: train.examples, dev: dev.examples },
   }
 }
 
-/** The lock with an entry for every set it does not record yet. */
-export function recordLock(lock: DataLock, facts: DataFacts, testFingerprints: Fingerprints): DataLock {
+/** The lock with an entry for every set, and a retrieve head's table, it does not record yet. */
+export function recordLock(
+  lock: DataLock,
+  facts: DataFacts,
+  testFingerprints: Fingerprints,
+  table?: Readonly<Record<string, LockedFile>>,
+): DataLock {
+  const tableEntry = lock.table ?? (table === undefined ? undefined : { files: table })
   return {
     train: lock.train ?? { files: facts.train.files },
     dev: lock.dev ?? { files: facts.dev.files },
     test: lock.test ?? { files: facts.test.files, fingerprints: testFingerprints },
+    ...(tableEntry === undefined ? {} : { table: tableEntry }),
   }
 }
 
@@ -466,9 +603,10 @@ export async function runDataStep(ctx: CommandContext, project: Project): Promis
   const written = await generateData(project)
   const inspected = await inspectData(ctx, project)
   let { lock } = inspected
-  const missing = SET_KINDS.some((kind) => lock[kind] === undefined)
+  const tableFiles = inspected.table?.files
+  const missing = SET_KINDS.some((kind) => lock[kind] === undefined) || (tableFiles !== undefined && !lock.table)
   if (inspected.diagnostics.length === 0 && missing) {
-    lock = recordLock(lock, inspected.facts, inspected.testFingerprints)
+    lock = recordLock(lock, inspected.facts, inspected.testFingerprints, tableFiles)
     await writeDataFile(project, LOCK_FILE, lockText(lock), 'replace')
   }
   return { diagnostics: inspected.diagnostics, lock, written, examples: inspected.examples }

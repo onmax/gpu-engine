@@ -1,12 +1,29 @@
 // Scores the model, the baselines and the oracle on named sets (SPEC.md section 6, Scores). Owner: H3.
 // The model runs the one forward pass (src/kit/forward.ts, the CPU runtime's code) on the weights it is given; callers
-// pass quantized weights, so no float score is ever reported.
+// pass quantized weights, so no float score is ever reported. A retrieve head scores against `project.table`, encoded
+// once per scoring call with the weights being scored, and its gold ids become the ranking a perfect model gives.
 
+import { engineError } from '../errors.ts'
 import { headForwardOps } from '../heads/index.ts'
+import { goldRanking, scoreRows } from '../heads/retrieve.ts'
 import { featurize } from '../kit/featurize.ts'
 import { forward } from '../kit/forward.ts'
 import { kindOf, plan as planOf } from '../kit/plan.ts'
-import type { EvalDefinition, Example, Head, HeadOutput, ModelInput, ModelPlan, Project, ScoreTable } from '../types.ts'
+import { encodeTable, type EncodedTable } from '../runtime/table.ts'
+import type {
+  EvalDefinition,
+  Example,
+  Gold,
+  Head,
+  HeadOutput,
+  ModelInput,
+  ModelPlan,
+  Project,
+  ScoreTable,
+} from '../types.ts'
+
+/** What scoring reads from the package: the eval definition and, for a retrieve head, the table rows. */
+type Scored = Pick<Project, 'evaluation'> & Partial<Pick<Project, 'table'>>
 
 /** The eval definition as the harness calls it: inputs are whatever the data rows hold. */
 type Evaluation = EvalDefinition<unknown, ModelInput>
@@ -28,30 +45,49 @@ function takesRowInputs(evaluation: EvalDefinition): evaluation is Evaluation {
   return typeof evaluation.metric === 'function'
 }
 
-function evaluationOf(project: Pick<Project, 'evaluation'>): Evaluation {
+function evaluationOf(project: Scored): Evaluation {
   const { evaluation } = project
   if (!takesRowInputs(evaluation)) throw new TypeError('the eval definition has no metric function')
   return evaluation
 }
 
-function decodeHead(head: Head, logits: Float32Array, count: number): HeadOutput<Head> {
+function decodeHead(head: Head, logits: Float32Array, count: number, table?: EncodedTable): HeadOutput<Head> {
   switch (head.kind) {
     case 'tag':
       return headForwardOps.tag.decode(head, logits, count)
     case 'pooled':
       return headForwardOps.pooled.decode(head, logits, count)
     case 'retrieve':
-      return headForwardOps.retrieve.decode(head, logits, count)
+      return headForwardOps.retrieve.decode(head, logits, count, table?.ids)
     default:
       throw new Error(`no decode for head kind '${kindOf(head)}'`)
   }
 }
 
-/** The raw head output for one input. */
-export function headOutput(modelPlan: ModelPlan, weights: Float32Array, input: ModelInput): HeadOutput<Head> {
+/** A retrieve head's table encoded with `weights`, `undefined` for other heads. `RUN_TABLE_MISSING` without rows. */
+export function scoringTable(project: Scored, modelPlan: ModelPlan, weights: Float32Array): EncodedTable | undefined {
+  if (modelPlan.definition.head.kind !== 'retrieve') return undefined
+  const { table } = project
+  if (table === undefined || table.length === 0) {
+    throw engineError('RUN_TABLE_MISSING', `a retrieve head is scored against eval.table, and it has no rows`)
+  }
+  return encodeTable(modelPlan, weights, table)
+}
+
+/** The raw head output for one input. A retrieve head needs `table`, from `scoringTable`, and ranks its rows. */
+export function headOutput(
+  modelPlan: ModelPlan,
+  weights: Float32Array,
+  input: ModelInput,
+  table?: EncodedTable,
+): HeadOutput<Head> {
   const rows = featurize(modelPlan.definition.input, input)
-  const logits = forward(modelPlan, weights, rows.rows, rows.count)
-  return decodeHead(modelPlan.definition.head, logits, rows.count)
+  let logits = forward(modelPlan, weights, rows.rows, rows.count)
+  if (modelPlan.definition.head.kind === 'retrieve') {
+    if (table === undefined) throw engineError('RUN_TABLE_MISSING', 'a retrieve head needs the encoded table')
+    logits = scoreRows(logits, table.vectors, table.rows, table.size)
+  }
+  return decodeHead(modelPlan.definition.head, logits, rows.count, table)
 }
 
 function checked(value: unknown, method: string, set: string, index: number): number {
@@ -63,36 +99,54 @@ function checked(value: unknown, method: string, set: string, index: number): nu
 interface Scorer {
   readonly evaluation: Evaluation
   readonly decode: (raw: unknown, input: ModelInput) => unknown
+  readonly table: EncodedTable | undefined
+  /** Gold in the shape of the head's output: a retrieve head's ids as a ranking, any other gold as it is. */
+  readonly gold: (gold: Gold) => unknown
+  /** The decoded model output for one input. */
+  readonly predict: (input: ModelInput) => unknown
 }
 
-function scorer(project: Pick<Project, 'evaluation'>): Scorer {
+function scorer(project: Scored, modelPlan: ModelPlan, weights: Float32Array): Scorer {
   const evaluation = evaluationOf(project)
-  const { decode } = evaluation
-  return { evaluation, decode: decode === undefined ? (raw) => raw : decode }
+  const { decode: userDecode } = evaluation
+  const decode = userDecode === undefined ? (raw: unknown) => raw : userDecode
+  const table = scoringTable(project, modelPlan, weights)
+  return {
+    evaluation,
+    decode,
+    table,
+    gold: (gold) => (table === undefined ? gold : goldRanking(gold, table.ids)),
+    predict: (input) => decode(headOutput(modelPlan, weights, input, table), input),
+  }
 }
 
-function reference({ decode }: Scorer, example: Example): unknown {
-  return example.expect === undefined ? decode(example.gold, example.input) : example.expect
+function reference(context: Scorer, example: Example): unknown {
+  return example.expect === undefined ? context.decode(context.gold(example.gold), example.input) : example.expect
 }
 
 /** Every method's score on every example of one set, in order. */
 export function scoreExamples(
-  project: Pick<Project, 'evaluation'>,
+  project: Scored,
   modelPlan: ModelPlan,
   weights: Float32Array,
   set: string,
   examples: readonly Example[],
 ): ExampleScore[] {
-  const context = scorer(project)
+  const context = scorer(project, modelPlan, weights)
   const { metric, baselines } = context.evaluation
   return examples.map((example, index) => {
     const expected = reference(context, example)
-    const predicted = context.decode(headOutput(modelPlan, weights, example.input), example.input)
+    const predicted = context.predict(example.input)
     const byBaseline: Record<string, number> = {}
     for (const [name, baseline] of Object.entries(baselines)) {
       byBaseline[name] = checked(metric(baseline(example.input), expected), name, set, index)
     }
-    const oracle = checked(metric(context.decode(example.gold, example.input), expected), 'oracle', set, index)
+    const oracle = checked(
+      metric(context.decode(context.gold(example.gold), example.input), expected),
+      'oracle',
+      set,
+      index,
+    )
     const model = checked(metric(predicted, expected), 'model', set, index)
     return { model, baselines: byBaseline, oracle, predicted, reference: expected }
   })
@@ -104,17 +158,17 @@ function mean(values: readonly number[]): number {
 
 /** The model's mean score per named set, without the baselines and the oracle. The trainer's dev scorer uses it. */
 export function modelScores(
-  project: Pick<Project, 'evaluation'>,
+  project: Scored,
   modelPlan: ModelPlan,
   weights: Float32Array,
   sets: Readonly<Record<string, readonly Example[]>>,
 ): Record<string, number> {
-  const context = scorer(project)
+  const context = scorer(project, modelPlan, weights)
   const { metric } = context.evaluation
   const scores: Record<string, number> = {}
   for (const [set, examples] of Object.entries(sets)) {
     const each = examples.map((example, index) => {
-      const predicted = context.decode(headOutput(modelPlan, weights, example.input), example.input)
+      const predicted = context.predict(example.input)
       return checked(metric(predicted, reference(context, example)), 'model', set, index)
     })
     scores[set] = mean(each)
@@ -129,7 +183,7 @@ export function meanScore(scores: Readonly<Record<string, number>>): number {
 
 /** One table per split: the model, each baseline and the oracle per named set. Aggregates only. */
 export function evaluate(
-  project: Pick<Project, 'model' | 'evaluation'>,
+  project: Pick<Project, 'model' | 'evaluation'> & Partial<Pick<Project, 'table'>>,
   weights: Float32Array,
   sets: Readonly<Record<string, readonly Example[]>>,
 ): ScoreTable {

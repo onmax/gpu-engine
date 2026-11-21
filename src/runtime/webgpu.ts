@@ -39,8 +39,20 @@ function forwardOpOf(ops: OpRegistry, spec: OpSpec): ForwardOp {
   return op
 }
 
+/**
+ * An op that runs after the model's own ops, reading the head's output, with parameters of its own that follow the
+ * model's in binding 0. A retrieve model's score step is one: its parameters are the table's row vectors.
+ */
+export interface WgslTail {
+  readonly weights: Float32Array
+  readonly passes: readonly WgslPass[]
+  /** Floats the tail writes, which the run reads back instead of the head's logits. */
+  readonly outputs: number
+}
+
 /** Logits a run of `n` tokens reads back: one row per token, or one per input for the pooled and retrieve heads. */
-function logitCount(plan: ModelPlan, n: number): number {
+function logitCount(plan: ModelPlan, n: number, tail: WgslTail | undefined): number {
+  if (tail !== undefined) return tail.outputs
   const { kind } = plan.definition.head
   return kind === 'pooled' || kind === 'retrieve' ? plan.outWidth : n * plan.outWidth
 }
@@ -56,20 +68,28 @@ async function compileModel(
   plan: ModelPlan,
   weights: Float32Array,
   ops: OpRegistry,
+  tail: WgslTail | undefined,
 ): Promise<Program> {
   const maxWidth = Math.max(...plan.ops.flatMap((op) => [op.inWidth, op.outWidth]))
   const io: WgslIo = { maxTokens: plan.maxTokens, maxWidth }
   const passes: (readonly WgslPass[])[] = plan.ops.map((op) => forwardOpOf(ops, op.spec).wgsl(op, io))
+  let all = weights
+  if (tail !== undefined) {
+    passes.push(tail.passes)
+    all = new Float32Array(weights.length + tail.weights.length)
+    all.set(weights)
+    all.set(tail.weights, weights.length)
+  }
   device.pushErrorScope('out-of-memory')
   device.pushErrorScope('validation')
   let program: Program | undefined
   let failure: unknown
   try {
     program = await createProgram(device, {
-      weights,
+      weights: all,
       ops: passes,
       inputLength: plan.maxTokens * plan.slots,
-      scratchLength: plan.maxTokens * maxWidth,
+      scratchLength: Math.max(plan.maxTokens * maxWidth, tail?.outputs ?? 0),
     })
   } catch (error) {
     failure = error
@@ -88,13 +108,14 @@ async function compileModel(
 /**
  * Opens a device on `gpu` and compiles the model: `RUN_BACKEND_UNAVAILABLE` when the entry point finds no adapter,
  * `RUN_GPU_FAILED` when the device or a pipeline fails. Never throws. `ops` defaults to the shipped registries;
- * tests inject ops.
+ * tests inject ops. `tail` runs after the model's ops (a retrieve model's score step).
  */
 export async function createWebGpuBackend(
   gpu: GPU,
   plan: ModelPlan,
   weights: Float32Array,
   ops: OpRegistry = defaultOps,
+  tail?: WgslTail,
 ): Promise<RunResult<WebGpuBackend>> {
   let adapter: GPUAdapter | null
   try {
@@ -116,14 +137,14 @@ export async function createWebGpuBackend(
       lost = diagnostic('RUN_GPU_FAILED', `the device on ${name} was lost (${info.reason}): ${info.message}`)
     }
     void watchLoss()
-    const program = await compileModel(device, plan, weights, ops)
+    const program = await compileModel(device, plan, weights, ops, tail)
     const backend: WebGpuBackend = {
       adapter: name,
       gpu,
       async run(rows) {
         if (lost) return [lost, undefined]
         try {
-          const logits = await program.run(rows.rows, rows.count, logitCount(plan, rows.count))
+          const logits = await program.run(rows.rows, rows.count, logitCount(plan, rows.count, tail))
           return [undefined, logits]
         } catch (error) {
           return [lost ?? diagnostic('RUN_GPU_FAILED', `on ${name}: ${messageOf(error)}`), undefined]

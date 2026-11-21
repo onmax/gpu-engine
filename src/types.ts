@@ -97,15 +97,26 @@ export interface ModelDefinition {
 /** The part of a definition the weights file carries and hashes. Budgets are not part of it. */
 export type CanonicalDefinition = Omit<ModelDefinition, 'budgets'>
 
-/** The raw output a head produces, inferred from the definition: labels type the result. */
-export type HeadOutput<H extends Head> =
+/** One table row in a retrieve head's ranking. */
+export interface RetrieveMatch<Id extends string = string> {
+  readonly id: Id
+  readonly score: number
+}
+
+/**
+ * The raw output a head produces, inferred from the definition: labels type the result. A retrieve head ranks every
+ * table row, highest score first; the table's ids type `id`.
+ */
+export type HeadOutput<H extends Head, Id extends string = string> =
   H extends TagHead<infer Labels>
     ? Labels[number][]
     : H extends PooledClassHead<infer Labels>
       ? Labels[number]
-      : number[]
+      : H extends RetrieveHead
+        ? RetrieveMatch<Id>[]
+        : number[]
 
-export type ModelOutput<D extends ModelDefinition> = HeadOutput<D['head']>
+export type ModelOutput<D extends ModelDefinition, Id extends string = string> = HeadOutput<D['head'], Id>
 
 // ---------------------------------------------------------------------------
 // Featurizer (plan 3.2, owned by K1)
@@ -265,6 +276,8 @@ export interface TrainOptions {
   readonly warmup: number
   /** Wall-clock budget for all seeds together. */
   readonly budgetSeconds: number
+  /** Retrieve heads only, and required there: other table rows each example trains against, drawn per step. */
+  readonly negatives?: number
 }
 
 export interface EvalGate {
@@ -304,6 +317,11 @@ export interface Project {
   readonly evalFile: string
   readonly model: ModelDefinition
   readonly evaluation: EvalDefinition
+  /**
+   * A retrieve head's table rows from `evaluation.table`, the rows that parse; `undefined` for other heads or when the
+   * file is missing. The data step reports what is wrong with the file.
+   */
+  readonly table?: readonly TableRow[]
 }
 
 // ---------------------------------------------------------------------------
@@ -397,12 +415,13 @@ export interface Availability {
   readonly reason: string
 }
 
-export interface TableRow {
-  readonly id: string
+/** One row a retrieve head scores against. */
+export interface TableRow<Id extends string = string> {
+  readonly id: Id
   readonly text: string
 }
 
-export interface LoadOptions<D extends ModelDefinition = ModelDefinition> {
+export interface LoadOptions<D extends ModelDefinition = ModelDefinition, Id extends string = string> {
   readonly backend: BackendRequest
   /**
    * The definition the weights were trained from. It types the result (the head labels), and the loader checks
@@ -411,16 +430,19 @@ export interface LoadOptions<D extends ModelDefinition = ModelDefinition> {
   readonly definition?: D
   /** A WebGPU entry point for hosts without `navigator.gpu`, such as Node with the `webgpu` package. */
   readonly gpu?: GPU
-  /** Rows a retrieve head scores the input against. */
-  readonly table?: readonly TableRow[]
+  /**
+   * Rows a retrieve head scores the input against, encoded once at load. Required for a retrieve head
+   * (`RUN_TABLE_MISSING`), ignored by other heads. Its ids type the ranking `run` returns.
+   */
+  readonly table?: readonly TableRow<Id>[]
 }
 
 export interface AvailabilityOptions {
   readonly gpu?: GPU
 }
 
-export interface Model<D extends ModelDefinition = ModelDefinition> {
-  run(input: ModelInput): Promise<RunResult<ModelOutput<D>>>
+export interface Model<D extends ModelDefinition = ModelDefinition, Id extends string = string> {
+  run(input: ModelInput): Promise<RunResult<ModelOutput<D, Id>>>
   inspect(): Inspection
 }
 

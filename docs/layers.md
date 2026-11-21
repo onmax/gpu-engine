@@ -1,6 +1,6 @@
 # Layers
 
-The layer catalog is closed: `embed`, `conv`, `biScan`, `dense`, then one head, `tag` or `pooled`. Each section says what the layer does, what it costs in bytes and multiply-adds, when it helps and when it does not. Widths are per token: `in` is the width the layer reads, `out` the width it writes, `n` the token count. Bytes are for int6 weights (6 bits per parameter, packed) before Brotli; the weights file adds a small header per tensor (SPEC.md section 5).
+The layer catalog is closed: `embed`, `conv`, `biScan`, `dense`, then one head, `tag`, `pooled` or `retrieve`. Each section says what the layer does, what it costs in bytes and multiply-adds, when it helps and when it does not. Widths are per token: `in` is the width the layer reads, `out` the width it writes, `n` the token count. Bytes are for int6 weights (6 bits per parameter, packed) before Brotli; the weights file adds a small header per tensor (SPEC.md section 5).
 
 The contract every layer implements (forward, backward, WGSL bindings, numeric rules) is at the top of `src/kit/ops.ts`.
 
@@ -194,3 +194,40 @@ When it does not:
 - It is linear after the pool: put `dense` with `relu` or `tanh` before it when the classes need a non-linear boundary. The values form has no activation, so it can return any number; clamp or round in your decode step.
 
 WGSL: two passes. The pool is one invocation per channel, `ceil(in / 64)` workgroups of 64, each looping over the `n` tokens and writing mean and max to `temp`; the linear step is one invocation per output, `ceil(out / 64)` workgroups. A model with `input.max` 1, whose buffers cannot hold `2 * in` floats, runs only the linear step on the one token. Argmax and decode stay on the CPU. Matches the CPU within 1e-5 on the software adapter (llvmpipe) for both forms with `n` = 1, 2 and the maximum token count, and for a one-token model (`test/gpu/pooled.test.ts`). Real GPU: not run. Real browser: not run.
+
+## retrieve head
+
+```ts
+head: { kind: 'retrieve', size: 16 }
+// eval: table: 'data/table.jsonl', train: { ..., negatives: 8 }
+// app:  loadModel(weights, { backend: 'auto', table: [{ id: 'dark-mode', text: 'toggle dark mode' }] })
+```
+
+What it does: scores the input against every row of a table of `{ id, text }` rows and ranks them. There is one tower, used twice: the `net`, then the head's op, which is the `pooled` pool and linear step with `out = size`, turns any text into a vector of `size` floats. The table's rows go through the same tower once, at load, and each input's score against row `r` is the dot product of the two vectors. `run` returns one `{ id, score }` per row, the highest score first (table order on a tie); the table's ids type `id`.
+
+Training: gold is the array of ids of the rows that answer the input. Each example is compared with its gold rows and `negatives` other rows drawn from the seed's stream, with softmax cross-entropy over those candidates' scores, every gold row counted as right. The score step's backward pass sends gradient to the input's side and to every candidate row's side, and both walk back through the same weights, so the tower learns from both. A step costs one tower pass per candidate, `2 + negatives` for one gold row.
+
+| Cost                    | Formula                                                                     |
+| ----------------------- | --------------------------------------------------------------------------- |
+| Parameters              | `size * 2 * in + size`                                                      |
+| Bytes (int6, packed)    | `ceil(6 * (size * 2 * in + size) / 8)`, two tensors                         |
+| Multiply-adds per token | `2 * in + 2 * in * size` (the plan's count, an upper bound)                 |
+| Score step, per run     | `rows * size` multiply-adds, not in the plan's count; no parameters         |
+| At load                 | one tower pass per table row; `rows * size` floats kept, uploaded to WebGPU |
+
+For example `size` 16 after `dense(16, 'tanh')`: 528 parameters, 396 bytes, 544 multiply-adds per token in the plan, and 960 multiply-adds per run for a table of 60 rows.
+
+Initial values: weights uniform in `±sqrt(6 / (2 * in + size))` (Glorot); biases zero.
+
+When it helps:
+
+- When the answer is one of a known list that changes more often than the model: commands, help articles, settings. The list is data, not labels, so a row can be added or reworded without retraining, and a row the model never trained on still gets a score.
+- When the list is long or its rows share words: the scores rank every row, so the decode step can show the top few.
+
+When it does not:
+
+- When the list is short and fixed. A `pooled` class head with one label per row is smaller and needs no table.
+- When the input and the rows share no tokens, such as a misspelt word: a token no training text holds reaches only the embedding bias, so it adds the same vector to every input and can pull the query away from its row. On a synthetic task (`test/heads/retrieve.test.ts`, 20 rows of three made-up words, queries are noisy copies) held-out recall at 1 is 0.925 against 0.04 for the untrained tower, 1 on queries without a misspelt word, and every miss has one. Train on the misspellings and paraphrases users type, or add a rule baseline for exact matches.
+- It pools, so order is lost unless `conv` or `biScan` comes before the head.
+
+WGSL: the tower runs the `pooled` passes. The score step is one pass, one invocation per table row, `ceil(rows / 64)` workgroups, reading the input's vector from the tower's output and the row vectors from the weights buffer, where they follow the model's parameters. Ranking stays on the CPU. The score step matches the CPU within 1e-5 for 1, 20 and 130 rows, the head op for `n` = 1, 2 and the maximum token count, and a whole retrieve model's scores against 100 rows within 1e-3 on 30 inputs, all on the software adapter (llvmpipe) (`test/gpu/retrieve.test.ts`). Real GPU: not run. Real browser: not run.

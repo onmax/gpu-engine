@@ -231,7 +231,7 @@ export async function runLoop(ctx: CommandContext): Promise<number> {
   const dev = step.examples.dev
   const result = await train(
     project.model,
-    { train: concat(step.examples.train), dev: concat(dev) },
+    { train: concat(step.examples.train), dev: concat(dev), ...(project.table ? { table: project.table } : {}) },
     options,
     (model) => meanScore(modelScores(project, model.plan, model.weights, dev)),
   )

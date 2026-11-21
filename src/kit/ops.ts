@@ -3,7 +3,8 @@
 // An op is one layer or one head. It has two halves so the browser runtime never loads training code:
 // - `ForwardOp` (src/layers/<kind>.ts, src/heads/<kind>.ts): forward and WGSL. Runtime and trainer share it.
 // - `TrainOp` (src/layers/<kind>.train.ts, src/heads/<kind>.train.ts): init and the hand-written backward pass.
-// Heads add `decode` (runtime) and `loss` with `encodeGold` (training).
+// Heads add `decode` (runtime) and `loss` with `encodeGold` (training). Both take the table's ids as an optional last
+// argument: a retrieve head needs them to name rows and reads its gold as row ids; other heads ignore them.
 //
 // Data layout
 // - Activations are row-major per token: `x[t * width + i]` for token `t` of `n`. `embed` reads feature rows
@@ -95,15 +96,16 @@ export interface TrainOp<S extends OpSpec = OpSpec> {
 }
 
 export interface HeadForwardOp<H extends Head = Head> extends ForwardOp<H> {
-  /** Turns logits for `n` tokens into the raw head output. */
-  decode(head: H, logits: Float32Array, n: number): HeadOutput<H>
+  /** Turns logits for `n` tokens into the raw head output. A retrieve head's logits are one score per id in `ids`. */
+  decode(head: H, logits: Float32Array, n: number, ids?: readonly string[]): HeadOutput<H>
 }
 
 /** Gold in the numeric form `loss` takes: label indices, values or row indices. */
 export type EncodedGold = Int32Array | Float32Array
 
 export interface HeadTrainOp<H extends Head = Head> extends TrainOp<H> {
-  encodeGold(head: H, gold: Gold, n: number): EncodedGold
+  /** A retrieve head encodes gold ids as row indices into `ids`. */
+  encodeGold(head: H, gold: Gold, n: number, ids?: readonly string[]): EncodedGold
   /** Mean loss over the tokens (or the input) and the gradient of the logits. */
   loss(
     head: H,

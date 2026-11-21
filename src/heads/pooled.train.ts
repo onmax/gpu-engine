@@ -3,11 +3,12 @@
 
 import { engineError } from '../errors.ts'
 import type { HeadTrainOp, OpCache } from '../kit/ops.ts'
+import type { OpPlan, Random } from '../types.ts'
 import { pooledTensors, type PooledHead } from './pooled.ts'
 
 function cached(cache: OpCache, name: string): Float32Array | Int32Array {
   const value = cache.get(name)
-  if (!value) throw new Error(`pooled backward needs '${name}' in the cache; run forward with a cache first`)
+  if (!value) throw new Error(`the pool backward pass needs '${name}' in the cache; run forward with a cache first`)
   return value
 }
 
@@ -34,35 +35,46 @@ export function poolBackward(
   return dx
 }
 
-export const pooledTrain: HeadTrainOp<PooledHead> = {
-  // Glorot uniform weights over [out, 2 * in], zero biases.
-  init(op, w, random) {
-    const { inWidth, outWidth } = op
-    const width = 2 * inWidth
-    const { weight, bias } = pooledTensors(op)
-    const limit = Math.sqrt(6 / (width + outWidth))
-    for (let k = 0; k < outWidth * width; k++) w[weight + k] = (random() * 2 - 1) * limit
-    w.fill(0, bias, bias + outWidth)
-  },
+/** Glorot uniform weights over [out, 2 * in], zero biases. */
+export function poolLinearInit(op: OpPlan, w: Float32Array, random: Random): void {
+  const { inWidth, outWidth } = op
+  const width = 2 * inWidth
+  const { weight, bias } = pooledTensors(op)
+  const limit = Math.sqrt(6 / (width + outWidth))
+  for (let k = 0; k < outWidth * width; k++) w[weight + k] = (random() * 2 - 1) * limit
+  w.fill(0, bias, bias + outWidth)
+}
 
-  backward(op, w, grads, cache, dy, n) {
-    const { inWidth, outWidth } = op
-    const width = 2 * inWidth
-    const { weight, bias } = pooledTensors(op)
-    const vector = cached(cache, 'pooled')
-    const argmax = cached(cache, 'argmax')
-    const dPooled = new Float64Array(width)
-    for (let o = 0; o < outWidth; o++) {
-      const d = dy[o] ?? 0
-      grads[bias + o] = (grads[bias + o] ?? 0) + d
-      const wRow = weight + o * width
-      for (let j = 0; j < width; j++) {
-        grads[wRow + j] = (grads[wRow + j] ?? 0) + d * (vector[j] ?? 0)
-        dPooled[j] = (dPooled[j] ?? 0) + (w[wRow + j] ?? 0) * d
-      }
+/** Adds the linear step's gradients into `grads` and returns the input gradient through the pool. */
+export function poolLinearBackward(
+  op: OpPlan,
+  w: Float32Array,
+  grads: Float32Array,
+  cache: OpCache,
+  dy: Float32Array,
+  n: number,
+): Float32Array {
+  const { inWidth, outWidth } = op
+  const width = 2 * inWidth
+  const { weight, bias } = pooledTensors(op)
+  const vector = cached(cache, 'pooled')
+  const argmax = cached(cache, 'argmax')
+  const dPooled = new Float64Array(width)
+  for (let o = 0; o < outWidth; o++) {
+    const d = dy[o] ?? 0
+    grads[bias + o] = (grads[bias + o] ?? 0) + d
+    const wRow = weight + o * width
+    for (let j = 0; j < width; j++) {
+      grads[wRow + j] = (grads[wRow + j] ?? 0) + d * (vector[j] ?? 0)
+      dPooled[j] = (dPooled[j] ?? 0) + (w[wRow + j] ?? 0) * d
     }
-    return poolBackward(dPooled, argmax, n, inWidth)
-  },
+  }
+  return poolBackward(dPooled, argmax, n, inWidth)
+}
+
+export const pooledTrain: HeadTrainOp<PooledHead> = {
+  init: poolLinearInit,
+  backward: poolLinearBackward,
 
   // Class form: one head label, encoded as its index. Values form: `outputs` finite numbers.
   encodeGold(head, gold) {
