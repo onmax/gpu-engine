@@ -41,7 +41,7 @@ jobs:
       - run: pnpm test
       # Builds dist and checks the packed package with publint
       - run: pnpm validate
-      # End-to-end milestone checks (SPEC.md section 15). A milestone joins --require in the round it turns green.
+      # End-to-end milestone checks (SPEC.md section 15). Every milestone is required.
       - run: pnpm milestones --require M1,M2,M3,M4,M5,M6
       # The release publishes this verified build.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -64,7 +64,7 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
       # Fails, not skips, when no adapter is found
       - run: pnpm test:gpu
-      # Trainer = CPU = WGSL on the promoted weights of every example with a report (none yet passes too).
+      # Trainer = CPU = WGSL on the promoted weights of every example with a report.json.
       # The examples import the built package.
       - run: pnpm build
       - name: gpu-engine parity in every example with a report
@@ -80,7 +80,8 @@ jobs:
 
   gate:
     # The gate in verify mode (SPEC.md section 6, Ship): in every example with a report.json, build it, then doctor (with
-    # the ship checks) and promote --verify. No examples at all pass.
+    # the ship checks) and promote --verify. The tag, pooled and retrieve examples must each have a report.json; other
+    # example folders without one are skipped.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -97,6 +98,12 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           cli="$GITHUB_WORKSPACE/dist/cli.mjs"
+          for name in tag pooled retrieve; do
+            if [ ! -f "examples/${name}/report.json" ]; then
+              echo "gate: examples/${name} has no report.json" >&2
+              exit 1
+            fi
+          done
           checked=0
           for dir in examples/*/; do
             if [ -f "${dir}report.json" ]; then
@@ -111,3 +118,7 @@ jobs:
             fi
           done
           echo "gate: ${checked} example(s) checked"
+          if [ "$checked" -lt 3 ]; then
+            echo "gate: fewer than three examples checked" >&2
+            exit 1
+          fi
