@@ -22,7 +22,7 @@ export const SET_KINDS: readonly SetKind[] = ['train', 'dev', 'test']
 /** Added to the dataset seed once per set index, so train, dev and test draw different streams. */
 const SEED_STEP = 2_654_435_769
 
-/** Sorted, distinct fingerprints of input texts, group names and vocabulary words. */
+/** Sorted, distinct fingerprints of input texts, group names and `vocab` words. */
 export type Fingerprints = SealedDigest['fingerprints']
 
 export interface LockedFile {
@@ -170,7 +170,6 @@ function rowDiagnostic(code: keyof typeof rowProblems, file: string, lines: read
 /** Reads and checks the rows of the train or dev set. */
 async function readSet(project: Project, kind: 'train' | 'dev'): Promise<ReadSet> {
   const pattern = setPattern(project, kind)
-  const { vocabulary } = project.evaluation.data
   const found: FingerprintMaps = { inputs: new Map(), groups: new Map(), vocabulary: new Map() }
   const files: Record<string, LockedFile> = {}
   const examples: Record<string, Example[]> = {}
@@ -193,15 +192,7 @@ async function readSet(project: Project, kind: 'train' | 'dev'): Promise<ReadSet
       else decoded.push(example)
       addFingerprint(found.inputs, inputText(example.input), file)
       if (example.group !== undefined) addFingerprint(found.groups, example.group, file)
-      if (vocabulary === undefined) continue
-      let words: readonly string[]
-      try {
-        words = vocabulary(example)
-      } catch {
-        // The original error could quote the example, so only the place is reported.
-        throw new Error(`the dataset's vocabulary function threw on ${file}:${line}`)
-      }
-      for (const word of words) addFingerprint(found.vocabulary, word, file)
+      for (const word of example.vocab ?? []) addFingerprint(found.vocabulary, word, file)
     }
     if (invalid.length > 0) diagnostics.push(rowDiagnostic('DATA_ROW_INVALID', file, invalid))
     if (unknown.length > 0) diagnostics.push(rowDiagnostic('DATA_LABEL_UNKNOWN', file, unknown))

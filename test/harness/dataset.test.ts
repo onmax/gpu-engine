@@ -144,6 +144,8 @@ describe('DATA_ROW_INVALID', () => {
       { input: 'Canaryzeta waited 3 minutes', gold: ['name', 'other'], group: 'dev-bus' },
       { input: 'Canaryzeta waited', gold: 'name', group: 'dev-bus' },
       { input: { text: 'canaryzeta waited', flags: { loud: [true, false] } }, gold: ['other', 'other'] },
+      { input: 'Canaryzeta waited', gold: ['name', 'other'], group: 'dev-bus', vocab: 'Canaryzeta' },
+      { input: 'Canaryzeta waited', gold: ['name', 'other'], group: 'dev-bus', vocab: ['Canaryzeta', 3] },
     )
     const found = await checkData(context, project)
     expect(found).toEqual([
@@ -152,7 +154,7 @@ describe('DATA_ROW_INVALID', () => {
         file: 'data/dev/main.jsonl',
         line: 17,
         message:
-          'data/dev/main.jsonl: 4 rows are not a JSON { input, gold } row with gold in the shape of the head (first at line 17)',
+          'data/dev/main.jsonl: 6 rows are not a JSON { input, gold } row with gold in the shape of the head (first at line 17)',
       }),
     ])
     expectNoExampleText(found, ['canaryzeta', 'waited', 'loud'])
@@ -259,13 +261,15 @@ describe('DATA_VOCAB_SHARED', () => {
       input: 'Zebedee planted 3 trees in the garden',
       gold,
       group: 'dev-garden',
+      vocab: ['Zebedee'],
     })
     await append(
       project,
       'data/train/main.jsonl',
-      { input: 'Zebedee moved 3 boxes to the shelf', gold, group: 'train-shelf' },
-      { input: 'Marta moved 5 boxes to the shelf', gold, group: 'train-shelf' },
-      { input: 'Olga moved 5 boxes to the shelf', gold, group: 'train-shelf' },
+      { input: 'Zebedee moved 3 boxes to the shelf', gold, group: 'train-shelf', vocab: ['Zebedee'] },
+      { input: 'Marta moved 5 boxes to the shelf', gold, group: 'train-shelf', vocab: ['Marta'] },
+      { input: 'Olga moved 5 boxes to the shelf', gold, group: 'train-shelf', vocab: ['Olga'] },
+      { input: 'Nikolai moved 5 boxes to the shelf', gold, group: 'train-shelf' },
     )
     const found = await checkData(context, project)
     expect(withCode(found, 'DATA_VOCAB_SHARED').map((entry) => entry.message)).toEqual([
@@ -351,6 +355,7 @@ describe('the poison fixture: checks take the test fingerprints from the lock', 
       input: 'Marta baked 2 loaves in the kitchen',
       gold: ['name', 'other', 'number', 'other', 'other', 'other', 'other'],
       group: 'train-shelf',
+      vocab: ['Marta'],
     })
     const found = await checkData(context, project)
     expect(found.map((entry) => entry.message)).toEqual([

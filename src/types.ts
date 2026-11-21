@@ -243,6 +243,8 @@ export interface Example<Output = unknown> {
   readonly gold: Gold
   readonly expect?: Output
   readonly group?: string
+  /** Words no two sets may share (`DATA_VOCAB_SHARED`), such as the unit words when the test units must be unseen. */
+  readonly vocab?: readonly string[]
 }
 
 /** Generates the examples of one set from a seeded random source. */
@@ -252,8 +254,6 @@ export interface DatasetDefinition<Output = unknown> {
   readonly seed: number
   readonly minSize: Readonly<Record<SetKind, number>>
   readonly generate?: Readonly<Record<SetKind, DatasetGenerator<Output>>>
-  /** Words that must not be shared by sets (`DATA_VOCAB_SHARED`). */
-  readonly vocabulary?: (example: Example<Output>) => readonly string[]
 }
 
 export interface TrainOptions {

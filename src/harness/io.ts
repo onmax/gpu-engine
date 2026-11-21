@@ -119,13 +119,19 @@ function isFlags(value: unknown): value is Readonly<Record<string, readonly bool
   )
 }
 
+function stringList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const items: unknown[] = value
+  return items.every((item) => typeof item === 'string') ? items.filter((item) => typeof item === 'string') : undefined
+}
+
 function isGold(value: unknown): value is Gold {
   if (typeof value === 'string') return true
   if (!Array.isArray(value)) return false
   return value.every((item) => typeof item === 'string') || value.every((item) => typeof item === 'number')
 }
 
-/** One data row, or `undefined` when the line is not JSON or not `{ input, gold, expect?, group? }`. */
+/** One data row, or `undefined` when the line is not JSON or not `{ input, gold, expect?, group?, vocab? }`. */
 export function parseRow(line: string): Example | undefined {
   let value: unknown
   try {
@@ -136,6 +142,8 @@ export function parseRow(line: string): Example | undefined {
   if (!isRecord(value) || !isGold(value.gold)) return undefined
   const { gold, expect, group } = value
   if (group !== undefined && typeof group !== 'string') return undefined
+  const vocab = value.vocab === undefined ? undefined : stringList(value.vocab)
+  if (value.vocab !== undefined && vocab === undefined) return undefined
   let input: ModelInput
   if (typeof value.input === 'string') input = value.input
   else if (isRecord(value.input) && typeof value.input.text === 'string') {
@@ -148,6 +156,7 @@ export function parseRow(line: string): Example | undefined {
     gold,
     ...(expect === undefined ? {} : { expect }),
     ...(group === undefined ? {} : { group }),
+    ...(vocab === undefined ? {} : { vocab }),
   }
 }
 

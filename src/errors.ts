@@ -95,7 +95,7 @@ export const diagnostics = {
   },
   DATA_VOCAB_SHARED: {
     why: 'A declared vocabulary word appears in more than one set, so the model can pass by memorising words.',
-    fix: 'Split the vocabulary so each word belongs to one set, or remove `vocabulary` from `defineDataset` when shared words are intended.',
+    fix: 'Split the vocabulary so each word belongs to one set, or drop the word from the `vocab` field of those rows when sharing it is intended.',
   },
   DATA_HASH_CHANGED: {
     why: 'A data file no longer matches the hash recorded in `data.lock.json`.',

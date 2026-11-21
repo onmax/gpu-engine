@@ -21,7 +21,7 @@ export interface SealedDigest {
   readonly examples: Readonly<Record<string, number>>
   /** Rows per file that are not JSON or not `{ input, gold }`. */
   readonly invalid: Readonly<Record<string, number>>
-  /** Sorted, distinct fingerprints of every input text, group name and vocabulary word. */
+  /** Sorted, distinct fingerprints of every input text, group name and `vocab` word. */
   readonly fingerprints: {
     readonly inputs: readonly string[]
     readonly groups: readonly string[]
@@ -80,10 +80,12 @@ function sorted(values: Set<string>): string[] {
   return [...values].toSorted()
 }
 
-/** Digest of the test set for any command. Opens the files inside the guard and logs a `digest` line. */
+/**
+ * Digest of the test set for any command. Opens the files inside the guard and logs a `digest` line. Calls no
+ * function the package supplies: every fingerprint comes from a declared row field (SPEC.md section 7).
+ */
 export async function digestSealed(ctx: CommandContext, project: Project): Promise<SealedDigest> {
   const files = await listSetFiles(project, project.evaluation.sets.test.path)
-  const vocabulary = project.evaluation.data.vocabulary
   const hashes: Record<string, string> = {}
   const examples: Record<string, number> = {}
   const invalid: Record<string, number> = {}
@@ -99,7 +101,7 @@ export async function digestSealed(ctx: CommandContext, project: Project): Promi
       const rows = rowLines(decoder.decode(bytes))
       examples[file] = rows.length
       let unparsed = 0
-      for (const { line, text } of rows) {
+      for (const { text } of rows) {
         touched++
         const example = parseRow(text)
         if (example === undefined) {
@@ -108,15 +110,7 @@ export async function digestSealed(ctx: CommandContext, project: Project): Promi
         }
         inputs.add(fingerprint(inputText(example.input)))
         if (example.group !== undefined) groups.add(fingerprint(example.group))
-        if (vocabulary === undefined) continue
-        let declared: readonly string[]
-        try {
-          declared = vocabulary(example)
-        } catch {
-          // The original error could quote the example, so only the place is reported.
-          throw new Error(`the dataset's vocabulary function threw on ${file}:${line}`)
-        }
-        for (const word of declared) words.add(fingerprint(word))
+        for (const word of example.vocab ?? []) words.add(fingerprint(word))
       }
       invalid[file] = unparsed
     }

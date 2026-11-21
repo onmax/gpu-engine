@@ -306,10 +306,10 @@ The TypeScript trainer is only proven on models of a few thousand parameters. La
 
 ### Datasets
 
-`defineDataset({ seed, minSize, generate?, vocabulary? })` describes a model's data. Every command that trains runs the data step first: generate, check, record.
+`defineDataset({ seed, minSize, generate? })` describes a model's data. Every command that trains runs the data step first: generate, check, record.
 
 - Generate. `generate.<set>` is `(random) => examples`. The harness runs the generator of each set whose folder holds no file, with `random = createRandom((seed + j * 2654435769) mod 2^32)` where `j` is 0 for train, 1 for dev and 2 for test, and writes one `JSON.stringify(example)` per line to the set's pattern with `*` read as `main` and `?` as `0`, such as `data/train/main.jsonl`. A folder that holds any file is never written, and the write creates the file or fails, so an existing set, above all the test set, is never rewritten. The same seed writes the same bytes. Writing the test set is not a read: nothing the generator returns reaches the command.
-- Check. The checks in section 7, each a pure function over hashes, counts and fingerprints. `minSize.<set>` is the least number of rows in each file of that set. `vocabulary(example)` returns the words of an example that no two sets may share, such as the unit words when the test units must be unseen.
+- Check. The checks in section 7, each a pure function over hashes, counts and fingerprints. `minSize.<set>` is the least number of rows in each file of that set. A row's `vocab` lists its words that no two sets may share, such as the unit words when the test units must be unseen. Vocabulary is a declared row field, like `group`, and not a function: the checks run on the test set without calling any code the package supplies, so no user function ever receives a test row outside `promote` (section 8).
 - Record. When every check passes, each set without an entry in `data.lock.json` gets one.
 
 `data.lock.json` records, per set, the SHA-256 and row count of each file; the test entry also keeps the test set's fingerprints (section 7, Reads and digests):
@@ -327,7 +327,7 @@ The TypeScript trainer is only proven on models of a few thousand parameters. La
 
 - The harness never rewrites an entry. When a set's files differ from its entry (a hash, a file added or removed), every run reports `DATA_HASH_CHANGED`. To accept a change, delete that set's entry by hand and rerun.
 - When every test file matches its recorded hash, the checks take the test set's counts and fingerprints from the lock, and rows the digest cannot decode are not reported. A test set the guard cannot decode, or that is out of reach at level 3, is still checked against the other sets without a read. Train and dev fingerprints are computed from their files on every run.
-- The recorded vocabulary fingerprints come from `vocabulary`. After changing it, delete the test entry and rerun.
+- The recorded vocabulary fingerprints come from the test rows' `vocab` fields, so they change only with the test files.
 
 ### Scores
 
@@ -410,7 +410,7 @@ The harness runs these checks:
 | Every gold label is one of the head labels                                                | Before any training | `DATA_LABEL_UNKNOWN` |
 | No example appears in two sets, after normalising case and whitespace                     | Before any training | `DATA_SPLIT_OVERLAP` |
 | No declared group, such as a schema, a site, a domain or a time window, is shared by sets | Before any training | `DATA_GROUP_SHARED`  |
-| No declared vocabulary word is shared by sets                                             | Before any training | `DATA_VOCAB_SHARED`  |
+| No declared `vocab` word is shared by sets                                                | Before any training | `DATA_VOCAB_SHARED`  |
 | Each train, dev and test file's hash matches the one in `data.lock.json`                  | Every run           | `DATA_HASH_CHANGED`  |
 | No command other than `promote` reads the test set                                        | Every run           | `DATA_TEST_READ`     |
 | No report, log or comparison includes a test example or a test failure                    | Promotion           | `DATA_TEST_PRINTED`  |
@@ -434,9 +434,9 @@ Levels 1 and 2 are on by default. Level 3 is one command to turn on. It is the o
 The checks above need facts about the test set before any training, while only `promote` may read it. The harness separates two ways of touching the test files:
 
 - A read decodes examples: inputs, gold, `expect` or groups leave the guard as data a command can use. Only `promote` reads, and every read is counted.
-- A digest opens the files inside the guard and returns only SHA-256 file hashes, row counts, the number of rows that do not parse, and fingerprints. Any command may ask for one. No text, label or score leaves it.
+- A digest opens the files inside the guard and returns only SHA-256 file hashes, row counts, the number of rows that do not parse, and fingerprints. Any command may ask for one. No text, label or score leaves it, and it calls no function the package supplies: a test row passed to user code (a metric, a decode, a baseline, any hook) would be a read.
 
-A fingerprint is the first 16 hex characters of the SHA-256 of a string after lowercasing, collapsing runs of whitespace to one space and trimming. The digest fingerprints each example's input text, each group name and each word the dataset's `vocabulary` returns, so the overlap, group and vocabulary checks compare fingerprints, never text. `data.lock.json` keeps them, so a command can check the test set against the other sets without opening it again.
+A fingerprint is the first 16 hex characters of the SHA-256 of a string after lowercasing, collapsing runs of whitespace to one space and trimming. The digest fingerprints each example's input text, its `group` and each word in its `vocab`, all declared row fields, so the overlap, group and vocabulary checks compare fingerprints, never text. `data.lock.json` keeps them, so a command can check the test set against the other sets without opening it again.
 
 How the harness enforces it:
 
@@ -451,6 +451,7 @@ The rules these checks enforce are the invariants in section 8.
 ## 8. The sealed test set (invariants)
 
 - Only `promote` MAY read test data. A read is decoding examples (section 7, Reads and digests).
+- No function the package supplies MAY be called with a test row outside `promote`. Generators that write the test set produce rows and read none.
 - Any command MAY take a digest of the test set: hashes, counts and fingerprints only, never text.
 - The loop and the tries log MUST record dev scores only.
 - Test cases and test failures MUST NOT be printed or written to any file.
@@ -561,7 +562,6 @@ export default defineEval({
     seed: 1,
     minSize: { train: 2_000, dev: 300, test: 300 },
     generate: { train, dev, test }, // optional: seeded generators, each (random) => examples
-    vocabulary: (example) => unitWords(example), // optional: words no two sets may share
   }),
   train: { seeds: [1, 2, 3], epochs: 20, batch: 32, learningRate: 0.01, warmup: 0.1, budgetSeconds: 40 },
   metric: (pred, gold) => exactMatch(pred, gold),
@@ -582,7 +582,7 @@ model.inspect() // { backend, reason, bytes, macs }
 Nothing in `defineEval` is defaulted: training, the gate and parity are always written out.
 
 - `sets` MUST point inside `data/train/`, `data/dev/` and `data/test/`; any other folder throws `DEFINE_SET_FOLDER` at define time. One file is one named set.
-- A data row is one JSON object per line: `{ "input": text | { text, flags }, "gold": tags[] | label | number[] | rowId[], "expect"?: result, "group"?: string }`. `flags` holds one boolean per token for each declared flag row.
+- A data row is one JSON object per line: `{ "input": text | { text, flags }, "gold": tags[] | label | number[] | rowId[], "expect"?: result, "group"?: string, "vocab"?: string[] }`. `flags` holds one boolean per token for each declared flag row. `group` and `vocab` feed the group and vocabulary checks (section 7).
 - Scores sit in one table per set: the model is `metric(decode(model(input)), expect ?? decode(gold))`, each baseline is `metric(baseline(input), ...)`, and the oracle is `metric(decode(gold), ...)`, the ceiling the decode step allows.
 - `loadModel(weights, options)` never rejects. `options.backend` is `'auto' | 'webgpu' | 'cpu'`. `definition` types the result and is checked against the hash in the file. `gpu` is a WebGPU entry point for hosts without `navigator.gpu`, such as Node with the `webgpu` package. `table` holds the `{ id, text }` rows a retrieve head scores against.
 

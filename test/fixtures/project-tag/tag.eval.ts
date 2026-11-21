@@ -1,4 +1,5 @@
-// The evaluation of the minimal tag model. Data lives in data/train, data/dev and the sealed set.
+// The evaluation of the minimal tag model. Data lives in data/train, data/dev and the sealed set. Each row declares
+// its `vocab` (the capitalised names), so the vocabulary check runs without calling code on any row.
 import { defineDataset, defineEval, sealed, tokenize } from 'gpu-engine'
 
 type Tags = readonly string[]
@@ -21,8 +22,6 @@ export default defineEval<Tags, string, Tags>({
   data: defineDataset<Tags>({
     seed: 1,
     minSize: { train: 40, dev: 12, test: 12 },
-    vocabulary: (example) =>
-      (typeof example.input === 'string' ? example.input : example.input.text).match(/\p{Lu}\p{L}*/gu) ?? [],
   }),
   train: { seeds: [1], epochs: 30, batch: 8, learningRate: 0.02, warmup: 0.1, budgetSeconds: 20 },
   metric: accuracy,

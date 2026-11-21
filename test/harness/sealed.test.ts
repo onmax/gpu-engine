@@ -243,6 +243,14 @@ describe('DATA_TEST_READ: source scan', () => {
     expect((await callers('readSealed')).filter((file) => !allowed.has(file))).toEqual([])
   })
 
+  it('the guard reads nothing from the eval definition but the test set path, so it can call no user function', async () => {
+    const text = await readFile(join(repo, 'src/harness/sealed.ts'), 'utf8')
+    expect([...text.matchAll(/\bevaluation\b[\w.?[\]'"]*/gu)].map(([used]) => used)).toEqual([
+      'evaluation.sets.test.path',
+      'evaluation.sets.test.path',
+    ])
+  })
+
   it('claimTestFiles( is called only from sealed.ts', async () => {
     expect(await callers('claimTestFiles')).toEqual(['src/harness/sealed.ts'])
   })
