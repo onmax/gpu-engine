@@ -1,0 +1,240 @@
+{"input":"could someone send the shelf","gold":"request","group":"test-r-someone","vocab":["shelf"]}
+{"input":"will you close the shelf tonight","gold":"request","group":"test-r-tonight","vocab":["shelf"]}
+{"input":"what happened to the mirror?","gold":"question","group":"test-q-happened","vocab":["mirror"]}
+{"input":"close the jar and the blanket","gold":"request","group":"test-r-and","vocab":["jar","blanket"]}
+{"input":"has anyone signed the mirror","gold":"question","group":"test-q-anyone","vocab":["mirror"]}
+{"input":"they labelled the radio on friday","gold":"statement","group":"test-s-friday","vocab":["radio"]}
+{"input":"They sent the scanner on friday","gold":"statement","group":"test-s-friday","vocab":["scanner"]}
+{"input":"will you wash the vase tonight?","gold":"request","group":"test-r-tonight","vocab":["vase"]}
+{"input":"what a nice guitar you have","gold":"statement","group":"test-s-nice","vocab":["guitar"]}
+{"input":"could someone return the guitar","gold":"request","group":"test-r-someone","vocab":["guitar"]}
+{"input":"please make sure the envelope is full","gold":"request","group":"test-r-sure","vocab":["envelope"]}
+{"input":"Is there a vase in the car","gold":"question","group":"test-q-car","vocab":["vase"]}
+{"input":"has anyone washed the vase?","gold":"question","group":"test-q-anyone","vocab":["vase"]}
+{"input":"could someone fix the envelope","gold":"request","group":"test-r-someone","vocab":["envelope"]}
+{"input":"what a nice radio you have","gold":"statement","group":"test-s-nice","vocab":["radio"]}
+{"input":"Bring the radio and the cooler","gold":"request","group":"test-r-and","vocab":["radio","cooler"]}
+{"input":"are the cooler and the backpack missing?","gold":"question","group":"test-q-both","vocab":["cooler","backpack"]}
+{"input":"could someone print the vase?","gold":"request","group":"test-r-someone","vocab":["vase"]}
+{"input":"my vase is open again","gold":"statement","group":"test-s-again","vocab":["vase"]}
+{"input":"please make sure the toaster is ready","gold":"request","group":"test-r-sure","vocab":["toaster"]}
+{"input":"will you label the backpack tonight?","gold":"request","group":"test-r-tonight","vocab":["backpack"]}
+{"input":"will you print the scanner tonight","gold":"request","group":"test-r-tonight","vocab":["scanner"]}
+{"input":"Pack the mirror and the shelf","gold":"request","group":"test-r-and","vocab":["mirror","shelf"]}
+{"input":"is there a guitar in the car?","gold":"question","group":"test-q-car","vocab":["guitar"]}
+{"input":"check the shelf and the toaster","gold":"request","group":"test-r-and","vocab":["shelf","toaster"]}
+{"input":"are the cooler and the toaster open?","gold":"question","group":"test-q-both","vocab":["cooler","toaster"]}
+{"input":"has anyone labelled the cooler?","gold":"question","group":"test-q-anyone","vocab":["cooler"]}
+{"input":"please make sure the vase is dry","gold":"request","group":"test-r-sure","vocab":["vase"]}
+{"input":"they charged the cooler on friday","gold":"statement","group":"test-s-friday","vocab":["cooler"]}
+{"input":"My radio is empty again","gold":"statement","group":"test-s-again","vocab":["radio"]}
+{"input":"What happened to the scanner","gold":"question","group":"test-q-happened","vocab":["scanner"]}
+{"input":"is there a radio in the car?","gold":"question","group":"test-q-car","vocab":["radio"]}
+{"input":"are the vase and the shelf broken","gold":"question","group":"test-q-both","vocab":["vase","shelf"]}
+{"input":"are the vase and the radio open","gold":"question","group":"test-q-both","vocab":["vase","radio"]}
+{"input":"has anyone fixed the blanket","gold":"question","group":"test-q-anyone","vocab":["blanket"]}
+{"input":"where the blanket went nobody knows","gold":"statement","group":"test-s-went","vocab":["blanket"]}
+{"input":"please make sure the radio is new","gold":"request","group":"test-r-sure","vocab":["radio"]}
+{"input":"what happened to the radio?","gold":"question","group":"test-q-happened","vocab":["radio"]}
+{"input":"are the backpack and the envelope ready?","gold":"question","group":"test-q-both","vocab":["backpack","envelope"]}
+{"input":"is there a jar in the car","gold":"question","group":"test-q-car","vocab":["jar"]}
+{"input":"could someone open the envelope?","gold":"request","group":"test-r-someone","vocab":["envelope"]}
+{"input":"what a nice guitar you have","gold":"statement","group":"test-s-nice","vocab":["guitar"]}
+{"input":"Is there a vase in the car","gold":"question","group":"test-q-car","vocab":["vase"]}
+{"input":"what happened to the vase","gold":"question","group":"test-q-happened","vocab":["vase"]}
+{"input":"are the vase and the blanket heavy?","gold":"question","group":"test-q-both","vocab":["vase","blanket"]}
+{"input":"are the shelf and the scanner missing?","gold":"question","group":"test-q-both","vocab":["shelf","scanner"]}
+{"input":"will you close the guitar tonight","gold":"request","group":"test-r-tonight","vocab":["guitar"]}
+{"input":"where the scanner went nobody knows","gold":"statement","group":"test-s-went","vocab":["scanner"]}
+{"input":"where the jar went nobody knows","gold":"statement","group":"test-s-went","vocab":["jar"]}
+{"input":"Is there a mirror in the car?","gold":"question","group":"test-q-car","vocab":["mirror"]}
+{"input":"please make sure the shelf is ready","gold":"request","group":"test-r-sure","vocab":["shelf"]}
+{"input":"what a nice cooler you have","gold":"statement","group":"test-s-nice","vocab":["cooler"]}
+{"input":"are the cooler and the envelope heavy","gold":"question","group":"test-q-both","vocab":["cooler","envelope"]}
+{"input":"is there a blanket in the car?","gold":"question","group":"test-q-car","vocab":["blanket"]}
+{"input":"they printed the jar on friday","gold":"statement","group":"test-s-friday","vocab":["jar"]}
+{"input":"has anyone sent the shelf?","gold":"question","group":"test-q-anyone","vocab":["shelf"]}
+{"input":"return the cooler and the mirror","gold":"request","group":"test-r-and","vocab":["cooler","mirror"]}
+{"input":"where the blanket went nobody knows","gold":"statement","group":"test-s-went","vocab":["blanket"]}
+{"input":"clean the scanner and the cooler","gold":"request","group":"test-r-and","vocab":["scanner","cooler"]}
+{"input":"Open the scanner and the vase","gold":"request","group":"test-r-and","vocab":["scanner","vase"]}
+{"input":"My radio is ready again","gold":"statement","group":"test-s-again","vocab":["radio"]}
+{"input":"are the cooler and the jar broken","gold":"question","group":"test-q-both","vocab":["cooler","jar"]}
+{"input":"my guitar is ready again","gold":"statement","group":"test-s-again","vocab":["guitar"]}
+{"input":"what a nice toaster you have","gold":"statement","group":"test-s-nice","vocab":["toaster"]}
+{"input":"could someone return the shelf","gold":"request","group":"test-r-someone","vocab":["shelf"]}
+{"input":"are the radio and the shelf missing?","gold":"question","group":"test-q-both","vocab":["radio","shelf"]}
+{"input":"will you close the jar tonight?","gold":"request","group":"test-r-tonight","vocab":["jar"]}
+{"input":"has anyone charged the guitar","gold":"question","group":"test-q-anyone","vocab":["guitar"]}
+{"input":"has anyone brought the radio","gold":"question","group":"test-q-anyone","vocab":["radio"]}
+{"input":"has anyone washed the jar?","gold":"question","group":"test-q-anyone","vocab":["jar"]}
+{"input":"pack the radio and the toaster","gold":"request","group":"test-r-and","vocab":["radio","toaster"]}
+{"input":"please make sure the mirror is cold","gold":"request","group":"test-r-sure","vocab":["mirror"]}
+{"input":"they signed the scanner on friday","gold":"statement","group":"test-s-friday","vocab":["scanner"]}
+{"input":"what happened to the cooler","gold":"question","group":"test-q-happened","vocab":["cooler"]}
+{"input":"please make sure the vase is clean","gold":"request","group":"test-r-sure","vocab":["vase"]}
+{"input":"What happened to the guitar?","gold":"question","group":"test-q-happened","vocab":["guitar"]}
+{"input":"what a nice envelope you have","gold":"statement","group":"test-s-nice","vocab":["envelope"]}
+{"input":"will you return the guitar tonight","gold":"request","group":"test-r-tonight","vocab":["guitar"]}
+{"input":"could someone check the blanket?","gold":"request","group":"test-r-someone","vocab":["blanket"]}
+{"input":"Empty the mirror and the envelope","gold":"request","group":"test-r-and","vocab":["mirror","envelope"]}
+{"input":"what happened to the scanner?","gold":"question","group":"test-q-happened","vocab":["scanner"]}
+{"input":"open the mirror and the shelf","gold":"request","group":"test-r-and","vocab":["mirror","shelf"]}
+{"input":"please make sure the backpack is dry","gold":"request","group":"test-r-sure","vocab":["backpack"]}
+{"input":"could someone clean the mirror?","gold":"request","group":"test-r-someone","vocab":["mirror"]}
+{"input":"has anyone emptied the cooler","gold":"question","group":"test-q-anyone","vocab":["cooler"]}
+{"input":"will you fix the scanner tonight","gold":"request","group":"test-r-tonight","vocab":["scanner"]}
+{"input":"are the jar and the vase new?","gold":"question","group":"test-q-both","vocab":["jar","vase"]}
+{"input":"What happened to the vase?","gold":"question","group":"test-q-happened","vocab":["vase"]}
+{"input":"Are the vase and the scanner empty","gold":"question","group":"test-q-both","vocab":["vase","scanner"]}
+{"input":"they closed the vase on friday","gold":"statement","group":"test-s-friday","vocab":["vase"]}
+{"input":"could someone close the guitar?","gold":"request","group":"test-r-someone","vocab":["guitar"]}
+{"input":"What a nice backpack you have","gold":"statement","group":"test-s-nice","vocab":["backpack"]}
+{"input":"Has anyone opened the jar","gold":"question","group":"test-q-anyone","vocab":["jar"]}
+{"input":"my blanket is missing again","gold":"statement","group":"test-s-again","vocab":["blanket"]}
+{"input":"open the jar and the radio","gold":"request","group":"test-r-and","vocab":["jar","radio"]}
+{"input":"they fixed the blanket on friday","gold":"statement","group":"test-s-friday","vocab":["blanket"]}
+{"input":"where the guitar went nobody knows","gold":"statement","group":"test-s-went","vocab":["guitar"]}
+{"input":"where the blanket went nobody knows","gold":"statement","group":"test-s-went","vocab":["blanket"]}
+{"input":"Has anyone cleaned the vase","gold":"question","group":"test-q-anyone","vocab":["vase"]}
+{"input":"what happened to the radio?","gold":"question","group":"test-q-happened","vocab":["radio"]}
+{"input":"please make sure the envelope is empty","gold":"request","group":"test-r-sure","vocab":["envelope"]}
+{"input":"Is there a mirror in the car?","gold":"question","group":"test-q-car","vocab":["mirror"]}
+{"input":"is there a toaster in the car?","gold":"question","group":"test-q-car","vocab":["toaster"]}
+{"input":"where the cooler went nobody knows","gold":"statement","group":"test-s-went","vocab":["cooler"]}
+{"input":"is there a mirror in the car?","gold":"question","group":"test-q-car","vocab":["mirror"]}
+{"input":"is there a blanket in the car","gold":"question","group":"test-q-car","vocab":["blanket"]}
+{"input":"what a nice envelope you have","gold":"statement","group":"test-s-nice","vocab":["envelope"]}
+{"input":"my shelf is empty again","gold":"statement","group":"test-s-again","vocab":["shelf"]}
+{"input":"is there a envelope in the car?","gold":"question","group":"test-q-car","vocab":["envelope"]}
+{"input":"where the jar went nobody knows","gold":"statement","group":"test-s-went","vocab":["jar"]}
+{"input":"clean the jar and the mirror","gold":"request","group":"test-r-and","vocab":["jar","mirror"]}
+{"input":"Will you check the toaster tonight","gold":"request","group":"test-r-tonight","vocab":["toaster"]}
+{"input":"Is there a toaster in the car","gold":"question","group":"test-q-car","vocab":["toaster"]}
+{"input":"what happened to the mirror","gold":"question","group":"test-q-happened","vocab":["mirror"]}
+{"input":"could someone bring the vase","gold":"request","group":"test-r-someone","vocab":["vase"]}
+{"input":"could someone charge the vase","gold":"request","group":"test-r-someone","vocab":["vase"]}
+{"input":"they opened the envelope on friday","gold":"statement","group":"test-s-friday","vocab":["envelope"]}
+{"input":"is there a mirror in the car","gold":"question","group":"test-q-car","vocab":["mirror"]}
+{"input":"they brought the scanner on friday","gold":"statement","group":"test-s-friday","vocab":["scanner"]}
+{"input":"Fix the cooler and the blanket","gold":"request","group":"test-r-and","vocab":["cooler","blanket"]}
+{"input":"What happened to the envelope?","gold":"question","group":"test-q-happened","vocab":["envelope"]}
+{"input":"My jar is cold again","gold":"statement","group":"test-s-again","vocab":["jar"]}
+{"input":"where the vase went nobody knows","gold":"statement","group":"test-s-went","vocab":["vase"]}
+{"input":"They checked the cooler on friday","gold":"statement","group":"test-s-friday","vocab":["cooler"]}
+{"input":"where the blanket went nobody knows","gold":"statement","group":"test-s-went","vocab":["blanket"]}
+{"input":"will you sign the jar tonight?","gold":"request","group":"test-r-tonight","vocab":["jar"]}
+{"input":"where the envelope went nobody knows","gold":"statement","group":"test-s-went","vocab":["envelope"]}
+{"input":"are the cooler and the scanner missing","gold":"question","group":"test-q-both","vocab":["cooler","scanner"]}
+{"input":"Will you pack the jar tonight?","gold":"request","group":"test-r-tonight","vocab":["jar"]}
+{"input":"my mirror is cold again","gold":"statement","group":"test-s-again","vocab":["mirror"]}
+{"input":"please make sure the toaster is ready","gold":"request","group":"test-r-sure","vocab":["toaster"]}
+{"input":"where the mirror went nobody knows","gold":"statement","group":"test-s-went","vocab":["mirror"]}
+{"input":"my vase is full again","gold":"statement","group":"test-s-again","vocab":["vase"]}
+{"input":"could someone check the cooler","gold":"request","group":"test-r-someone","vocab":["cooler"]}
+{"input":"could someone fix the shelf","gold":"request","group":"test-r-someone","vocab":["shelf"]}
+{"input":"is there a vase in the car?","gold":"question","group":"test-q-car","vocab":["vase"]}
+{"input":"my radio is late again","gold":"statement","group":"test-s-again","vocab":["radio"]}
+{"input":"could someone empty the cooler","gold":"request","group":"test-r-someone","vocab":["cooler"]}
+{"input":"Could someone check the radio?","gold":"request","group":"test-r-someone","vocab":["radio"]}
+{"input":"sign the radio and the jar","gold":"request","group":"test-r-and","vocab":["radio","jar"]}
+{"input":"could someone check the cooler?","gold":"request","group":"test-r-someone","vocab":["cooler"]}
+{"input":"they brought the toaster on friday","gold":"statement","group":"test-s-friday","vocab":["toaster"]}
+{"input":"Is there a shelf in the car","gold":"question","group":"test-q-car","vocab":["shelf"]}
+{"input":"where the shelf went nobody knows","gold":"statement","group":"test-s-went","vocab":["shelf"]}
+{"input":"my cooler is open again","gold":"statement","group":"test-s-again","vocab":["cooler"]}
+{"input":"has anyone emptied the guitar","gold":"question","group":"test-q-anyone","vocab":["guitar"]}
+{"input":"my envelope is ready again","gold":"statement","group":"test-s-again","vocab":["envelope"]}
+{"input":"Please make sure the guitar is clean","gold":"request","group":"test-r-sure","vocab":["guitar"]}
+{"input":"could someone pack the cooler","gold":"request","group":"test-r-someone","vocab":["cooler"]}
+{"input":"are the cooler and the shelf full?","gold":"question","group":"test-q-both","vocab":["cooler","shelf"]}
+{"input":"will you wash the shelf tonight?","gold":"request","group":"test-r-tonight","vocab":["shelf"]}
+{"input":"Check the backpack and the scanner","gold":"request","group":"test-r-and","vocab":["backpack","scanner"]}
+{"input":"is there a jar in the car","gold":"question","group":"test-q-car","vocab":["jar"]}
+{"input":"is there a backpack in the car","gold":"question","group":"test-q-car","vocab":["backpack"]}
+{"input":"what a nice radio you have","gold":"statement","group":"test-s-nice","vocab":["radio"]}
+{"input":"what a nice shelf you have","gold":"statement","group":"test-s-nice","vocab":["shelf"]}
+{"input":"what a nice radio you have","gold":"statement","group":"test-s-nice","vocab":["radio"]}
+{"input":"please make sure the shelf is late","gold":"request","group":"test-r-sure","vocab":["shelf"]}
+{"input":"Will you pack the jar tonight","gold":"request","group":"test-r-tonight","vocab":["jar"]}
+{"input":"where the cooler went nobody knows","gold":"statement","group":"test-s-went","vocab":["cooler"]}
+{"input":"send the jar and the mirror","gold":"request","group":"test-r-and","vocab":["jar","mirror"]}
+{"input":"has anyone brought the toaster","gold":"question","group":"test-q-anyone","vocab":["toaster"]}
+{"input":"could someone empty the blanket","gold":"request","group":"test-r-someone","vocab":["blanket"]}
+{"input":"is there a toaster in the car","gold":"question","group":"test-q-car","vocab":["toaster"]}
+{"input":"please make sure the toaster is dry","gold":"request","group":"test-r-sure","vocab":["toaster"]}
+{"input":"what happened to the jar","gold":"question","group":"test-q-happened","vocab":["jar"]}
+{"input":"Sign the blanket and the toaster","gold":"request","group":"test-r-and","vocab":["blanket","toaster"]}
+{"input":"Is there a mirror in the car","gold":"question","group":"test-q-car","vocab":["mirror"]}
+{"input":"Are the backpack and the mirror heavy?","gold":"question","group":"test-q-both","vocab":["backpack","mirror"]}
+{"input":"Bring the blanket and the envelope","gold":"request","group":"test-r-and","vocab":["blanket","envelope"]}
+{"input":"are the shelf and the scanner full","gold":"question","group":"test-q-both","vocab":["shelf","scanner"]}
+{"input":"Is there a mirror in the car","gold":"question","group":"test-q-car","vocab":["mirror"]}
+{"input":"has anyone signed the vase","gold":"question","group":"test-q-anyone","vocab":["vase"]}
+{"input":"my mirror is missing again","gold":"statement","group":"test-s-again","vocab":["mirror"]}
+{"input":"they fixed the radio on friday","gold":"statement","group":"test-s-friday","vocab":["radio"]}
+{"input":"where the shelf went nobody knows","gold":"statement","group":"test-s-went","vocab":["shelf"]}
+{"input":"Will you check the radio tonight?","gold":"request","group":"test-r-tonight","vocab":["radio"]}
+{"input":"could someone wash the cooler?","gold":"request","group":"test-r-someone","vocab":["cooler"]}
+{"input":"what a nice vase you have","gold":"statement","group":"test-s-nice","vocab":["vase"]}
+{"input":"are the guitar and the backpack clean","gold":"question","group":"test-q-both","vocab":["guitar","backpack"]}
+{"input":"is there a guitar in the car","gold":"question","group":"test-q-car","vocab":["guitar"]}
+{"input":"They printed the shelf on friday","gold":"statement","group":"test-s-friday","vocab":["shelf"]}
+{"input":"what happened to the toaster?","gold":"question","group":"test-q-happened","vocab":["toaster"]}
+{"input":"my cooler is open again","gold":"statement","group":"test-s-again","vocab":["cooler"]}
+{"input":"will you close the radio tonight?","gold":"request","group":"test-r-tonight","vocab":["radio"]}
+{"input":"will you wash the vase tonight","gold":"request","group":"test-r-tonight","vocab":["vase"]}
+{"input":"please make sure the guitar is missing","gold":"request","group":"test-r-sure","vocab":["guitar"]}
+{"input":"they packed the guitar on friday","gold":"statement","group":"test-s-friday","vocab":["guitar"]}
+{"input":"what a nice radio you have","gold":"statement","group":"test-s-nice","vocab":["radio"]}
+{"input":"My envelope is open again","gold":"statement","group":"test-s-again","vocab":["envelope"]}
+{"input":"could someone charge the scanner","gold":"request","group":"test-r-someone","vocab":["scanner"]}
+{"input":"what a nice envelope you have","gold":"statement","group":"test-s-nice","vocab":["envelope"]}
+{"input":"What happened to the mirror","gold":"question","group":"test-q-happened","vocab":["mirror"]}
+{"input":"return the envelope and the toaster","gold":"request","group":"test-r-and","vocab":["envelope","toaster"]}
+{"input":"could someone sign the blanket?","gold":"request","group":"test-r-someone","vocab":["blanket"]}
+{"input":"they charged the vase on friday","gold":"statement","group":"test-s-friday","vocab":["vase"]}
+{"input":"what a nice toaster you have","gold":"statement","group":"test-s-nice","vocab":["toaster"]}
+{"input":"are the guitar and the scanner new?","gold":"question","group":"test-q-both","vocab":["guitar","scanner"]}
+{"input":"has anyone moved the blanket","gold":"question","group":"test-q-anyone","vocab":["blanket"]}
+{"input":"where the radio went nobody knows","gold":"statement","group":"test-s-went","vocab":["radio"]}
+{"input":"what happened to the shelf","gold":"question","group":"test-q-happened","vocab":["shelf"]}
+{"input":"could someone clean the mirror","gold":"request","group":"test-r-someone","vocab":["mirror"]}
+{"input":"Has anyone packed the guitar?","gold":"question","group":"test-q-anyone","vocab":["guitar"]}
+{"input":"what happened to the jar?","gold":"question","group":"test-q-happened","vocab":["jar"]}
+{"input":"where the vase went nobody knows","gold":"statement","group":"test-s-went","vocab":["vase"]}
+{"input":"Where the toaster went nobody knows","gold":"statement","group":"test-s-went","vocab":["toaster"]}
+{"input":"is there a scanner in the car","gold":"question","group":"test-q-car","vocab":["scanner"]}
+{"input":"what happened to the guitar?","gold":"question","group":"test-q-happened","vocab":["guitar"]}
+{"input":"is there a mirror in the car?","gold":"question","group":"test-q-car","vocab":["mirror"]}
+{"input":"what happened to the blanket?","gold":"question","group":"test-q-happened","vocab":["blanket"]}
+{"input":"has anyone labelled the scanner","gold":"question","group":"test-q-anyone","vocab":["scanner"]}
+{"input":"my jar is new again","gold":"statement","group":"test-s-again","vocab":["jar"]}
+{"input":"will you bring the backpack tonight","gold":"request","group":"test-r-tonight","vocab":["backpack"]}
+{"input":"They signed the jar on friday","gold":"statement","group":"test-s-friday","vocab":["jar"]}
+{"input":"Has anyone moved the cooler","gold":"question","group":"test-q-anyone","vocab":["cooler"]}
+{"input":"what happened to the envelope?","gold":"question","group":"test-q-happened","vocab":["envelope"]}
+{"input":"where the scanner went nobody knows","gold":"statement","group":"test-s-went","vocab":["scanner"]}
+{"input":"could someone charge the radio","gold":"request","group":"test-r-someone","vocab":["radio"]}
+{"input":"please make sure the shelf is full","gold":"request","group":"test-r-sure","vocab":["shelf"]}
+{"input":"please make sure the radio is missing","gold":"request","group":"test-r-sure","vocab":["radio"]}
+{"input":"please make sure the mirror is full","gold":"request","group":"test-r-sure","vocab":["mirror"]}
+{"input":"what happened to the cooler","gold":"question","group":"test-q-happened","vocab":["cooler"]}
+{"input":"they sent the radio on friday","gold":"statement","group":"test-s-friday","vocab":["radio"]}
+{"input":"Are the guitar and the jar clean","gold":"question","group":"test-q-both","vocab":["guitar","jar"]}
+{"input":"my envelope is cold again","gold":"statement","group":"test-s-again","vocab":["envelope"]}
+{"input":"are the scanner and the shelf empty?","gold":"question","group":"test-q-both","vocab":["scanner","shelf"]}
+{"input":"Return the scanner and the vase","gold":"request","group":"test-r-and","vocab":["scanner","vase"]}
+{"input":"what happened to the mirror?","gold":"question","group":"test-q-happened","vocab":["mirror"]}
+{"input":"Please make sure the vase is dry","gold":"request","group":"test-r-sure","vocab":["vase"]}
+{"input":"they packed the backpack on friday","gold":"statement","group":"test-s-friday","vocab":["backpack"]}
+{"input":"is there a shelf in the car?","gold":"question","group":"test-q-car","vocab":["shelf"]}
+{"input":"where the shelf went nobody knows","gold":"statement","group":"test-s-went","vocab":["shelf"]}
+{"input":"my backpack is heavy again","gold":"statement","group":"test-s-again","vocab":["backpack"]}
+{"input":"my scanner is open again","gold":"statement","group":"test-s-again","vocab":["scanner"]}
+{"input":"could someone empty the toaster?","gold":"request","group":"test-r-someone","vocab":["toaster"]}
+{"input":"empty the guitar and the vase","gold":"request","group":"test-r-and","vocab":["guitar","vase"]}
+{"input":"is there a toaster in the car?","gold":"question","group":"test-q-car","vocab":["toaster"]}
+{"input":"what a nice radio you have","gold":"statement","group":"test-s-nice","vocab":["radio"]}
+{"input":"are the toaster and the blanket full","gold":"question","group":"test-q-both","vocab":["toaster","blanket"]}
+{"input":"what a nice shelf you have","gold":"statement","group":"test-s-nice","vocab":["shelf"]}

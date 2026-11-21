@@ -204,6 +204,15 @@ importers:
         specifier: ^0.6.2
         version: 0.6.2
 
+  examples/pooled:
+    devDependencies:
+      gpu-engine:
+        specifier: workspace:*
+        version: link:../..
+      webgpu:
+        specifier: ^0.6.2
+        version: 0.6.2
+
   examples/tag:
     devDependencies:
       gpu-engine:
