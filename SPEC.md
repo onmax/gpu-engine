@@ -450,6 +450,38 @@ Every string `promote` prints or writes after the read, error messages included,
 
 Verify cannot re-measure the test scores without a read, so it checks that the report, `gate.json` and the generated files agree on them. An edit to all of them together shows only in the repository history.
 
+### Doctor
+
+`gpu-engine doctor` runs every check that needs no training and no test read. It prints each finding with its code, why and fix, a `pass` or `note` line for every check that has nothing to report, and exits 1 on any finding, 0 when there is none.
+
+| Check                                                                                                                                                                                                                                                                                             | Runs when                                                | Code                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The model and eval files load, with the definition-time checks (section 5)                                                                                                                                                                                                                        | Always. A package that does not load stops here          | `PROJECT_*`, `DEFINE_*`                                                                                                                                                    |
+| The level 1 scan                                                                                                                                                                                                                                                                                  | Always                                                   | `DATA_TEST_READ`                                                                                                                                                           |
+| The section 7 data checks, the lock included, with a digest of the test set                                                                                                                                                                                                                       | Always                                                   | `DATA_*`                                                                                                                                                                   |
+| `gate.json` parses                                                                                                                                                                                                                                                                                | The file exists                                          | `GATE_FILE_INVALID`                                                                                                                                                        |
+| The Brotli bytes of the promoted weights are within `budgets.brotliBytes`                                                                                                                                                                                                                         | `weights/<name>.bin` exists                              | `BUDGET_BYTES_EXCEEDED`                                                                                                                                                    |
+| The report agrees with the package: it parses, the model file hashes to its `definition`, the weights file has its SHA-256 and sizes, the lock has its data hashes, `gate.json` has its level and promoted entry, `reads.jsonl` its read count, and the generated files regenerate byte-identical | `report.json` exists, or `gate.json` records a promotion | `VERIFY_REPORT_INVALID`, `WEIGHTS_DEFINITION_MISMATCH`, `VERIFY_WEIGHTS_CHANGED`, `DATA_HASH_CHANGED`, `VERIFY_SCORE_CHANGED`, `VERIFY_READS_MISSING`, `VERIFY_FILE_STALE` |
+| The ship checks (Ship)                                                                                                                                                                                                                                                                            | The package has a `dist/` folder                         | `SHIP_*`                                                                                                                                                                   |
+| The level 3 checks (section 7)                                                                                                                                                                                                                                                                    | `gate.json` is at level 3                                | The level 3 codes                                                                                                                                                          |
+
+Doctor writes no data file and no lock entry, and runs no generator: the only file it changes is `reads.jsonl`, where the guard's digest appends its `digest` row like every other guard call. It calls no function the package supplies (no metric, decode, baseline or generator), so no package code sees any row (section 8). That is why it does not re-score dev; `promote --verify` does.
+
+A fresh package passes. A set whose folder holds no file at all, in a package whose `defineDataset` declares generators, is not missing: doctor prints a note that `loop` will generate it and reports no `DATA_SET_MISSING` for it. A set without an entry in `data.lock.json` gets a note that `loop` records it once every check passes. A check this version cannot run yet is skipped with a note, never a crash.
+
+### Inspect
+
+`gpu-engine inspect "<text>"` shows what the model does with one input, in this order:
+
+1. The tokens of `tokenize(text)` with their offsets, and how many fall after `input.max`.
+2. The feature rows of each kept token, per feature row in definition order: the embedding row of each slot, `-` for an empty one.
+3. The raw output: the logits the forward pass returns, one per label for each token of a `tag` head, one per label or output for a `pooled` head, one per table row for a `retrieve` head.
+4. The decoded result: the head output and `decode(output, text)`, or the head output alone when the eval has no `decode`.
+5. The backend that ran.
+6. The reason that chose it.
+
+It runs `weights/<name>.bin` when the package has promoted weights; without them it runs the candidate from the last `loop` and prints a note that nothing is promoted, and without either it exits 1 with `PROMOTE_CANDIDATE_MISSING`. It loads the file with `loadModel(bytes, { backend: 'auto', definition })` and no WebGPU entry point, so in Node the reason names `auto` rule 1 and the CPU runs; weights trained from another definition are `WEIGHTS_DEFINITION_MISMATCH`. The text runs with every flag off. A `retrieve` model scores against the rows of `table`. Inspect opens no data file but the table and takes no digest: the test set is not touched and `reads.jsonl` gets no row. It exits 0 when the run succeeds and 1 with the run's error otherwise.
+
 ## 7. Data splits and enforcement
 
 Every model has three sets:
@@ -665,7 +697,7 @@ API style rules:
 - `defineX()` functions are plain functions. They know nothing about the host app.
 - The public surface stays small.
 - Results are `[error, data]` and never throw at run time. Definition errors throw at define time.
-- Diagnostic codes are named `<PREFIX>_<WHAT_FAILED>`, for example `DATA_SPLIT_OVERLAP`. Each has a why and a fix, registered in `src/errors.ts`.
+- Diagnostic codes are named `<PREFIX>_<WHAT_FAILED>`, for example `DATA_SPLIT_OVERLAP`. Each has a why and a fix, registered in `src/errors.ts`. `docs/diagnostics.md` lists every code with its why and fix; `pnpm docs:diagnostics` writes it from the registry, and a test fails when the two differ.
 - Types are inferred from the definition. The labels of a head type the result.
 - `inspect` shows what would happen before or after it happens.
 

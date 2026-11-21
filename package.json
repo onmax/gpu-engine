@@ -50,7 +50,8 @@
     "validate": "pnpm build && publint --strict",
     "test:gpu": "GPU_ENGINE_GPU=1 vp test run test/gpu",
     "milestones": "node scripts/milestones.ts",
-    "leak": "node scripts/leak.ts"
+    "leak": "node scripts/leak.ts",
+    "docs:diagnostics": "node scripts/diagnostics.ts"
   },
   "devDependencies": {
     "@types/node": "catalog:build",

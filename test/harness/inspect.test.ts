@@ -1,0 +1,167 @@
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { main } from '../../src/cli/main.ts'
+
+/** Every open of a file inside a `data/test` folder. */
+const { testOpens, record } = vi.hoisted(() => {
+  const opens: string[] = []
+  return {
+    testOpens: opens,
+    record: (path: unknown) => {
+      if (String(path).split(/[\\/]/u).join('/').includes('/data/test/')) opens.push(String(path))
+    },
+  }
+})
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  return {
+    ...actual,
+    readFile: ((path: Parameters<typeof actual.readFile>[0], ...rest: unknown[]) => {
+      record(path)
+      return Reflect.apply(actual.readFile, undefined, [path, ...rest])
+    }) as typeof actual.readFile,
+    open: ((path: Parameters<typeof actual.open>[0], ...rest: unknown[]) => {
+      record(path)
+      return Reflect.apply(actual.open, undefined, [path, ...rest])
+    }) as typeof actual.open,
+  }
+})
+
+const fixture = join(import.meta.dirname, '../fixtures/project-tag')
+const temps: string[] = []
+
+async function copyOf(source: string, child = ''): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'gpu-engine-inspect-'))
+  temps.push(dir)
+  await cp(source, dir, { recursive: true })
+  return join(dir, child)
+}
+
+async function cli(dir: string, ...argv: string[]) {
+  const out: string[] = []
+  const err: string[] = []
+  const code = await main(argv, { cwd: dir, print: (line) => out.push(line), printError: (line) => err.push(line) })
+  return { code, out: out.join('\n'), err: err.join('\n') }
+}
+
+async function readsLog(dir: string): Promise<string> {
+  try {
+    return await readFile(join(dir, 'reads.jsonl'), 'utf8')
+  } catch {
+    return ''
+  }
+}
+
+/** The six parts SPEC.md section 6 (Inspect) lists, in order. */
+const parts = [
+  /^tokens: \d+ \(input\.max 16\)$/mu,
+  /^feature rows: 4 slots per token \(shape 2, hash\(64, k 2\) 2\)/mu,
+  /^raw output: \d+ logits, one per label \(number, name, other\)/mu,
+  /^decoded result: \[/mu,
+  /^backend: cpu$/mu,
+  /^reason: auto chose cpu by the rule "no WebGPU entry point"/mu,
+]
+
+function expectSixParts(out: string): void {
+  let from = 0
+  for (const part of parts) {
+    const match = part.exec(out.slice(from))
+    expect(match, String(part)).not.toBeNull()
+    from += (match?.index ?? 0) + 1
+  }
+}
+
+const text = 'Marta baked 2 loaves'
+
+let candidate = ''
+let promoted = ''
+let poison = ''
+
+beforeAll(async () => {
+  candidate = await copyOf(fixture)
+  expect((await cli(candidate, 'loop')).code).toBe(0)
+  promoted = await copyOf(candidate)
+  expect((await cli(promoted, 'promote')).code).toBe(0)
+  poison = await copyOf(fixture, 'poison')
+  expect((await cli(poison, 'loop')).code).toBe(0)
+}, 120_000)
+
+beforeEach(() => {
+  testOpens.length = 0
+})
+
+afterAll(async () => {
+  await Promise.all(temps.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
+})
+
+describe('gpu-engine inspect', () => {
+  it('prints the tokens, feature rows, raw output, decoded result, backend and reason of the promoted weights', async () => {
+    const { code, out, err } = await cli(promoted, 'inspect', text)
+    expect(err).toBe('')
+    expect(code).toBe(0)
+    expectSixParts(out)
+    expect(out).toContain('weights: weights/project-tag.bin (promoted, ')
+    expect(out).not.toContain('nothing is promoted')
+    expect(out).toMatch(/^ {2}0 {2}"Marta" {3}0-5$/mu)
+    expect(out).toMatch(/^ {2}0 {2}"Marta" {3}shape \[2, 11\] {2}hash\(64, k 2\) \[\d+, \d+\]$/mu)
+    expect(out).toMatch(/^ {2}2 {2}"2" {7}number -?\d+\.\d{4} {2}name -?\d+\.\d{4} {2}other -?\d+\.\d{4}$/mu)
+    expect(out).toMatch(/^head output: \["(number|name|other)"(,"(number|name|other)"){3}\]$/mu)
+  })
+
+  it('runs the candidate with a note when nothing is promoted', async () => {
+    const { code, out } = await cli(candidate, 'inspect', text)
+    expect(code).toBe(0)
+    expectSixParts(out)
+    expect(out).toContain('weights: .gpu-engine/candidate.bin (')
+    expect(out).toContain('note: nothing is promoted (weights/project-tag.bin does not exist)')
+  })
+
+  it('DATA_TEST_READ: on the poison fixture it prints all six parts, opens no test file and logs no read', async () => {
+    const before = await readsLog(poison)
+    const { code, out, err } = await cli(poison, 'inspect', text)
+    expect(err).toBe('')
+    expect(code).toBe(0)
+    expectSixParts(out)
+    expect(out).not.toMatch(/POISON/u)
+    expect(testOpens).toEqual([])
+    expect(await readsLog(poison)).toBe(before)
+  })
+
+  it('says how many tokens fall after input.max and shows output for the first max only', async () => {
+    const long = Array.from({ length: 20 }, () => 'word').join(' ')
+    const { code, out } = await cli(promoted, 'inspect', long)
+    expect(code).toBe(0)
+    expect(out).toContain('tokens: 20 (input.max 16)')
+    expect(out).toContain('  4 more after input.max: no feature rows and no output')
+    expect(out).toContain('raw output: 48 logits, one per label (number, name, other) for each of 16 tokens')
+  })
+
+  it('runs empty text and prints an empty result', async () => {
+    const { code, out } = await cli(promoted, 'inspect', '')
+    expect(code).toBe(0)
+    expect(out).toContain('tokens: 0 (input.max 16)')
+    expect(out).toContain('decoded result: []')
+  })
+
+  it('exits 1 with PROMOTE_CANDIDATE_MISSING without weights, after the tokens and feature rows', async () => {
+    const dir = await copyOf(fixture)
+    const { code, out, err } = await cli(dir, 'inspect', text)
+    expect(code).toBe(1)
+    expect(out).toMatch(/^tokens: 4 /mu)
+    expect(out).toMatch(/^feature rows: /mu)
+    expect(err).toMatch(/^PROMOTE_CANDIDATE_MISSING: /u)
+  })
+
+  it('exits 1 with WEIGHTS_DEFINITION_MISMATCH when the model file changed after promotion', async () => {
+    const dir = await copyOf(promoted)
+    const path = join(dir, 'tag.model.ts')
+    await writeFile(path, (await readFile(path, 'utf8')).replace("l.dense(8, 'relu')", "l.dense(6, 'relu')"))
+    const { code, out, err } = await cli(dir, 'inspect', text)
+    expect(code).toBe(1)
+    expect(out).toMatch(/^reason: the model did not load: WEIGHTS_DEFINITION_MISMATCH/mu)
+    expect(err).toMatch(/^WEIGHTS_DEFINITION_MISMATCH: /u)
+  })
+})

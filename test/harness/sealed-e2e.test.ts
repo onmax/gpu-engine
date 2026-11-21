@@ -141,8 +141,8 @@ afterAll(async () => {
 const others: [string[], 'pass' | 'stub'][] = [
   [['loop', '--log', 'poison'], 'pass'],
   [['promote', '--verify'], 'pass'],
-  [['doctor'], 'stub'],
-  [['inspect', 'Marta baked 2 loaves'], 'stub'],
+  [['doctor'], 'pass'],
+  [['inspect', 'Marta baked 2 loaves'], 'pass'],
   [['parity'], 'stub'],
 ]
 
@@ -158,7 +158,7 @@ describe('DATA_TEST_READ: only promote reads the test set, end to end through th
         expect(err).toBe('')
         expect(code).toBe(0)
       } else {
-        // Not built yet (doctor, inspect: H6; parity: P0). Once built, they must pass here like loop and verify.
+        // Not built yet (parity: P0). Once built, it must pass here like the others.
         expect(err).toMatch(/^not implemented: /u)
       }
       expect(`${out}\n${err}`).not.toMatch(/POISON|DATA_ROW_INVALID/u)
@@ -195,7 +195,7 @@ describe('DATA_TEST_READ: only promote reads the test set, end to end through th
     expect(opened).toEqual({
       'loop --log poison': ['digestSealed'],
       'promote --verify': ['digestSealed'],
-      doctor: [],
+      doctor: ['digestSealed'],
       'inspect Marta baked 2 loaves': [],
       parity: [],
       promote: ['digestSealed', 'readSealed'],

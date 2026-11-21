@@ -34,22 +34,23 @@ describe('dispatch', () => {
   it.each([
     [['new', 'demo', '--head', 'tag'], 'N1'],
     [['parity'], 'P0'],
-    [['inspect', 'some input'], 'H6'],
-    [['doctor', '--dir=models/demo'], 'H6'],
   ])('%j reaches the harness command', async (argv, unit) => {
     const { code, err } = await cli(...argv)
     expect(code).toBe(1)
     expect(err).toBe(`not implemented: ${unit}`)
   })
 
-  it.each([['loop', '--log', 'hidden 12'], ['promote'], ['promote', '--verify']])(
-    'runs %j in the package folder, which reports PROJECT_FILE_MISSING without a model file',
-    async (...argv) => {
-      const { code, err } = await cli(...argv)
-      expect(code).toBe(1)
-      expect(err).toMatch(/^PROJECT_FILE_MISSING: /)
-    },
-  )
+  it.each([
+    ['loop', '--log', 'hidden 12'],
+    ['promote'],
+    ['promote', '--verify'],
+    ['inspect', 'some input'],
+    ['doctor', '--dir=models/demo'],
+  ])('runs %j in the package folder, which reports PROJECT_FILE_MISSING without a model file', async (...argv) => {
+    const { code, err } = await cli(...argv)
+    expect(code).toBe(1)
+    expect(err).toMatch(/^PROJECT_FILE_MISSING: /)
+  })
 
   it('reports CLI_COMMAND_UNKNOWN', async () => {
     const { code, err } = await cli('train')
