@@ -2,16 +2,16 @@
   "train": {
     "files": {
       "data/train/main.jsonl": {
-        "sha256": "b316c3704c336aab792ec4b2e557fa4d9cbe73a323ca2b711c3ff8fa40862f79",
-        "examples": 1200
+        "sha256": "323373483250b023f6ccd70dde99aa0c92cef7e826b5ae38f2c1442647c085ea",
+        "examples": 2400
       }
     }
   },
   "dev": {
     "files": {
       "data/dev/main.jsonl": {
-        "sha256": "5ad7c784b24b361b632404d199a1ab7539f0104be8fa92f8209b028879de64ae",
-        "examples": 300
+        "sha256": "4f275aa1da78fe07002574bc3567875f106bab4b06d6c8a6d8609d2a239e9385",
+        "examples": 600
       }
     }
   },

@@ -18,3 +18,5 @@
 {"at":"2026-11-21T18:02:38.244Z","kind":"digest","command":"doctor","commit":"36e92fadd878261b6edfc45e3b2251a4a31c8ad9","files":["data/test/main.jsonl"],"examples":300,"outcome":"ok"}
 {"at":"2026-11-21T18:23:45.435Z","kind":"digest","command":"promote","commit":"8d99e9dd6945681aa2bb0a983a00a64660bf2421","files":["data/test/main.jsonl"],"examples":300,"outcome":"ok"}
 {"at":"2026-11-21T18:26:05.430Z","kind":"digest","command":"loop","commit":"7e6de9fca23412225ea05c5dfa904f5b5483d8b3","files":["data/test/main.jsonl"],"examples":600,"outcome":"ok"}
+{"at":"2026-11-21T18:27:26.164Z","kind":"digest","command":"loop","commit":"9334e570078699107a909075d754fbc49d9cbdce","files":["data/test/main.jsonl"],"examples":600,"outcome":"ok"}
+{"at":"2026-11-21T18:27:37.159Z","kind":"digest","command":"loop","commit":"9334e570078699107a909075d754fbc49d9cbdce","files":["data/test/main.jsonl"],"examples":600,"outcome":"ok"}

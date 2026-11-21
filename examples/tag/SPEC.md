@@ -16,7 +16,7 @@ The model is a `tag` head: one label per token, `amount`, `from`, `to` or `none`
 
 ## Data
 
-`unit-phrases.eval.ts` generates three sets with a fixed seed the first time `gpu-engine loop` runs: train (1,200 rows), dev (300) and the sealed test set (600). Every row carries `expect`, the result it should decode to.
+`unit-phrases.eval.ts` generates three sets with a fixed seed the first time `gpu-engine loop` runs: train (2,400 rows), dev (600) and the sealed test set (600). Every row carries `expect`, the result it should decode to.
 
 - Groups are sentence frames, such as `how many {to} in {amount} {from}`. No frame is shared between sets: dev and test are written in frames the model never trained on.
 - Each set has its own unit words, recorded in the row's `vocab`. Train converts metres, kilograms, litres and the like; dev and test use units the model never saw, so it has to find the units from the words around them: after a number, after `to`, `in` or `into`, after `how many`.
@@ -60,3 +60,5 @@ The protocol, in this order, each step its own commit:
 5. The repository README reports both attempts' test tables.
 
 There is one promotion in attempt 2 and no third attempt. Both attempts' results are reported, whatever attempt 2 scores. `reads.jsonl` and `tries.jsonl` keep every attempt 1 row.
+
+Disclosure: the test generator is code in this repository, and the worker who wrote the train and dev frames saw the test frames and unit words it holds (never the test rows). Train and dev frames were written from the kinds of variation listed in step 3; none copies a test frame, and the vocabulary check keeps their unit words apart.
