@@ -87,6 +87,14 @@ const levelNames: Readonly<Record<SealLevel, string>> = {
 }
 
 const softwareAdapters = /llvmpipe|lavapipe|swiftshader|softpipe|\bwarp\b|software/iu
+/** Software rasterizers by name, looked up in this order, so `mesa software llvmpipe` is named `llvmpipe`. */
+const softwareNames = ['llvmpipe', 'lavapipe', 'swiftshader', 'softpipe', 'warp']
+
+/** `software adapter (llvmpipe)` for a known software rasterizer, else `software adapter`. */
+function softwareLabel(adapter: string): string {
+  const name = softwareNames.find((candidate) => new RegExp(`\\b${candidate}\\b`, 'iu').test(adapter))
+  return name === undefined ? 'software adapter' : `software adapter (${name})`
+}
 
 function paritySection(report: Report, parity: ParityFile | null): string[] {
   if (parity === null) {
@@ -95,13 +103,14 @@ function paritySection(report: Report, parity: ParityFile | null): string[] {
     ]
   }
   const software = softwareAdapters.test(parity.adapter)
-  const adapter = `the WebGPU adapter ${code(parity.adapter)}${software ? ', a software adapter' : ''}`
+  const label = softwareLabel(parity.adapter)
+  const adapter = `the WebGPU adapter ${code(parity.adapter)}${software ? `, a ${label}` : ''}`
   return [
     `Measured on ${parity.date} for weights SHA-256 ${code(report.weights.sha256)}.`,
     '',
     `- Trainer and CPU: ${parity.trainerCpu} (one forward pass).`,
     `- CPU and WGSL on ${adapter}: largest logit difference ${parity.maxDifference.toExponential(2)} (tolerance ${parity.tolerance.toExponential(2)}), decoded results differ on ${parity.decodeDiffers} of ${parity.fixtures} fixtures.`,
-    ...(software ? ['- Parity and speed figures here are from a software adapter, not a GPU.'] : []),
+    ...(software ? [`- Parity and speed figures here are from a ${label}, not a GPU.`] : []),
     `- Real GPU: ${parity.realGpu}.`,
     `- Real browser: ${parity.realBrowser}.`,
   ]

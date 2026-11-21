@@ -91,13 +91,22 @@ describe('renderModelCard', () => {
   it('names the adapter and says the figures come from a software adapter, with real GPU and browser runs not run', () => {
     const card = renderModelCard(report, parity)
     expect(card).not.toContain('Parity has not run')
-    expect(card).toContain('the WebGPU adapter `llvmpipe (LLVM 17.0.6, 256 bits)`, a software adapter')
+    expect(card).toContain('the WebGPU adapter `llvmpipe (LLVM 17.0.6, 256 bits)`, a software adapter (llvmpipe)')
     expect(card).toContain(
       'largest logit difference 1.20e-5 (tolerance 1.00e-3), decoded results differ on 0 of 20 fixtures',
     )
-    expect(card).toContain('- Parity and speed figures here are from a software adapter, not a GPU.')
+    expect(card).toContain('- Parity and speed figures here are from a software adapter (llvmpipe), not a GPU.')
     expect(card).toContain('- Real GPU: not run.')
     expect(card).toContain('- Real browser: not run.')
+  })
+
+  it('names the software rasterizer from the adapter name that Dawn reports on lavapipe', () => {
+    const adapter = 'mesa software llvmpipe: Mesa 25.2.8 (LLVM 20.1.2)'
+    const card = renderModelCard(report, { ...parity, adapter })
+    expect(card).toContain(`the WebGPU adapter \`${adapter}\`, a software adapter (llvmpipe)`)
+    expect(card).toContain('- Parity and speed figures here are from a software adapter (llvmpipe), not a GPU.')
+    const unnamed = renderModelCard(report, { ...parity, adapter: 'Example software renderer' })
+    expect(unnamed).toContain('- Parity and speed figures here are from a software adapter, not a GPU.')
   })
 
   it('does not call a hardware adapter a software one', () => {
