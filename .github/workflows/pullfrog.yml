@@ -42,7 +42,7 @@ jobs:
             --data "$(jq -nc --arg model "$OPENAI_COMPATIBLE_MODEL" \
               '{model: $model, messages: [{role: "user", content: "Reply with exactly PROXY_OK."}], max_tokens: 32, stream: false}')" \
             "$OPENAI_COMPATIBLE_BASE_URL/chat/completions")
-          jq -e '.choices[0].message.content | contains("PROXY_OK")' <<< "$response" > /dev/null
+          jq -e '[.. | objects | .message?.content? | strings] | any(contains("PROXY_OK"))' <<< "$response" > /dev/null
       - name: Run agent
         uses: pullfrog/pullfrog@3c58d31073422cc1b9573f58b5dbadb7a4914715 # v0.1.123
         with:
