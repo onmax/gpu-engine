@@ -20,6 +20,7 @@ The model is a `tag` head: one label per token, `amount`, `from`, `to` or `none`
 
 - Groups are sentence frames, such as `how many {to} in {amount} {from}`. No frame is shared between sets: dev and test are written in frames the model never trained on.
 - Each set has its own unit words, recorded in the row's `vocab`. Train converts metres, kilograms, litres and the like; dev and test use units the model never saw, so it has to find the units from the words around them: after a number, after `to`, `in` or `into`, after `how many`.
+- Train only: half of its units and frame words (other than `to`, `in`, `into`, `how`, `many`, `much`) are made-up words, a made-up unit is one to three such words, and a quarter of the remaining frame words become a frequent English word from a generic list that holds no unit word of any set. So a unit is found by its place, and a common word next to a unit is not part of it.
 - Amounts are whole numbers, decimals such as `2.5` and thousands such as `1,500`. A fifth of the phrases start with a capital letter and a quarter end with `?`.
 
 ## Judged by
