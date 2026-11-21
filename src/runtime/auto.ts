@@ -1,8 +1,28 @@
-// The `auto` backend rule. Owner: W1; P0 sets the measured threshold.
+// The `auto` threshold rule (SPEC.md section 9, Backend rules). Owner: W1; P0 sets the measured threshold.
 
-import type { Availability, ModelPlan } from '../types.ts'
+import type { Availability } from '../types.ts'
 
-/** Picks the backend for `tokens` tokens and names the rule and the numbers in `reason`. */
-export function chooseBackend(_plan: ModelPlan, _tokens: number, _webgpu: boolean): Availability {
-  throw new Error('not implemented: W1')
+/**
+ * Multiply-adds per run (`macsPerToken * tokens`) from which `auto` runs on WebGPU instead of the CPU.
+ * Placeholder until P0 measures it with scripts/bench-threshold.ts and records it in docs/measurements.
+ */
+export const AUTO_WEBGPU_MIN_MACS = 1_000_000
+
+/**
+ * The threshold rule for a run of `tokens` tokens when a WebGPU device is ready: the CPU below `minMacs` multiply-adds,
+ * WebGPU from there. The reason names the rule and the numbers. The runtime passes `AUTO_WEBGPU_MIN_MACS`.
+ */
+export function chooseBackend(macsPerToken: number, tokens: number, minMacs: number): Availability {
+  const work = macsPerToken * tokens
+  const numbers = `${macsPerToken} multiply-adds per token * ${tokens} tokens = ${work}`
+  if (work < minMacs) {
+    return {
+      backend: 'cpu',
+      reason: `auto chose cpu by the rule "below the WebGPU threshold": ${numbers} < AUTO_WEBGPU_MIN_MACS = ${minMacs}`,
+    }
+  }
+  return {
+    backend: 'webgpu',
+    reason: `auto chose webgpu by the rule "at or above the WebGPU threshold": ${numbers} >= AUTO_WEBGPU_MIN_MACS = ${minMacs}`,
+  }
 }

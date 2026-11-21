@@ -151,11 +151,44 @@ describe('a model that failed to load', () => {
 })
 
 describe('backends', () => {
-  it('returns RUN_BACKEND_UNAVAILABLE for webgpu, and from every run', async () => {
+  it('returns RUN_BACKEND_UNAVAILABLE for webgpu without an entry point, and from every run', async () => {
+    vi.stubGlobal('navigator', {})
     const model = await loadModel(bytes, { backend: 'webgpu' })
     await expectRunError(model, 'RUN_BACKEND_UNAVAILABLE')
     await expectRunError(model, 'RUN_BACKEND_UNAVAILABLE')
-    expect(model.inspect().reason).toContain("backend 'webgpu' was requested")
+    expect(model.inspect()).toMatchObject({
+      backend: 'webgpu',
+      reason: expect.stringContaining('no WebGPU entry point'),
+    })
+  })
+
+  it.each([
+    ['finds no adapter', { requestAdapter: () => Promise.resolve(null) }, 'found no adapter'],
+    ['rejects', { requestAdapter: () => Promise.reject(new Error('blocked')) }, 'requestAdapter failed: blocked'],
+    [
+      'throws',
+      {
+        requestAdapter: () => {
+          throw new Error('gone')
+        },
+      },
+      'requestAdapter failed: gone',
+    ],
+  ])(
+    'returns RUN_BACKEND_UNAVAILABLE for webgpu when the entry point %s, and never throws',
+    async (_name, gpu, why) => {
+      const model = await loadUnchecked(bytes, { backend: 'webgpu', gpu })
+      await expectRunError(model, 'RUN_BACKEND_UNAVAILABLE')
+      expect(model.inspect().reason).toContain(why)
+    },
+  )
+
+  it('returns RUN_GPU_FAILED for webgpu when the device cannot be opened', async () => {
+    const adapter = { info: { vendor: 'test' }, requestDevice: () => Promise.reject(new Error('device refused')) }
+    const gpu = { requestAdapter: () => Promise.resolve(adapter) }
+    const model = await loadUnchecked(bytes, { backend: 'webgpu', gpu })
+    await expectRunError(model, 'RUN_GPU_FAILED')
+    expect(model.inspect().reason).toContain('device refused')
   })
 
   it.each([
@@ -183,13 +216,34 @@ describe('backends', () => {
     expect(tags).toHaveLength(2)
   })
 
-  it('auto picks the CPU by the rule "WebGPU backend pending" when an entry point exists', async () => {
+  it('auto picks the CPU by the rule "no WebGPU adapter" when the entry point finds none', async () => {
     const gpu = { requestAdapter: () => Promise.resolve(null) }
-    const expected = { backend: 'cpu', reason: expect.stringContaining('rule "WebGPU backend pending"') }
+    const expected = { backend: 'cpu', reason: expect.stringContaining('rule "no WebGPU adapter"') }
     expect(await Reflect.apply(availability, undefined, [{ gpu }])).toEqual(expected)
-    expect((await loadUnchecked(bytes, { backend: 'auto', gpu })).inspect()).toMatchObject(expected)
     vi.stubGlobal('navigator', { gpu })
     expect(await availability()).toEqual(expected)
+  })
+
+  it('auto stays on the CPU below the threshold at input.max without opening a device', async () => {
+    const requestDevice = vi.fn()
+    const gpu = { requestAdapter: () => Promise.resolve({ info: {}, requestDevice }) }
+    const model = await loadUnchecked(bytes, { backend: 'auto', gpu })
+    expect(model.inspect()).toMatchObject({
+      backend: 'cpu',
+      reason: expect.stringMatching(/rule "below the WebGPU threshold": .* 8 tokens .* at input\.max/),
+    })
+    expect(requestDevice).not.toHaveBeenCalled()
+    const [error, tags] = await model.run('one two')
+    expect(error).toBeUndefined()
+    expect(tags).toHaveLength(2)
+  })
+
+  it('availability picks webgpu by the rule "WebGPU adapter found" and names the threshold', async () => {
+    const gpu = { requestAdapter: () => Promise.resolve({ info: {} }) }
+    expect(await Reflect.apply(availability, undefined, [{ gpu }])).toEqual({
+      backend: 'webgpu',
+      reason: expect.stringMatching(/rule "WebGPU adapter found": .*AUTO_WEBGPU_MIN_MACS = \d+/),
+    })
   })
 
   it('availability never rejects', async () => {

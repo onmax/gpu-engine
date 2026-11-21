@@ -488,13 +488,30 @@ model.inspect() // { backend, reason, bytes, macs }
 
 ### Backend rules
 
-| Request  | Backend                   | Reason names                                                                                                                                       |
-| -------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cpu`    | CPU                       | the request                                                                                                                                        |
-| `webgpu` | `RUN_BACKEND_UNAVAILABLE` | the request, and that this build has no WebGPU backend yet                                                                                         |
-| `auto`   | CPU                       | which rule chose the CPU: no WebGPU entry point (no `gpu` option, no `navigator.gpu`), or an entry point that this build has no WebGPU backend for |
+A WebGPU entry point is the `gpu` option, else `navigator.gpu`. In Node, `gpu` is the `webgpu` package's `create([])`, which the caller keeps referenced while the model lives. Nothing in the runtime touches a WebGPU global at import time.
 
-A WebGPU entry point is the `gpu` option, else `navigator.gpu`. When the WebGPU backend lands, `webgpu` runs on it and `auto` adds the measured threshold above as one more rule; `cpu` and the no-entry-point rule stay as written.
+| Request  | Backend                                                                | Reason names                                          |
+| -------- | ---------------------------------------------------------------------- | ----------------------------------------------------- |
+| `cpu`    | CPU                                                                    | the request                                           |
+| `webgpu` | WebGPU; `RUN_BACKEND_UNAVAILABLE` without an entry point or an adapter | the request and the adapter, or why it is unavailable |
+| `auto`   | CPU or WebGPU by the first rule that applies, in the order below       | the rule and its numbers                              |
+
+`auto` rules, in order:
+
+1. No WebGPU entry point: CPU.
+2. `macsPerToken * input.max < AUTO_WEBGPU_MIN_MACS`: CPU, without opening a device, since no run of this model can reach the threshold.
+3. The entry point finds no adapter (`no WebGPU adapter`), or the device or a pipeline fails to start (`WebGPU failed to start`): CPU.
+4. Otherwise the model opens WebGPU and picks per run: the CPU when `macsPerToken * tokens < AUTO_WEBGPU_MIN_MACS`, WebGPU from there. `inspect()` reports the latest run's choice and its numbers.
+
+`AUTO_WEBGPU_MIN_MACS` lives in `src/runtime/auto.ts`. It is a placeholder until the threshold is measured (section 10). `availability({ gpu? })` cannot see a model, so it applies rule 1 and the adapter half of rule 3, and otherwise answers WebGPU with the threshold in the reason.
+
+### WebGPU pipeline
+
+- The CPU featurizes the input (the one featurizer) and uploads the feature rows. Every op of the plan runs its WGSL passes (`wgsl(op, io)`, section 5) in one command encoder, op `k` reading op `k - 1`'s output from one of two ping-pong scratch buffers sized `input.max * maxWidth`. One readback returns the logits; the head decodes them on the CPU, as on the CPU backend.
+- The pipeline asks the op registries for each planned op's template and names no op itself, so a layer or head that ships a `wgsl` template runs on WebGPU without changes to the runtime.
+- Weights upload once at load, as the same dequantized float32 array the CPU uses. Pipelines compile at load.
+- A device or pipeline that fails at load, a validation error during a run, and a lost device are `RUN_GPU_FAILED`. After a device is lost every run on WebGPU returns `RUN_GPU_FAILED` (an `auto` run below the threshold still runs on the CPU); nothing throws.
+- WebGPU logits MUST match the CPU logits within the model's parity tolerance and decode the same. The test suite checks a whole tag model on 50 inputs within 1e-3, on a software adapter (llvmpipe); real GPU: not run, real browser: not run.
 
 ## 10. Parity
 

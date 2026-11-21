@@ -1,15 +1,18 @@
 // loadModel, availability and the internal runLogits. Never reject, never throw (SPEC.md section 9).
-// Owner: R1. W1 adds the WebGPU branches to `resolveBackend`; RH1 adds the table.
+// Owner: R1. W1 owns the backend switch (`openBackend`, `autoAvailability`); RH1 adds the table.
 
 import { diagnostic, engineError, GpuEngineError } from '../errors.ts'
 import { headForwardOps } from '../heads/index.ts'
 import { featurize } from '../kit/featurize.ts'
 import { definitionHash, kindOf, plan as planOf } from '../kit/plan.ts'
 import { decode, dequantize } from '../kit/weights.ts'
+import { AUTO_WEBGPU_MIN_MACS, chooseBackend } from './auto.ts'
 import { runCpu } from './cpu.ts'
+import { createWebGpuBackend, type WebGpuBackend } from './webgpu.ts'
 import type {
   Availability,
   AvailabilityOptions,
+  BackendRequest,
   Head,
   HeadOutput,
   Inspection,
@@ -29,11 +32,20 @@ export interface RawLogits {
   readonly count: number
 }
 
+/** How a loaded model runs: on the CPU, or on a WebGPU device, where `auto` picks per run. */
+interface Runner {
+  readonly gpu?: WebGpuBackend
+  readonly auto?: boolean
+  /** The backend of the latest run (before any run, of the load) and the rule that chose it. */
+  chosen: Availability
+}
+
 interface Ready {
   readonly ok: true
   readonly plan: ModelPlan
   readonly weights: Float32Array
-  readonly inspection: Inspection
+  readonly bytes: number
+  readonly runner: Runner
 }
 
 interface Failed {
@@ -65,42 +77,93 @@ function entryPoint(gpu: GPU | undefined): GPU | undefined {
   return typeof navigator === 'undefined' ? undefined : navigator.gpu
 }
 
-/** The `auto` rule. Each branch names the rule that chose the backend. */
-function autoBackend(gpu: GPU | undefined): Availability {
-  if (entryPoint(gpu) === undefined) {
-    return {
-      backend: 'cpu',
-      reason:
-        'auto chose cpu by the rule "no WebGPU entry point": no `gpu` option was passed and `navigator.gpu` is undefined',
-    }
-  }
-  return {
-    backend: 'cpu',
-    reason:
-      'auto chose cpu by the rule "WebGPU backend pending": a WebGPU entry point was found, and this build runs every model on the CPU until its WebGPU backend lands',
-  }
+const NO_ENTRY_POINT = 'no `gpu` option was passed and `navigator.gpu` is undefined'
+
+function autoCpu(rule: string, detail: string): Availability {
+  return { backend: 'cpu', reason: `auto chose cpu by the rule "${rule}": ${detail}` }
 }
 
-/** The backend a request runs on, or why it cannot run. */
-function resolveBackend(request: unknown, gpu: GPU | undefined): RunResult<Availability> {
-  switch (request) {
-    case 'cpu':
-      return [undefined, { backend: 'cpu', reason: "backend 'cpu' was requested" }]
-    case 'webgpu':
+/** A backend request the switch knows, or the error for any other value. */
+function checkRequest(request: unknown): RunResult<BackendRequest> {
+  if (request === 'cpu' || request === 'webgpu' || request === 'auto') return [undefined, request]
+  return [
+    diagnostic('RUN_BACKEND_UNAVAILABLE', `backend is ${describe(request)}, expected 'auto', 'webgpu' or 'cpu'`),
+    undefined,
+  ]
+}
+
+/** The backend a request runs on, with a WebGPU device when it needs one, or why it cannot run. */
+async function openBackend(
+  request: BackendRequest,
+  gpu: GPU | undefined,
+  modelPlan: ModelPlan,
+  weights: Float32Array,
+): Promise<RunResult<Runner>> {
+  if (request === 'cpu') return [undefined, { chosen: { backend: 'cpu', reason: "backend 'cpu' was requested" } }]
+  const entry = entryPoint(gpu)
+  if (request === 'webgpu') {
+    if (entry === undefined) {
       return [
         diagnostic(
           'RUN_BACKEND_UNAVAILABLE',
-          "backend 'webgpu' was requested, and this build has no WebGPU backend yet",
+          `backend 'webgpu' was requested, and there is no WebGPU entry point: ${NO_ENTRY_POINT}`,
         ),
         undefined,
       ]
-    case 'auto':
-      return [undefined, autoBackend(gpu)]
-    default:
-      return [
-        diagnostic('RUN_BACKEND_UNAVAILABLE', `backend is ${describe(request)}, expected 'auto', 'webgpu' or 'cpu'`),
-        undefined,
-      ]
+    }
+    const [error, device] = await createWebGpuBackend(entry, modelPlan, weights)
+    if (error) return [{ ...error, message: `backend 'webgpu' was requested: ${error.message}` }, undefined]
+    return [
+      undefined,
+      {
+        gpu: device,
+        chosen: { backend: 'webgpu', reason: `backend 'webgpu' was requested, running on ${device.adapter}` },
+      },
+    ]
+  }
+  if (entry === undefined) return [undefined, { chosen: autoCpu('no WebGPU entry point', NO_ENTRY_POINT) }]
+  const longest = chooseBackend(modelPlan.macsPerToken, modelPlan.maxTokens, AUTO_WEBGPU_MIN_MACS)
+  if (longest.backend === 'cpu') {
+    return [
+      undefined,
+      { chosen: { ...longest, reason: `${longest.reason}, at input.max, the most tokens a run can have` } },
+    ]
+  }
+  const [error, device] = await createWebGpuBackend(entry, modelPlan, weights)
+  if (error) {
+    const rule = error.code === 'RUN_BACKEND_UNAVAILABLE' ? 'no WebGPU adapter' : 'WebGPU failed to start'
+    return [undefined, { chosen: autoCpu(rule, `${error.code}: ${error.message}`) }]
+  }
+  return [
+    undefined,
+    {
+      gpu: device,
+      auto: true,
+      chosen: {
+        backend: 'webgpu',
+        reason: `auto opened WebGPU on ${device.adapter} and picks per run: webgpu when ${modelPlan.macsPerToken} multiply-adds per token * tokens >= AUTO_WEBGPU_MIN_MACS = ${AUTO_WEBGPU_MIN_MACS}, else cpu; no run yet`,
+      },
+    },
+  ]
+}
+
+/** The `auto` choice before a model loads: only whether WebGPU can run here. */
+async function autoAvailability(gpu: GPU | undefined): Promise<Availability> {
+  const entry = entryPoint(gpu)
+  if (entry === undefined) return autoCpu('no WebGPU entry point', NO_ENTRY_POINT)
+  let adapter: GPUAdapter | null
+  try {
+    adapter = await entry.requestAdapter()
+  } catch (error) {
+    return autoCpu(
+      'no WebGPU adapter',
+      `requestAdapter failed: ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
+  if (!adapter) return autoCpu('no WebGPU adapter', 'the WebGPU entry point found no adapter')
+  return {
+    backend: 'webgpu',
+    reason: `auto chose webgpu by the rule "WebGPU adapter found": each run still uses the CPU when the model's multiply-adds per token * tokens < AUTO_WEBGPU_MIN_MACS = ${AUTO_WEBGPU_MIN_MACS}`,
   }
 }
 
@@ -145,16 +208,16 @@ function checkDefinition(definition: ModelDefinition | undefined, hash: string):
   }
 }
 
-function load(weights: unknown, options: Partial<LoadOptions> | undefined): LoadState {
+async function load(weights: unknown, options: Partial<LoadOptions> | undefined): Promise<LoadState> {
   const settings = options ?? {}
-  const [backendError, backend] = resolveBackend(settings.backend, settings.gpu)
+  const [requestError, request] = checkRequest(settings.backend)
   let bytes = 0
   let macs = 0
   const failed = (error: RunError): Failed => ({
     ok: false,
     error,
     inspection: {
-      backend: backend?.backend ?? 'cpu',
+      backend: request === 'webgpu' ? 'webgpu' : 'cpu',
       reason: `the model did not load: ${error.code}: ${error.message}`,
       bytes,
       macs,
@@ -168,18 +231,34 @@ function load(weights: unknown, options: Partial<LoadOptions> | undefined): Load
     const modelPlan = planOf(file.definition)
     macs = modelPlan.macsPerToken
     const values = dequantize(file, modelPlan)
+    if (requestError) return failed(requestError)
+    const [backendError, runner] = await openBackend(request, settings.gpu, modelPlan, values)
     if (backendError) return failed(backendError)
-    return { ok: true, plan: modelPlan, weights: values, inspection: { ...backend, bytes, macs } }
+    return { ok: true, plan: modelPlan, weights: values, bytes, runner }
   } catch (error) {
     return failed(toRunError(error))
   }
 }
 
-function logitsOf(state: LoadState, input: ModelInput): RunResult<RawLogits> {
+function inspectionOf(state: LoadState): Inspection {
+  if (!state.ok) return state.inspection
+  return { ...state.runner.chosen, bytes: state.bytes, macs: state.plan.macsPerToken }
+}
+
+async function logitsOf(state: LoadState, input: ModelInput): Promise<RunResult<RawLogits>> {
   if (!state.ok) return [state.error, undefined]
   try {
     const rows = featurize(state.plan.definition.input, input)
-    return [undefined, { logits: runCpu(state.plan, state.weights, rows), count: rows.count }]
+    const { runner } = state
+    if (runner.gpu !== undefined && runner.auto === true) {
+      runner.chosen = chooseBackend(state.plan.macsPerToken, rows.count, AUTO_WEBGPU_MIN_MACS)
+    }
+    if (runner.gpu === undefined || runner.chosen.backend === 'cpu') {
+      return [undefined, { logits: runCpu(state.plan, state.weights, rows), count: rows.count }]
+    }
+    const [error, logits] = await runner.gpu.run(rows)
+    if (error) return [error, undefined]
+    return [undefined, { logits, count: rows.count }]
   } catch (error) {
     return [toRunError(error), undefined]
   }
@@ -214,14 +293,14 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition>(
   weights: Uint8Array | ArrayBuffer,
   options: LoadOptions<D>,
 ): Promise<Model<D>> {
-  const state = load(weights, options)
+  const state = await load(weights, options)
   // The head is the one the file carries; when `options.definition` is given it hashed the same, so it is `D`'s head.
   const isOutput = (output: HeadOutput<Head>): output is ModelOutput<D> =>
     state.ok && matchesHead(output, state.plan.definition.head)
   const model: Model<D> = {
     async run(input) {
       if (!state.ok) return [state.error, undefined]
-      const [error, raw] = logitsOf(state, input)
+      const [error, raw] = await logitsOf(state, input)
       if (error) return [error, undefined]
       try {
         const { head } = state.plan.definition
@@ -232,7 +311,7 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition>(
         return [toRunError(caught), undefined]
       }
     },
-    inspect: () => state.inspection,
+    inspect: () => inspectionOf(state),
   }
   states.set(model, state)
   return model
@@ -241,9 +320,9 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition>(
 /** Which backend `auto` would choose, and the rule that chose it, without loading anything. */
 export async function availability(options: AvailabilityOptions = {}): Promise<Availability> {
   try {
-    return autoBackend(options.gpu)
+    return await autoAvailability(options.gpu)
   } catch {
-    return autoBackend(undefined)
+    return autoAvailability(undefined)
   }
 }
 
