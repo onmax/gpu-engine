@@ -104,7 +104,10 @@ export function gradcheck<S extends OpSpec>(
   const x = shapes.input ?? Float32Array.from({ length: n * inWidth }, () => random() * 2 - 1)
 
   const plain = forward.forward(op, w, x, n)
-  if (plain.length !== n * op.outWidth) fail(`forward returned ${plain.length} values, expected ${n * op.outWidth}`)
+  // A pooled or retrieve head returns one row of `outWidth` for the whole input, every other op one per token.
+  const perInput = spec.kind === 'pooled' || spec.kind === 'retrieve'
+  const outLength = perInput ? op.outWidth : n * op.outWidth
+  if (plain.length !== outLength) fail(`forward returned ${plain.length} values, expected ${outLength}`)
   const r = Float32Array.from({ length: plain.length }, () => random() * 2 - 1)
   const loss = (output: Float32Array) => {
     let sum = 0

@@ -1,6 +1,6 @@
 # Layers
 
-The layer catalog is closed: `embed`, `conv`, `biScan`, `dense`. Each section says what the layer does, what it costs in bytes and multiply-adds, when it helps and when it does not. Widths are per token: `in` is the width the layer reads, `out` the width it writes, `n` the token count. Bytes are for int6 weights (6 bits per parameter, packed) before Brotli; the weights file adds a small header per tensor (SPEC.md section 5).
+The layer catalog is closed: `embed`, `conv`, `biScan`, `dense`, then one head, `tag` or `pooled`. Each section says what the layer does, what it costs in bytes and multiply-adds, when it helps and when it does not. Widths are per token: `in` is the width the layer reads, `out` the width it writes, `n` the token count. Bytes are for int6 weights (6 bits per parameter, packed) before Brotli; the weights file adds a small header per tensor (SPEC.md section 5).
 
 The contract every layer implements (forward, backward, WGSL bindings, numeric rules) is at the top of `src/kit/ops.ts`.
 
@@ -160,3 +160,37 @@ When it does not:
 - It is linear: put `dense` with `relu` or `tanh` before it when labels need a non-linear boundary.
 
 WGSL: one pass, one invocation per (token, label), `ceil(n * labels / 64)` workgroups of 64. Argmax and decode stay on the CPU. Matches the CPU within 1e-5 on the software adapter (llvmpipe) for `n` = 1, 2 and the maximum token count, with the same decoded labels (`test/gpu/tag.test.ts`). Real GPU: not run. Real browser: not run.
+
+## pooled head
+
+```ts
+head: { kind: 'pooled', labels: ['question', 'request', 'statement'] } // class form
+head: { kind: 'pooled', outputs: 2 } // values form
+```
+
+What it does: one output for the whole input. It pools the last layer over the tokens, mean then max per channel, into a vector of `2 * in`, then takes one linear step to `out` logits: `logits = W pooled + b` with `W` of shape `[out, 2 * in]`. `out` is the label count in the class form and `outputs` in the values form. An empty input pools to zeros, so it returns the bias. The class form decodes to the label with the largest logit (the first on a tie) and trains with softmax cross-entropy; gold is one label. The values form returns the logits as numbers and trains with mean squared error over the outputs; gold is an array of `outputs` numbers.
+
+In the backward pass the mean half spreads its gradient evenly over the tokens and the max half sends all of it to the token holding the max (the first such token on a tie), so a channel's max learns from one token per input.
+
+| Cost                    | Formula                                                    |
+| ----------------------- | ---------------------------------------------------------- |
+| Parameters              | `out * 2 * in + out`                                       |
+| Bytes (int6, packed)    | `ceil(6 * (out * 2 * in + out) / 8)`, two tensors          |
+| Multiply-adds per token | `2 * in + 2 * in * out` (the plan's count, an upper bound) |
+
+The plan counts the linear step per token, an upper bound: it runs once per input, so a run costs about `2 * in` per token for the pool plus `2 * in * out` once. For example three labels after `dense(20, 'relu')`: 123 parameters, 93 bytes, 160 multiply-adds per token in the plan.
+
+Initial values: weights uniform in `±sqrt(6 / (2 * in + out))` (Glorot); biases zero.
+
+When it helps:
+
+- When the answer is one class or a few numbers for the whole input: the kind of a note, a language, a score, a date as numbers.
+- Mean pooling sees how much of something the input holds (a share of words); max pooling sees whether something appears anywhere, wherever it is. The head gets both, so a marker word at any position counts the same.
+
+When it does not:
+
+- When the answer belongs to tokens, such as spans or roles of words. Use the `tag` head.
+- Pooling drops order: "dog bites man" and "man bites dog" pool to the same vector after `embed`. Put `conv` or `biScan` before the head when order decides the answer.
+- It is linear after the pool: put `dense` with `relu` or `tanh` before it when the classes need a non-linear boundary. The values form has no activation, so it can return any number; clamp or round in your decode step.
+
+WGSL: two passes. The pool is one invocation per channel, `ceil(in / 64)` workgroups of 64, each looping over the `n` tokens and writing mean and max to `temp`; the linear step is one invocation per output, `ceil(out / 64)` workgroups. A model with `input.max` 1, whose buffers cannot hold `2 * in` floats, runs only the linear step on the one token. Argmax and decode stay on the CPU. Matches the CPU within 1e-5 on the software adapter (llvmpipe) for both forms with `n` = 1, 2 and the maximum token count, and for a one-token model (`test/gpu/pooled.test.ts`). Real GPU: not run. Real browser: not run.

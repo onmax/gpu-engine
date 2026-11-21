@@ -58,11 +58,13 @@ The decode step turns tags or scores into a typed result. It is always the devel
 
 Head kinds:
 
-| Kind       | Output                                                      | Version |
-| ---------- | ----------------------------------------------------------- | ------- |
-| `tag`      | A label per token                                           | v1      |
-| `pooled`   | One output for the whole input: a class or a few numbers    | v1      |
-| `retrieve` | A score for the input against each row of a candidate table | later   |
+| Kind       | Output                                                      | Version | Status          |
+| ---------- | ----------------------------------------------------------- | ------- | --------------- |
+| `tag`      | A label per token                                           | v1      | Implemented     |
+| `pooled`   | One output for the whole input: a class or a few numbers    | v1      | Implemented     |
+| `retrieve` | A score for the input against each row of a candidate table | later   | Not implemented |
+
+Implemented means forward, backward, gradient test, CPU and WGSL, trained through the generic trainer and run through `loadModel` (section 5, Layer catalog).
 
 ## 5. Model kit
 
@@ -143,6 +145,13 @@ The catalog is closed. v1 has four layers:
 `biScan(size)` in full, per direction and channel: `gate[t] = sigmoid(Wg x[t] + bg)`, `candidate[t] = (1 - gate[t]) * tanh(Wc x[t] + bc)`, `state[t] = gate[t] * state[t-1] + candidate[t]` with `state` starting at 0 before the first token. The forward direction runs `t = 0` to `n - 1`, the backward direction `t = n - 1` to `0`. The candidate term carries the factor `(1 - gate)`, so each state is a convex mix of the previous state and `tanh(...)` and stays in (-1, 1) for any length: a gate near 1 keeps the memory, a gate near 0 replaces it. Gate biases start spread evenly from 0 to 3 across the channels (every channel 0 when `size` is 1), so some channels keep a token for about one step and others for about twenty; candidate biases start at 0.
 
 The `tag` head is a linear step to one logit per label for every token. Decode is the argmax per token (the first label on a tie); softmax stays on the CPU and is used only by the training loss, softmax cross-entropy per token averaged over the `n` tokens. Its gold is one head label per token of the tokenized text: a label count other than the token count is `DATA_ROW_INVALID`, a label outside the head is `DATA_LABEL_UNKNOWN`, and labels for tokens cut at `input.max` are dropped with them.
+
+The `pooled` head pools, then takes one linear step for the whole input. Over the `n` tokens of its input `x [n, in]`, `pooled[i]` is the mean of `x[t, i]` over the tokens and `pooled[in + i]` its max (both 0 when `n` is 0, so an empty input gives the bias), then `logits[o] = bias[o] + sum over j of weight[o, j] * pooled[j]`. The forward pass returns `out` values, not `n * out`. In the backward pass the mean half spreads its gradient evenly, `1 / n` to every token, and the max half sends its whole gradient to the token that holds the max; on a tie that is the first such token and no other. Its two forms differ only in loss, gold and decode:
+
+- Class (`labels`): softmax cross-entropy over the labels. Gold is one head label, else `DATA_ROW_INVALID`; a label outside the head is `DATA_LABEL_UNKNOWN`. Decode is the argmax label (the first label on a tie).
+- Values (`outputs`): mean squared error averaged over the outputs. Gold is an array of `outputs` finite numbers, else `DATA_ROW_INVALID`. Decode returns the logits as numbers.
+
+On WGSL the pool is one pass, one invocation per channel, writing `2 * in` floats to `temp`, and the linear step a second pass, one invocation per output. A model whose `temp` holds fewer than `2 * in` floats has `maxTokens` 1, where mean and max both equal the one token, so it runs a single linear pass that reads the input directly.
 
 Every layer MUST ship, in one change:
 
