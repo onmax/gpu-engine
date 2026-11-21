@@ -199,16 +199,16 @@ describe('the template build (scripts/build.ts)', () => {
     )
     await writeFile(join(engine, 'dist', 'index.mjs'), 'import { b as twice } from "./chunk.mjs";\nexport { twice };\n')
     await writeFile(join(engine, 'dist', 'chunk.mjs'), 'const b = (x) => x * 2;\nexport { b };\n')
-    await writeFile(join(dir, 'src', 'weights.ts'), "export const weightsBase64: string = 'AAEC'\n")
+    await writeFile(join(dir, 'src', 'weights.ts'), "export const weightsHex: string = '0001'\n")
     await writeFile(
       join(dir, 'src', 'index.ts'),
       [
         "import { twice } from 'engine'",
         "import type { Unused } from 'engine'",
-        "import { weightsBase64 } from './weights.ts'",
+        "import { weightsHex } from './weights.ts'",
         'export interface Shape { readonly n: number }',
         'export function run(n: number): number {',
-        '  return twice(n) + weightsBase64.length',
+        '  return twice(n) + weightsHex.length',
         '}',
         'export default run',
         'export const result = run(5)',

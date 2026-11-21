@@ -5,7 +5,7 @@ import type { BackendRequest, Inspection, RunResult } from 'gpu-engine'
 import type model from '../unit-phrases.model.ts'
 import { decode } from './decode.ts'
 import type { Result } from './decode.ts'
-import { weightsBase64 } from './weights.ts'
+import { weightsHex } from './weights.ts'
 
 export type { Result } from './decode.ts'
 
@@ -22,13 +22,15 @@ export interface Loaded {
   inspect(): Inspection
 }
 
-function bytes(base64: string): Uint8Array {
-  return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
+function bytes(hex: string): Uint8Array {
+  return Uint8Array.from({ length: hex.length / 2 }, (_, index) =>
+    Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16),
+  )
 }
 
 /** Loads the promoted model. Never rejects: a model that cannot load returns its error from every `run`. */
 export async function load(options: LoadOptions): Promise<Loaded> {
-  const runtime = await loadModel<typeof model>(bytes(weightsBase64), options)
+  const runtime = await loadModel<typeof model>(bytes(weightsHex), options)
   return {
     async run(text) {
       const [error, tags] = await runtime.run(text)

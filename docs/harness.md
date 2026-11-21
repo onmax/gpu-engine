@@ -11,7 +11,7 @@ The harness takes a model from definition to release: data, training, the dev lo
 <name>.eval.ts      defineEval: sets, data, train, metric, decode, baselines, gate, parity, ship
 src/decode.ts       your decode step, shared by the eval and the shipped entry
 src/index.ts        the shipped entry: load({ backend, gpu? }) and run(text)
-src/weights.ts      the promoted weights as base64, written by promote
+src/weights.ts      the promoted weights as lowercase hex, written by promote
 data/train/*.jsonl  data/dev/*.jsonl  data/test/*.jsonl    one file is one named set
 data.lock.json      file hashes, row counts and test fingerprints
 tries.jsonl         one row per loop try, dev scores only
@@ -160,15 +160,15 @@ WGSL needs the `webgpu` package as a devDependency of the model package and a Vu
 
 ## Ship
 
-`npm run build` bundles `src/index.ts` with the gpu-engine runtime and the base64 weights into `dist/index.mjs`, one ES module that imports nothing. When `dist/` exists, `doctor` also runs the ship checks. They look at the package the way npm would publish it (`npm pack --dry-run`) and write nothing:
+`npm run build` bundles `src/index.ts` with the gpu-engine runtime and the hex weights into `dist/index.mjs`, one ES module that imports nothing. When `dist/` exists, `doctor` also runs the ship checks. They look at the package the way npm would publish it (`npm pack --dry-run`) and write nothing:
 
-| Check                                                                                                   | Code                    |
-| ------------------------------------------------------------------------------------------------------- | ----------------------- |
-| `package.json` parses and `npm pack --dry-run --json` lists the packed files                            | `SHIP_PACKAGE_INVALID`  |
-| No `dependencies` (or peer, optional, bundled) field, and no packed script imports anything             | `SHIP_DEPENDENCY_FOUND` |
-| Once `weights/<name>.bin` exists, a packed file holds it as base64, so the build has the promoted model | `SHIP_BUILD_STALE`      |
-| Every packed file is `package.json` or a path in `eval.ship.files`                                      | `SHIP_FILE_NOT_ALLOWED` |
-| The packed files' Brotli bytes, summed, are within `eval.ship.brotliBytes`                              | `SHIP_SIZE_EXCEEDED`    |
+| Check                                                                                                          | Code                    |
+| -------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `package.json` parses and `npm pack --dry-run --json` lists the packed files                                   | `SHIP_PACKAGE_INVALID`  |
+| No `dependencies` (or peer, optional, bundled) field, and no packed script imports anything                    | `SHIP_DEPENDENCY_FOUND` |
+| Once `weights/<name>.bin` exists, a packed file holds it as lowercase hex, so the build has the promoted model | `SHIP_BUILD_STALE`      |
+| Every packed file is `package.json` or a path in `eval.ship.files`                                             | `SHIP_FILE_NOT_ALLOWED` |
+| The packed files' Brotli bytes, summed, are within `eval.ship.brotliBytes`                                     | `SHIP_SIZE_EXCEEDED`    |
 
 Without `ship` in the eval file the last two checks do not run, and doctor says so. The scaffolded `.github/workflows/ci.yml` builds, runs `doctor`, then `promote --verify` once `report.json` exists, every step under `set -euo pipefail`. After a `promote`, run `npm run build` again: until then the build holds the old weights (`SHIP_BUILD_STALE`).
 

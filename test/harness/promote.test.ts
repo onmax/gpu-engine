@@ -209,7 +209,7 @@ describe('gpu-engine promote', () => {
     const candidate = await readFile(join(promoted, '.gpu-engine/candidate.bin'))
     expect(weights.equals(candidate)).toBe(true)
     const module = await readFile(join(promoted, 'src/weights.ts'), 'utf8')
-    expect(module).toContain(`export const weightsBase64 =\n  '${weights.toString('base64')}'\n`)
+    expect(module).toContain(`export const weightsHex =\n  '${weights.toString('hex')}'\n`)
 
     expect(await readFile(join(promoted, 'MODEL_CARD.md'), 'utf8')).toBe(renderModelCard(report, null))
     expect(await readFile(join(promoted, 'RESULTS.md'), 'utf8')).toBe(renderResults(report))
@@ -449,7 +449,7 @@ describe('gpu-engine promote --verify', () => {
     [
       'src/weights.ts',
       'VERIFY_FILE_STALE',
-      (dir) => replaceInFile(join(dir, 'src/weights.ts'), 'weightsBase64 =', 'weightsBase64 = '),
+      (dir) => replaceInFile(join(dir, 'src/weights.ts'), 'weightsHex =', 'weightsHex = '),
     ],
     [
       'a removed reads.jsonl line',

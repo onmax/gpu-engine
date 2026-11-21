@@ -132,13 +132,13 @@ export async function checkShip(project: Project): Promise<Diagnostic[]> {
     if (!(isRecord(error) && error.code === 'ENOENT')) throw error
   }
   if (weights !== undefined) {
-    const base64 = Buffer.from(weights).toString('base64')
-    const holds = [...contents.values()].some((bytes) => Buffer.from(bytes).includes(base64))
+    const hex = Buffer.from(weights).toString('hex')
+    const holds = [...contents.values()].some((bytes) => Buffer.from(bytes).includes(hex))
     if (!holds) {
       findings.push(
         diagnostic(
           'SHIP_BUILD_STALE',
-          `no packed file holds ${promoted} as base64, so the size check would measure a build without the promoted weights`,
+          `no packed file holds ${promoted} as lowercase hex, so the size check would measure a build without the promoted weights`,
         ),
       )
     }

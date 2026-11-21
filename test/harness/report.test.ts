@@ -137,9 +137,9 @@ describe('renderResults', () => {
 })
 
 describe('renderWeightsModule', () => {
-  it('exports the weights file as base64', () => {
+  it('exports the weights file as lowercase hex', () => {
     const module = renderWeightsModule('demo', sha('a'), new Uint8Array([71, 80, 69, 87]))
-    expect(module).toContain("export const weightsBase64 =\n  'R1BFVw=='\n")
+    expect(module).toContain("export const weightsHex =\n  '47504557'\n")
     expect(module).toContain(`SHA-256 ${sha('a')}`)
   })
 })

@@ -134,9 +134,9 @@ async function ship(dir: string): Promise<void> {
   )
   const manifest = { name: 'project-tag', version: '0.0.0', private: true, type: 'module', files: ['dist'] }
   await writeFile(join(dir, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`)
-  const base64 = (await readFile(join(dir, 'weights/project-tag.bin'))).toString('base64')
+  const hex = (await readFile(join(dir, 'weights/project-tag.bin'))).toString('hex')
   await mkdir(join(dir, 'dist'))
-  await writeFile(join(dir, 'dist/index.mjs'), `const weightsBase64 = '${base64}'\nexport { weightsBase64 }\n`)
+  await writeFile(join(dir, 'dist/index.mjs'), `const weightsHex = '${hex}'\nexport { weightsHex }\n`)
 }
 
 async function base(kind: Base): Promise<string> {
@@ -238,7 +238,7 @@ const cases: [DiagnosticCode, Base, (dir: string) => Promise<void>][] = [
   [
     'SHIP_BUILD_STALE',
     'shipped',
-    (dir) => writeFile(join(dir, 'dist/index.mjs'), "const weightsBase64 = ''\nexport { weightsBase64 }\n"),
+    (dir) => writeFile(join(dir, 'dist/index.mjs'), "const weightsHex = ''\nexport { weightsHex }\n"),
   ],
   ['SHIP_FILE_NOT_ALLOWED', 'shipped', (dir) => writeFile(join(dir, 'dist/index.mjs.map'), '{}\n')],
   ['SHIP_SIZE_EXCEEDED', 'shipped', (dir) => edit(join(dir, evaluation), 'brotliBytes: 40_000', 'brotliBytes: 100')],

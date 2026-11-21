@@ -10,7 +10,7 @@ import { checkShip } from '../../src/harness/ship.ts'
 const fixture = join(import.meta.dirname, '../fixtures/project-tag')
 const temps: string[] = []
 const weights = Uint8Array.from({ length: 300 }, (_, index) => (index * 37) % 256)
-const base64 = Buffer.from(weights).toString('base64')
+const hex = Buffer.from(weights).toString('hex')
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -54,7 +54,7 @@ async function built(options: Built = {}): Promise<string> {
     await writeFile(join(dir, 'weights/project-tag.bin'), weights)
   }
   const files = options.files ?? {
-    'dist/index.mjs': `const weightsBase64 = '${base64}'\nexport const size = weightsBase64.length\n`,
+    'dist/index.mjs': `const weightsHex = '${hex}'\nexport const size = weightsHex.length\n`,
   }
   for (const [path, text] of Object.entries(files)) {
     await mkdir(join(dir, path, '..'), { recursive: true })
@@ -119,7 +119,7 @@ describe('checkShip', () => {
 
   it('SHIP_DEPENDENCY_FOUND: for a shipped script that imports a module, with its line', async () => {
     const module = [
-      `const weightsBase64 = '${base64}'`,
+      `const weightsHex = '${hex}'`,
       "export const label = 'imported from somewhere'",
       "import { loadModel } from 'gpu-engine'",
       "export * from './other.mjs'",
@@ -158,24 +158,24 @@ describe('checkShip', () => {
   })
 
   it('SHIP_BUILD_STALE: when the package has promoted weights and no packed file holds them', async () => {
-    const stale = await built({ files: { 'dist/index.mjs': "const weightsBase64 = ''\nexport { weightsBase64 }\n" } })
+    const stale = await built({ files: { 'dist/index.mjs': "const weightsHex = ''\nexport { weightsHex }\n" } })
     expect(await shipFindings(stale)).toMatchObject([
       {
         code: 'SHIP_BUILD_STALE',
         message:
-          'no packed file holds weights/project-tag.bin as base64, so the size check would measure a build without the promoted weights',
+          'no packed file holds weights/project-tag.bin as lowercase hex, so the size check would measure a build without the promoted weights',
       },
     ])
     const unpromoted = await built({
       promoted: false,
-      files: { 'dist/index.mjs': "const weightsBase64 = ''\nexport { weightsBase64 }\n" },
+      files: { 'dist/index.mjs': "const weightsHex = ''\nexport { weightsHex }\n" },
     })
     expect(await shipFindings(unpromoted)).toEqual([])
   })
 
   it('SHIP_FILE_NOT_ALLOWED: for each packed file that ship.files does not list; package.json is always allowed', async () => {
     const files = {
-      'dist/index.mjs': `export const weightsBase64 = '${base64}'\n`,
+      'dist/index.mjs': `export const weightsHex = '${hex}'\n`,
       'dist/index.mjs.map': '{}\n',
       'README.md': '# project-tag\n',
       'notes/draft.txt': 'not shipped: outside `files`\n',
@@ -197,7 +197,7 @@ describe('checkShip', () => {
   })
 
   it('SHIP_SIZE_EXCEEDED: when the packed files but package.json take more Brotli bytes than ship.brotliBytes', async () => {
-    const module = `export const weightsBase64 = '${base64}'\n`
+    const module = `export const weightsHex = '${hex}'\n`
     const readme = '# project-tag\n'
     const bytes = brotliSize(new TextEncoder().encode(module)) + brotliSize(new TextEncoder().encode(readme))
     const files = { 'dist/index.mjs': module, 'README.md': readme }
@@ -214,7 +214,7 @@ describe('checkShip', () => {
 
   it('runs only the package and dependency checks when the eval has no ship options', async () => {
     const files = {
-      'dist/index.mjs': `export const weightsBase64 = '${base64}'\n`,
+      'dist/index.mjs': `export const weightsHex = '${hex}'\n`,
       'dist/extra.js': "import 'gpu-engine'\n",
     }
     const found = await shipFindings(await built({ ship: null, files }))
