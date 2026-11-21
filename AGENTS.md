@@ -7,11 +7,16 @@
 - A behaviour change starts in SPEC.md, then its test, then the code.
 - Vite+ (`vp`) formats, lints, packs and tests from `vite.config.ts`. `pnpm check:fix` formats and applies lint fixes.
 - `pnpm exec vp run check:doctor` runs Vite Doctor with every activated pack's strict preset and fails on any warning. Fix its findings in the code. Never suppress them.
+- A new diagnostic code goes into `src/errors.ts` with a why and a fix; then run `pnpm docs:diagnostics` to regenerate `docs/diagnostics.md`.
+- A change to WGSL or the runtime also runs `pnpm test:gpu`, which fails without a WebGPU adapter (Mesa lavapipe works).
+- Before a push, `pnpm leak` must pass and `pnpm milestones --require M1,M2,M3,M4,M5,M6` must exit 0.
 - Use conventional commits.
 - The shipped runtime has zero dependencies. Never add a `dependencies` field.
 - A layer lands whole: forward pass, backward pass, finite-difference gradient test, CPU implementation and WGSL template, in one change.
 - The API is deliberately low-level and written for agents. Do not add presets or defaults that hide the model.
 - Never weaken the sealed test set invariants in SPEC.md, in code, tests or docs.
+- An example is promoted once per test set. A second attempt needs a fresh test set written by someone who has not seen the model, and the example's SPEC.md reports both attempts.
+- A GPU parity or speed result names its adapter. Results from a software adapter say "software adapter (llvmpipe)", "real GPU: not run" and "real browser: not run".
 - Check real exit codes. Do not pipe a command into `tail` or `head` and chain the next step on `&&`: the pipe hides the failure.
 - Never commit temporary files.
 - No em dashes in code, docs or commit messages.
