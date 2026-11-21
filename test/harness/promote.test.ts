@@ -1,0 +1,405 @@
+import { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, relative, sep } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
+import { main } from '../../src/cli/main.ts'
+import { SCAN_MIN_LENGTH, testInputScanner } from '../../src/harness/promote.ts'
+import { parseReport, renderModelCard, renderResults } from '../../src/harness/report.ts'
+import { inputText, normalize } from '../../src/harness/sealed.ts'
+import type { Example } from '../../src/types.ts'
+
+const fixture = join(import.meta.dirname, '../fixtures/project-tag')
+const temps: string[] = []
+
+async function tempDir(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'gpu-engine-promote-'))
+  temps.push(dir)
+  return dir
+}
+
+/** A copy of `source`, so promotions, reads and tampering never touch the committed fixture. */
+async function copyOf(source = fixture): Promise<string> {
+  const dir = await tempDir()
+  await cp(source, dir, { recursive: true })
+  return dir
+}
+
+async function cli(dir: string, ...argv: string[]) {
+  const out: string[] = []
+  const err: string[] = []
+  const code = await main(argv, { cwd: dir, print: (line) => out.push(line), printError: (line) => err.push(line) })
+  return { code, out: out.join('\n'), err: err.join('\n') }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+async function jsonLines(path: string): Promise<Record<string, unknown>[]> {
+  let text = ''
+  try {
+    text = await readFile(path, 'utf8')
+  } catch {
+    return []
+  }
+  return text
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line): unknown => JSON.parse(line))
+    .filter(isRecord)
+}
+
+async function readJson(path: string): Promise<Record<string, unknown>> {
+  const value: unknown = JSON.parse(await readFile(path, 'utf8'))
+  if (!isRecord(value)) throw new TypeError(`${path} is not an object`)
+  return value
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await readFile(path)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function examplesRows(dir: string) {
+  return (await jsonLines(join(dir, 'reads.jsonl'))).filter((row) => row.kind === 'examples')
+}
+
+/** Every file under `dir` outside `data/` and `node_modules`, as text, keyed by its relative path. */
+async function writtenFiles(dir: string): Promise<Map<string, string>> {
+  const files = new Map<string, string>()
+  for (const entry of await readdir(dir, { withFileTypes: true, recursive: true })) {
+    if (!entry.isFile()) continue
+    const path = relative(dir, join(entry.parentPath, entry.name)).split(sep).join('/')
+    if (path.startsWith('data/') || path.startsWith('node_modules/')) continue
+    files.set(path, await readFile(join(dir, path), 'latin1'))
+  }
+  return files
+}
+
+const promotedFiles = [
+  'weights/project-tag.bin',
+  'src/weights.ts',
+  'gate.json',
+  'report.json',
+  'MODEL_CARD.md',
+  'RESULTS.md',
+] as const
+
+/** Canary test rows: every input carries a word no other file in the package holds. */
+const canaryNames = ['Canaryalpha', 'Canarybravo', 'Canarycharlie', 'Canarydelta', 'Canaryecho', 'Canaryfoxtrot']
+
+function canaryRows(): Example[] {
+  return canaryNames.flatMap((name, index) => [
+    {
+      input: `${name} counted ${index + 3} lanterns near the harbor`,
+      gold: ['name', 'other', 'number', 'other', 'other', 'other', 'other'],
+      group: 'held-harbor',
+      vocab: [name],
+    },
+    {
+      input: `the ferry carried ${name} and ${index + 11} crates`,
+      gold: ['other', 'other', 'other', 'name', 'other', 'number', 'other'],
+      group: 'held-ferry',
+      vocab: [name],
+    },
+  ])
+}
+
+/** A fixture copy whose test set is the canary rows, with the lock's test entry removed so the data step records it. */
+async function canaryProject(): Promise<string> {
+  const dir = await copyOf()
+  const rows = canaryRows()
+  await writeFile(join(dir, 'data/test/main.jsonl'), rows.map((row) => `${JSON.stringify(row)}\n`).join(''))
+  const lock = await readJson(join(dir, 'data.lock.json'))
+  delete lock.test
+  await writeFile(join(dir, 'data.lock.json'), JSON.stringify(lock))
+  return dir
+}
+
+async function replaceInFile(path: string, from: string, to: string): Promise<void> {
+  const text = await readFile(path, 'utf8')
+  expect(text).toContain(from)
+  await writeFile(path, text.replace(from, to))
+}
+
+/** A promoted copy of the fixture: loop, then promote. Tampering tests copy it again. */
+let promoted = ''
+let first = { code: 0, out: '', err: '' }
+
+beforeAll(async () => {
+  promoted = await copyOf()
+  expect((await cli(promoted, 'loop', '--log', 'base')).code).toBe(0)
+  first = await cli(promoted, 'promote')
+}, 120_000)
+
+afterAll(async () => {
+  await Promise.all(temps.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
+})
+
+describe('gpu-engine promote', () => {
+  it('scores dev and test, passes the gate and writes the weights, src/weights.ts, gate.json, report.json and the two pages', async () => {
+    expect(first.err).toBe('')
+    expect(first.code).toBe(0)
+    expect(first.out).toMatch(/^dev +main \(16\)$/mu)
+    expect(first.out).toMatch(/^test +main \(16\)$/mu)
+    expect(first.out).toContain('pass  floor test main: model ')
+    expect(first.out).toMatch(/^promoted: weights\/project-tag\.bin \(\d+ bytes, \d+ Brotli bytes\); test reads 1$/mu)
+    for (const file of promotedFiles) expect(await exists(join(promoted, file)), file).toBe(true)
+
+    const report = parseReport(await readFile(join(promoted, 'report.json'), 'utf8'))
+    expect(report).toMatchObject({ name: 'project-tag', commit: 'none', testReads: 1, level: 2 })
+    expect(Object.keys(report.test)).toEqual(['main'])
+    expect(report.test.main?.examples).toBe(16)
+    expect(Object.keys(report.data.test)).toEqual(['data/test/main.jsonl'])
+    expect(report.gate.every((line) => line.pass)).toBe(true)
+
+    const gate = await readJson(join(promoted, 'gate.json'))
+    expect(gate).toEqual({
+      level: 2,
+      promoted: {
+        at: report.date,
+        commit: 'none',
+        weights: report.weights.sha256,
+        definition: report.definition,
+        dev: { main: report.dev.main?.model },
+        test: { main: report.test.main?.model },
+      },
+    })
+
+    const weights = await readFile(join(promoted, 'weights/project-tag.bin'))
+    const candidate = await readFile(join(promoted, '.gpu-engine/candidate.bin'))
+    expect(weights.equals(candidate)).toBe(true)
+    const module = await readFile(join(promoted, 'src/weights.ts'), 'utf8')
+    expect(module).toContain(`export const weightsBase64 =\n  '${weights.toString('base64')}'\n`)
+
+    expect(await readFile(join(promoted, 'MODEL_CARD.md'), 'utf8')).toBe(renderModelCard(report, null))
+    expect(await readFile(join(promoted, 'RESULTS.md'), 'utf8')).toBe(renderResults(report))
+  })
+
+  it('DATA_TEST_READ: counts its one read in reads.jsonl', async () => {
+    const reads = await examplesRows(promoted)
+    expect(reads).toEqual([expect.objectContaining({ command: 'promote', examples: 16, outcome: 'ok' })])
+  })
+
+  it('refuses a stale candidate with PROMOTE_CANDIDATE_STALE and reads nothing', async () => {
+    const dir = await copyOf()
+    expect((await cli(dir, 'loop')).code).toBe(0)
+    const file = join(dir, '.gpu-engine/candidate.json')
+    await writeFile(file, JSON.stringify({ ...(await readJson(file)), definition: 'other' }))
+    const { code, err } = await cli(dir, 'promote')
+    expect(code).toBe(1)
+    expect(err).toContain('PROMOTE_CANDIDATE_STALE')
+    expect(await examplesRows(dir)).toEqual([])
+    expect(await exists(join(dir, 'report.json'))).toBe(false)
+  })
+
+  it('refuses to promote without a candidate with PROMOTE_CANDIDATE_MISSING and reads nothing', async () => {
+    const dir = await copyOf()
+    const { code, err } = await cli(dir, 'promote')
+    expect(code).toBe(1)
+    expect(err).toContain('PROMOTE_CANDIDATE_MISSING')
+    expect(await examplesRows(dir)).toEqual([])
+  })
+
+  it('GATE_FLOOR_FAILED: prints the gate, writes nothing and exits 1 below a promoted test floor; the read still counts', async () => {
+    const dir = await copyOf()
+    expect((await cli(dir, 'loop')).code).toBe(0)
+    const floors = { at: 'x', commit: 'x', weights: 'x', definition: 'x', dev: { main: 0 }, test: { main: 1.5 } }
+    await writeFile(join(dir, 'gate.json'), JSON.stringify({ level: 2, promoted: floors }))
+    const { code, out } = await cli(dir, 'promote')
+    expect(code).toBe(1)
+    expect(out).toMatch(/^FAIL {2}floor test main: model .* \[GATE_FLOOR_FAILED\]$/mu)
+    expect(out).toContain('not promoted: a gate line failed; nothing was written')
+    for (const file of ['report.json', 'MODEL_CARD.md', 'weights/project-tag.bin']) {
+      expect(await exists(join(dir, file)), file).toBe(false)
+    }
+    expect(await examplesRows(dir)).toHaveLength(1)
+  })
+
+  it('a second promotion gates against the first and counts two reads', async () => {
+    const dir = await copyOf(promoted)
+    const { code, out } = await cli(dir, 'promote')
+    expect(code).toBe(0)
+    expect(out).toMatch(/^pass {2}floor test main: model \d\.\d{3} >= promoted /mu)
+    const report = parseReport(await readFile(join(dir, 'report.json'), 'utf8'))
+    expect(report.testReads).toBe(2)
+    expect(await readFile(join(dir, 'MODEL_CARD.md'), 'utf8')).toContain('The test set has been read 2 times')
+    expect((await cli(dir, 'promote', '--verify')).code).toBe(0)
+  })
+})
+
+describe('DATA_TEST_PRINTED: promote scans everything it prints or writes for test inputs', () => {
+  it('writes and prints no test input: canary test rows appear in no file outside data/ and in no output', async () => {
+    const dir = await canaryProject()
+    const loop = await cli(dir, 'loop')
+    expect(loop.err).toBe('')
+    expect(loop.code).toBe(0)
+    const result = await cli(dir, 'promote')
+    expect(result.err).toBe('')
+    expect(result.code).toBe(0)
+    const verify = await cli(dir, 'promote', '--verify')
+    expect(verify.code).toBe(0)
+    const inputs = canaryRows().map((row) => normalize(inputText(row.input)))
+    const outputs = new Map([
+      ['loop output', `${loop.out}\n${loop.err}`],
+      ['promote output', `${result.out}\n${result.err}`],
+      ['verify output', `${verify.out}\n${verify.err}`],
+      ...(await writtenFiles(dir)),
+    ])
+    expect([...outputs.keys()]).toEqual(expect.arrayContaining([...promotedFiles, 'reads.jsonl', 'tries.jsonl']))
+    for (const [where, text] of outputs) {
+      const normalized = normalize(text)
+      expect(normalized, where).not.toContain('canary')
+      for (const input of inputs) expect(normalized, where).not.toContain(input)
+    }
+  })
+
+  it('aborts with the count only, and writes nothing, when an outgoing string holds a test input', async () => {
+    const dir = await canaryProject()
+    const planted = 'Canaryalpha counted 3 lanterns near the harbor'
+    await replaceInFile(join(dir, 'tag.eval.ts'), 'baselines: { rules }', `baselines: { rules, '${planted}': rules }`)
+    expect((await cli(dir, 'loop')).code).toBe(0)
+    const { code, out, err } = await cli(dir, 'promote')
+    expect(code).toBe(1)
+    expect(err).toMatch(/^DATA_TEST_PRINTED: 1 test input appeared in what promote was about to print or write/u)
+    expect(normalize(`${out}\n${err}`)).not.toContain('canary')
+    for (const file of promotedFiles) expect(await exists(join(dir, file)), file).toBe(false)
+    expect(await examplesRows(dir)).toHaveLength(1)
+  })
+
+  it('PROMOTE_SCORE_FAILED: a decode that throws on a test row is reported with the set and its count, not its message', async () => {
+    const dir = await canaryProject()
+    await replaceInFile(
+      join(dir, 'tag.eval.ts'),
+      'decode: (raw) => raw,',
+      "decode: (raw, input) => { if (String(input).startsWith('Canary')) throw new Error(`cannot decode ${String(input)}`); return raw },",
+    )
+    expect((await cli(dir, 'loop')).code).toBe(0)
+    const { code, out, err } = await cli(dir, 'promote')
+    expect(code).toBe(1)
+    expect(err).toContain(
+      'PROMOTE_SCORE_FAILED: metric, decode or a baseline threw while scoring test set main (12 rows)',
+    )
+    expect(normalize(`${out}\n${err}`)).not.toContain('canary')
+    expect(await exists(join(dir, 'report.json'))).toBe(false)
+  })
+
+  it('DATA_LABEL_UNKNOWN: checks the test labels it reads, naming the set and the count only', async () => {
+    const dir = await canaryProject()
+    const rows = canaryRows().map((row, index) => (index < 2 ? { ...row, gold: Array(7).fill('Canaryzulu') } : row))
+    await writeFile(join(dir, 'data/test/main.jsonl'), rows.map((row) => `${JSON.stringify(row)}\n`).join(''))
+    expect((await cli(dir, 'loop')).code).toBe(0)
+    const { code, err } = await cli(dir, 'promote')
+    expect(code).toBe(1)
+    expect(err).toContain('DATA_LABEL_UNKNOWN: test set main: 2 rows with a gold label outside the head')
+    expect(normalize(err)).not.toContain('canary')
+  })
+
+  it('the scanner counts distinct test inputs after normalising and skips inputs shorter than the minimum', () => {
+    const examples: Example[] = [
+      { input: 'Marta baked  2 loaves', gold: [] },
+      { input: { text: 'the river was LOW today' }, gold: [] },
+      { input: 'short', gold: [] },
+    ]
+    const scan = testInputScanner({ main: examples })
+    expect('short'.length).toBeLessThan(SCAN_MIN_LENGTH)
+    expect(scan(['nothing here', 'a short line'])).toBe(0)
+    expect(scan(['row: marta BAKED 2\tloaves'])).toBe(1)
+    expect(scan(['marta baked 2 loaves and the river was low today', 'marta baked 2 loaves'])).toBe(2)
+  })
+})
+
+describe('gpu-engine promote --verify', () => {
+  it('passes on a fresh promotion and reads no test data', async () => {
+    const dir = await copyOf(promoted)
+    const { code, out, err } = await cli(dir, 'promote', '--verify')
+    expect(err).toBe('')
+    expect(code).toBe(0)
+    expect(out).toContain('pass  dev: re-scored, equal to report.json')
+    expect(out).toContain('pass  generated files: MODEL_CARD.md, RESULTS.md, src/weights.ts regenerate byte-identical')
+    expect(out).toMatch(/^verify: pass$/mu)
+    const reads = await jsonLines(join(dir, 'reads.jsonl'))
+    expect(reads.filter((row) => row.command === 'promote' && row.kind === 'examples')).toHaveLength(1)
+    expect(reads.at(-1)).toMatchObject({ kind: 'digest', command: 'promote' })
+  })
+
+  const tampers: [string, string, (dir: string) => Promise<void>][] = [
+    [
+      'a dev byte',
+      'DATA_HASH_CHANGED',
+      (dir) => replaceInFile(join(dir, 'data/dev/main.jsonl'), 'Ingrid planted', 'Ingrid plantee'),
+    ],
+    [
+      'the weights',
+      'VERIFY_WEIGHTS_CHANGED',
+      async (dir) => {
+        const path = join(dir, 'weights/project-tag.bin')
+        const bytes = await readFile(path)
+        bytes[bytes.length - 1] = (bytes.at(-1) ?? 0) ^ 1
+        await writeFile(path, bytes)
+      },
+    ],
+    [
+      'the model card',
+      'VERIFY_FILE_STALE',
+      (dir) => replaceInFile(join(dir, 'MODEL_CARD.md'), '## Scores', '## Scores (edited)'),
+    ],
+    ['RESULTS.md', 'VERIFY_FILE_STALE', (dir) => replaceInFile(join(dir, 'RESULTS.md'), '## Gate', '## Gates')],
+    [
+      'src/weights.ts',
+      'VERIFY_FILE_STALE',
+      (dir) => replaceInFile(join(dir, 'src/weights.ts'), 'weightsBase64 =', 'weightsBase64 = '),
+    ],
+    [
+      'a removed reads.jsonl line',
+      'VERIFY_READS_MISSING',
+      async (dir) => {
+        const lines = (await readFile(join(dir, 'reads.jsonl'), 'utf8')).split('\n')
+        await writeFile(join(dir, 'reads.jsonl'), lines.filter((line) => !line.includes('"examples"')).join('\n'))
+      },
+    ],
+    [
+      'a lowered dev score in report.json',
+      'VERIFY_SCORE_CHANGED',
+      async (dir) => {
+        const report = parseReport(await readFile(join(dir, 'report.json'), 'utf8'))
+        const set = report.dev.main
+        if (set === undefined) throw new Error('no dev main')
+        const lowered = { ...report, dev: { main: { ...set, model: set.model - 0.25 } } }
+        await writeFile(join(dir, 'report.json'), `${JSON.stringify(lowered, null, 2)}\n`)
+        await writeFile(join(dir, 'MODEL_CARD.md'), renderModelCard(lowered, null))
+        await writeFile(join(dir, 'RESULTS.md'), renderResults(lowered))
+      },
+    ],
+    [
+      'a lowered test floor in gate.json',
+      'VERIFY_SCORE_CHANGED',
+      async (dir) => {
+        const gate = await readJson(join(dir, 'gate.json'))
+        const entry = isRecord(gate.promoted) ? gate.promoted : {}
+        await writeFile(join(dir, 'gate.json'), JSON.stringify({ ...gate, promoted: { ...entry, test: { main: 0 } } }))
+      },
+    ],
+    ['a missing report.json', 'VERIFY_REPORT_INVALID', (dir) => rm(join(dir, 'report.json'))],
+    [
+      'a changed model file',
+      'WEIGHTS_DEFINITION_MISMATCH',
+      (dir) => replaceInFile(join(dir, 'tag.model.ts'), "l.dense(8, 'relu')", "l.dense(9, 'relu')"),
+    ],
+  ]
+
+  it.each(tampers)('fails after changing %s with %s', async (_what, code, tamper) => {
+    const dir = await copyOf(promoted)
+    await tamper(dir)
+    const result = await cli(dir, 'promote', '--verify')
+    expect(result.code).toBe(1)
+    expect(result.err).toContain(code)
+    expect(await examplesRows(dir)).toHaveLength(
+      (await examplesRows(promoted)).length - (code === 'VERIFY_READS_MISSING' ? 1 : 0),
+    )
+  })
+})

@@ -386,6 +386,70 @@ A score table has one column per named set (one file is one set, named after the
 
 `loop` gates the dev sets and `promote` the dev and test sets. On the first promotion every floor line passes. A score at exactly the floor passes. The floor line prints the seed spread next to `noise`: a spread wider than `noise` means the floor is inside the seed-to-seed variation.
 
+### Promote
+
+`gpu-engine promote` turns the candidate into the promoted model. It does not train.
+
+1. The level 1 scan and the data step, as in `loop`. Any finding is printed and `promote` exits 1.
+2. The candidate must be fresh: `PROMOTE_CANDIDATE_MISSING` without one, `PROMOTE_CANDIDATE_STALE` when its definition hash or its data hashes no longer match the package. Nothing is read before this passes.
+3. One counted read of the test set (section 7, Reads and digests). Rows whose gold does not fit the head are `DATA_ROW_INVALID` or `DATA_LABEL_UNKNOWN`, with the set and the count of rows.
+4. The candidate's weights file is scored on dev and on test (Scores). An error thrown by `metric`, `decode` or a baseline while a test set is scored is `PROMOTE_SCORE_FAILED` with the set and its row count. The error's own message is dropped, since it can quote a test example.
+5. The gate lines for dev and test. When a line fails, `promote` prints the tables and the gate, writes nothing, and exits 1.
+6. On a pass it writes `weights/<name>.bin` (the candidate's bytes), `src/weights.ts` (the same bytes as base64), `gate.json` (level kept, `promoted` replaced), `report.json`, `MODEL_CARD.md` and `RESULTS.md`, then prints the tables and the gate and exits 0.
+
+Every string `promote` prints or writes after the read, error messages included, is first scanned for the test inputs. An input is found when its text, lowercased with runs of whitespace collapsed and trimmed, appears in the string normalised the same way. Inputs shorter than 8 characters after normalising are not scanned: they cannot be told apart from the numbers and words a report holds anyway. A hit aborts with `DATA_TEST_PRINTED` and the number of inputs found, before anything is printed or written. The test set leaves `promote` as per-set aggregates only.
+
+### Report
+
+`report.json` holds what the promotion measured, aggregates only:
+
+```json
+{
+  "name": "<model name>",
+  "date": "<ISO time of the promotion>",
+  "commit": "<git HEAD, or none>",
+  "definition": "<definition hash>",
+  "weights": { "sha256": "<64 hex>", "bytes": 1234, "brotliBytes": 1000 },
+  "params": 900,
+  "macsPerToken": 900,
+  "train": {
+    "seeds": [1, 2, 3],
+    "chosenSeed": 2,
+    "checkpoint": "best",
+    "steps": 600,
+    "seconds": 4.2,
+    "devBySeed": { "2": 0.94 }
+  },
+  "data": { "train": { "data/train/main.jsonl": { "sha256": "<64 hex>", "examples": 48 } }, "dev": {}, "test": {} },
+  "dev": { "<dev set>": { "examples": 16, "model": 0.94, "baselines": { "rules": 0.9 }, "oracle": 1 } },
+  "test": { "<test set>": { "examples": 16, "model": 0.93, "baselines": { "rules": 0.9 }, "oracle": 1 } },
+  "gate": [{ "name": "floor dev main", "pass": true, "detail": "<as printed>" }],
+  "testReads": 1,
+  "level": 2
+}
+```
+
+`data` is the `data.lock.json` entry of every file at promotion. `testReads` is the number of `examples` rows in `reads.jsonl` after this promotion's read. `MODEL_CARD.md` and `RESULTS.md` are rendered from the report by pure functions (`renderModelCard(report, parity)`, `renderResults(report)`), so `--verify` can regenerate them. The model card states the level and the test read count. Until `parity.json` exists for these weights (its `weights` is the report's weights SHA-256), it says parity has not run. Once it does, the card names the adapter, says when parity and speed figures come from a software adapter such as llvmpipe, and states the real GPU and real browser runs as `parity.json` records them (`not run` until one is).
+
+### Verify
+
+`gpu-engine promote --verify` is the CI gate. It reads no test data: the data checks take a digest, as in every other command, and nothing else touches the test files. It writes nothing but the digest row in `reads.jsonl`. It runs every check below, prints each failure with its code, and exits 1 when any fails.
+
+| Check                                                                                                                                   | Code                                                                   |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| The level 1 scan                                                                                                                        | `DATA_TEST_READ`                                                       |
+| `report.json` exists and parses                                                                                                         | `VERIFY_REPORT_INVALID`                                                |
+| The section 7 data checks, and every train, dev and test file in `data.lock.json` has the hash `report.json` recorded                   | `DATA_*`, `DATA_HASH_CHANGED`                                          |
+| The model file hashes to the report's `definition`                                                                                      | `WEIGHTS_DEFINITION_MISMATCH`                                          |
+| `weights/<name>.bin` has the report's SHA-256, bytes and Brotli bytes                                                                   | `VERIFY_WEIGHTS_CHANGED`                                               |
+| Re-scoring the committed weights on dev gives the report's dev table exactly                                                            | `VERIFY_SCORE_CHANGED`                                                 |
+| `gate.json` has the report's level, and its `promoted` entry has the report's time, commit, weights, definition and model score per set | `VERIFY_SCORE_CHANGED`                                                 |
+| The budgets and the dev floors (Gate)                                                                                                   | `BUDGET_BYTES_EXCEEDED`, `DEFINE_BUDGET_EXCEEDED`, `GATE_FLOOR_FAILED` |
+| `reads.jsonl` has at least `testReads` rows of kind `examples`                                                                          | `VERIFY_READS_MISSING`                                                 |
+| `MODEL_CARD.md`, `RESULTS.md` and `src/weights.ts` regenerate byte-identical                                                            | `VERIFY_FILE_STALE`                                                    |
+
+Verify cannot re-measure the test scores without a read, so it checks that the report, `gate.json` and the generated files agree on them. An edit to all of them together shows only in the repository history.
+
 ## 7. Data splits and enforcement
 
 Every model has three sets:

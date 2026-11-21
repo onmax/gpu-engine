@@ -137,6 +137,10 @@ export const diagnostics = {
     why: 'The model definition or the data changed after the candidate was trained.',
     fix: 'Run `gpu-engine loop` to train a fresh candidate, then promote.',
   },
+  PROMOTE_SCORE_FAILED: {
+    why: '`metric`, `decode` or a baseline threw while `promote` scored a test set. Its message is not shown, since it can quote a test example.',
+    fix: 'Make `metric`, `decode` and the baselines return a value for every input and gold the head can produce, check them on dev with `gpu-engine loop --fail`, then promote again.',
+  },
   PROMOTE_OUTSIDE_CI: {
     why: 'The test set is sealed at level 3, so `promote` only runs in CI.',
     fix: 'Run the `promote` workflow in CI. It holds the key in the `GPU_ENGINE_TEST_KEY` secret.',
@@ -164,6 +168,10 @@ export const diagnostics = {
   VERIFY_READS_MISSING: {
     why: '`reads.jsonl` has fewer test reads than the report counts.',
     fix: 'Restore `reads.jsonl` from history. The read log is append-only.',
+  },
+  VERIFY_REPORT_INVALID: {
+    why: '`report.json` is missing or is not the report `gpu-engine promote` writes.',
+    fix: 'Run `gpu-engine promote` to write it, or restore it from history. Never edit `report.json` by hand.',
   },
   PARITY_ADAPTER_MISSING: {
     why: 'No WebGPU adapter was found, so the WGSL output cannot be compared.',
