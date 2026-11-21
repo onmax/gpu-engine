@@ -356,9 +356,11 @@ A score table has one column per named set (one file is one set, named after the
 
 `gpu-engine loop --fail [--set <name>]` trains nothing and appends no try. After the data step it scores the candidate on dev, or on the one dev set `--set` names, and prints every dev example where the model scores below the oracle, with its input, the reference and the model's result. It exits 1 with `PROMOTE_CANDIDATE_MISSING` when there is no candidate and with `PROMOTE_CANDIDATE_STALE` when the candidate is stale. It never prints a test example: the test set is not read.
 
+`gpu-engine loop --mark kept|dropped` trains nothing and appends no try. It records the decision on the last try once its dev score is known: it sets the `status` of the last row of `tries.jsonl` when that status is `null`, and leaves every other row and field as it was. With no try, or when the last try already has a status, it exits 1 with `CLI_FLAG_INVALID` and changes nothing. It takes no other `loop` flag but `--dir`.
+
 ### Tries log
 
-`tries.jsonl` is append-only, one row per try, with this closed key list:
+`tries.jsonl` is append-only, one row per try, with this closed key list. The one edit is `loop --mark`, which sets a `null` status of the last row once:
 
 ```json
 {

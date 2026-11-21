@@ -195,3 +195,19 @@ describe('gpu-engine loop --fail', () => {
     expect(err).toContain('PROMOTE_CANDIDATE_STALE')
   })
 })
+
+describe('gpu-engine loop --mark', () => {
+  it('marks the last try after its score is known, trains nothing and takes no other loop flag', async () => {
+    const dir = await copyFixture()
+    expect((await cli(dir, 'loop', '--log', 'check')).code).toBe(0)
+    expect((await cli(dir, 'loop', '--mark', 'kept', '--log', 'x')).err).toContain(
+      'CLI_FLAG_INVALID: --mark takes no other loop flag but --dir; got --log',
+    )
+    const { code, out } = await cli(dir, 'loop', '--mark', 'kept')
+    expect(code).toBe(0)
+    expect(out).toMatch(/^try: marked the last try \(.+, dev \d\.\d{3}\) kept$/u)
+    const rows = await jsonLines(join(dir, 'tries.jsonl'))
+    expect(rows.map((row) => [row.idea, row.status])).toEqual([['check', 'kept']])
+    expect((await cli(dir, 'loop', '--mark', 'dropped')).code).toBe(1)
+  })
+})

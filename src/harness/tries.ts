@@ -1,6 +1,6 @@
 // The dev-only tries log (SPEC.md section 6, Tries log). Owner: H3.
 
-import { appendFile } from 'node:fs/promises'
+import { appendFile, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { engineError } from '../errors.ts'
 import type { Project, TriesRow } from '../types.ts'
@@ -67,4 +67,32 @@ export async function appendTry(project: Pick<Project, 'dir'>, row: TriesRow): P
   checkTriesRow(row)
   const ordered = Object.fromEntries(TRIES_KEYS.map((key) => [key, row[key]]))
   await appendFile(join(project.dir, TRIES_FILE), `${JSON.stringify(ordered)}\n`)
+}
+
+/**
+ * Sets the `status` of the last row of `tries.jsonl`, once: `CLI_FLAG_INVALID` when there is no row or the last row
+ * already has a status, and the file is left as it was. Every other row and field keeps its bytes.
+ */
+export async function markLastTry(project: Pick<Project, 'dir'>, status: 'kept' | 'dropped'): Promise<TriesRow> {
+  const path = join(project.dir, TRIES_FILE)
+  let text: string
+  try {
+    text = await readFile(path, 'utf8')
+  } catch {
+    throw engineError('CLI_FLAG_INVALID', `--mark needs a try to mark, and ${TRIES_FILE} has none; run a try first`)
+  }
+  const lines = text.split('\n')
+  const last = lines.findLastIndex((line) => line.trim() !== '')
+  if (last === -1) {
+    throw engineError('CLI_FLAG_INVALID', `--mark needs a try to mark, and ${TRIES_FILE} has none; run a try first`)
+  }
+  const row: unknown = JSON.parse(lines[last] ?? '')
+  checkTriesRow(row)
+  if (row.status !== null) {
+    throw engineError('CLI_FLAG_INVALID', `the last try is already marked ${row.status}; --mark sets a status once`)
+  }
+  const marked: TriesRow = { ...row, status }
+  lines[last] = JSON.stringify(Object.fromEntries(TRIES_KEYS.map((key) => [key, marked[key]])))
+  await writeFile(path, lines.join('\n'))
+  return marked
 }

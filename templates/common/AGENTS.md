@@ -14,7 +14,7 @@ A tiny model built with gpu-engine. [SPEC.md](./SPEC.md) is the source of truth 
 
 What they mean here:
 
-- `npx gpu-engine loop --log "<the one change>"` trains, scores dev and appends the try to `tries.jsonl`. Mark it with `--status kept` or `--status dropped`. Never edit `tries.jsonl` by hand.
+- `npx gpu-engine loop --log "<the one change>"` trains, scores dev and appends the try to `tries.jsonl`. Once its dev score is in, mark it with `npx gpu-engine loop --mark kept` or `--mark dropped`. Never edit `tries.jsonl` by hand.
 - Dev scores come from `loop`. Test scores exist only in `report.json`, `MODEL_CARD.md` and `RESULTS.md`, written by `npx gpu-engine promote`, the one command that reads the test set. Quote them from those files.
 - Code never names the test folder. The only allowed mention is the `sealed(...)` call in the eval file; `doctor` and `loop` fail on any other.
 - `npx gpu-engine doctor` runs every static check and prints each finding with its code, why and fix.

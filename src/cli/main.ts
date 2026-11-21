@@ -42,7 +42,7 @@ const commands: Readonly<Record<CommandName, CommandSpec>> = {
   },
   loop: {
     run: runLoop,
-    usage: 'loop [--log "<idea>"] [--status kept|dropped] [--fail [--set <name>]] [--dir <path>]',
+    usage: 'loop [--log "<idea>"] [--status kept|dropped] [--fail [--set <name>]] [--mark kept|dropped] [--dir <path>]',
     summary: 'data, checks, train, dev table with baselines and oracle, gate; appends a try',
     positionals: [],
     flags: {
@@ -50,6 +50,7 @@ const commands: Readonly<Record<CommandName, CommandSpec>> = {
       status: { value: 'status', values: ['kept', 'dropped'], help: 'mark the try as kept or dropped' },
       fail: { help: 'list dev misses only' },
       set: { value: 'name', help: 'with --fail, one dev set' },
+      mark: { value: 'status', values: ['kept', 'dropped'], help: 'train nothing; mark the last try kept or dropped' },
       dir: dirFlag,
     },
   },

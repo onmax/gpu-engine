@@ -25,7 +25,7 @@ import { evaluate, meanScore, modelScores, scoreExamples } from './evaluate.ts'
 import { brotliSize, formatGateLine, gateLines, gatePasses, readGateFile } from './gate.ts'
 import { loadProject } from './project.ts'
 import { scanTestReferences } from './sealed.ts'
-import { appendTry } from './tries.ts'
+import { appendTry, markLastTry } from './tries.ts'
 
 /** Gitignored working folder of a package: the candidate and every seed's checkpoints. */
 export const WORK_DIR = '.gpu-engine'
@@ -216,8 +216,18 @@ async function listMisses(ctx: CommandContext, project: Project, modelPlan: Mode
   return 0
 }
 
-/** Runs one try, or with `--fail` lists the candidate's dev misses. */
+/** Runs one try, with `--fail` lists the candidate's dev misses, or with `--mark` marks the last try. */
 export async function runLoop(ctx: CommandContext): Promise<number> {
+  const mark = ctx.flags.mark
+  if (mark === 'kept' || mark === 'dropped') {
+    const others = Object.keys(ctx.flags).filter((flag) => flag !== 'mark' && flag !== 'dir')
+    if (others.length > 0) {
+      throw engineError('CLI_FLAG_INVALID', `--mark takes no other loop flag but --dir; got --${others.join(', --')}`)
+    }
+    const row = await markLastTry({ dir: ctx.dir }, mark)
+    ctx.print(`try: marked the last try (${row.at}, dev ${score(row.devScore)}) ${mark}`)
+    return 0
+  }
   const project = await loadProject(ctx.dir)
   const modelPlan = planOf(project.model)
   if (reported(ctx, await scanTestReferences(project.dir))) return 1

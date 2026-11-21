@@ -1,9 +1,9 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 import { GpuEngineError } from '../../src/errors.ts'
-import { appendTry, checkTriesRow, TRIES_KEYS } from '../../src/harness/tries.ts'
+import { appendTry, checkTriesRow, markLastTry, TRIES_KEYS } from '../../src/harness/tries.ts'
 import type { TriesRow } from '../../src/types.ts'
 
 const row: TriesRow = {
@@ -75,5 +75,28 @@ describe('tries.jsonl', () => {
     expect(() => checkTriesRow({ ...row, note: 'x' })).toThrow('unknown keys: note')
     const { gate: _gate, ...withoutGate } = row
     expect(() => checkTriesRow(withoutGate)).toThrow('missing keys: gate')
+  })
+
+  it('--mark sets a null status of the last row once and keeps every other byte', async () => {
+    const dir = await tempDir()
+    await appendTry({ dir }, row)
+    await appendTry({ dir }, { ...row, idea: 'hidden 16' })
+    const before = await lines(dir)
+    expect(await markLastTry({ dir }, 'dropped')).toEqual({ ...row, idea: 'hidden 16', status: 'dropped' })
+    const after = await lines(dir)
+    expect(after[0]).toBe(before[0])
+    expect(after[1]).toBe(before[1]?.replace('"status":null', '"status":"dropped"'))
+    expect((await readFile(join(dir, 'tries.jsonl'), 'utf8')).endsWith('}\n')).toBe(true)
+    await expect(markLastTry({ dir }, 'kept')).rejects.toThrow(
+      'CLI_FLAG_INVALID: the last try is already marked dropped; --mark sets a status once',
+    )
+    expect(await lines(dir)).toEqual(after)
+  })
+
+  it('--mark refuses a log without a try', async () => {
+    const dir = await tempDir()
+    await expect(markLastTry({ dir }, 'kept')).rejects.toThrow('CLI_FLAG_INVALID: --mark needs a try to mark')
+    await writeFile(join(dir, 'tries.jsonl'), '\n')
+    await expect(markLastTry({ dir }, 'kept')).rejects.toThrow('CLI_FLAG_INVALID: --mark needs a try to mark')
   })
 })
