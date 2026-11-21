@@ -1,0 +1,62 @@
+{"id":"new-document","text":"new document"}
+{"id":"new-window","text":"new window"}
+{"id":"new-tab","text":"new tab"}
+{"id":"new-folder","text":"new folder"}
+{"id":"open-file","text":"open file"}
+{"id":"open-recent","text":"open recent"}
+{"id":"open-settings","text":"open settings"}
+{"id":"save-document","text":"save document"}
+{"id":"save-all","text":"save all"}
+{"id":"close-window","text":"close window"}
+{"id":"close-tab","text":"close tab"}
+{"id":"close-all","text":"close all"}
+{"id":"print-page","text":"print page"}
+{"id":"export-pdf","text":"export as pdf"}
+{"id":"export-image","text":"export as image"}
+{"id":"import-data","text":"import data"}
+{"id":"undo","text":"undo"}
+{"id":"redo","text":"redo"}
+{"id":"copy","text":"copy selection"}
+{"id":"cut","text":"cut selection"}
+{"id":"paste","text":"paste"}
+{"id":"select-all","text":"select all"}
+{"id":"find","text":"find text"}
+{"id":"replace","text":"replace text"}
+{"id":"zoom-in","text":"zoom in"}
+{"id":"zoom-out","text":"zoom out"}
+{"id":"reset-zoom","text":"reset zoom"}
+{"id":"dark-mode","text":"toggle dark mode"}
+{"id":"full-screen","text":"toggle full screen"}
+{"id":"sidebar","text":"toggle sidebar"}
+{"id":"spell-check","text":"toggle spell check"}
+{"id":"show-history","text":"show history"}
+{"id":"clear-history","text":"clear history"}
+{"id":"show-downloads","text":"show downloads"}
+{"id":"font-bigger","text":"increase font size"}
+{"id":"font-smaller","text":"decrease font size"}
+{"id":"bold","text":"bold text"}
+{"id":"italic","text":"italic text"}
+{"id":"underline","text":"underline text"}
+{"id":"align-left","text":"align left"}
+{"id":"align-right","text":"align right"}
+{"id":"align-center","text":"align center"}
+{"id":"insert-image","text":"insert image"}
+{"id":"insert-table","text":"insert table"}
+{"id":"insert-link","text":"insert link"}
+{"id":"add-comment","text":"add comment"}
+{"id":"delete-comment","text":"delete comment"}
+{"id":"rename-file","text":"rename file"}
+{"id":"delete-file","text":"delete file"}
+{"id":"duplicate-file","text":"duplicate file"}
+{"id":"move-file","text":"move file"}
+{"id":"sort-ascending","text":"sort ascending"}
+{"id":"sort-descending","text":"sort descending"}
+{"id":"go-to-line","text":"go to line"}
+{"id":"go-back","text":"go back"}
+{"id":"go-forward","text":"go forward"}
+{"id":"reload-page","text":"reload page"}
+{"id":"check-updates","text":"check for updates"}
+{"id":"sign-out","text":"sign out"}
+{"id":"keyboard-shortcuts","text":"show keyboard shortcuts"}
+{"id":"share-link","text":"share link"}
+{"id":"mute-sound","text":"mute sound"}

@@ -1,0 +1,35 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm install --no-audit --no-fund
+      # The gate: every static check, then the promotion checked without reading test data. Strict shell flags, so
+      # any failing step fails the job. Before the first promotion there is no report.json and nothing to verify.
+      - name: gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run build
+          npx --no-install gpu-engine doctor
+          if [ -f report.json ]; then
+            npx --no-install gpu-engine promote --verify
+          else
+            echo "promote --verify: nothing promoted yet"
+          fi
