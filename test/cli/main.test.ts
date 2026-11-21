@@ -31,12 +31,6 @@ describe('gpu-engine --help', () => {
 })
 
 describe('dispatch', () => {
-  it.each([[['new', 'demo', '--head', 'tag'], 'N1']])('%j reaches the harness command', async (argv, unit) => {
-    const { code, err } = await cli(...argv)
-    expect(code).toBe(1)
-    expect(err).toBe(`not implemented: ${unit}`)
-  })
-
   it.each([
     ['loop', '--log', 'hidden 12'],
     ['promote'],

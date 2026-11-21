@@ -14,5 +14,5 @@
     "erasableSyntaxOnly": true,
     "paths": { "gpu-engine": ["./src/index.ts"] }
   },
-  "include": ["src", "test", "scripts", "vite.config.ts"]
+  "include": ["src", "test", "scripts", "templates", "vite.config.ts"]
 }

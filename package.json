@@ -21,7 +21,9 @@
     "gpu-engine": "./dist/cli.mjs"
   },
   "files": [
-    "dist"
+    "dist",
+    "skills",
+    "templates"
   ],
   "type": "module",
   "sideEffects": false,

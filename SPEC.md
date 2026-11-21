@@ -760,6 +760,29 @@ API style rules:
 - The npm package ships a skill (`skills/gpu-engine/SKILL.md`) and its docs as Markdown.
 - The docs site publishes an `llms.txt`.
 
+### New
+
+`gpu-engine new <name> --head tag|pooled|retrieve [--dir <path>]` writes a model package into `<dir>/<name>`, `--dir` defaulting to the working directory. The files come from the package's `templates/` folder: the files every package shares, then the starter of the head kind. It writes:
+
+| File                                          | What it holds                                                                                                                                                                          |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<name>.model.ts`                             | `defineModel` with a small net for the head and its budgets                                                                                                                            |
+| `<name>.eval.ts`                              | `defineEval` with a seeded generator per set, a rule baseline, the metric, the decode, the gate, parity and ship options                                                               |
+| `src/decode.ts`                               | the decode from the head output to the result, shared by the eval and the shipped entry                                                                                                |
+| `src/index.ts`                                | the shipped entry: `load({ backend, gpu? })` loads the promoted weights and returns `run(text)`, which gives `[error, result]` after the decode                                        |
+| `src/weights.ts`                              | an empty `weightsBase64` until `promote` writes the promoted weights there                                                                                                             |
+| `scripts/build.ts`                            | the build: bundles `src/index.ts` with the gpu-engine runtime and the weights into `dist/index.mjs`, one ES module that imports nothing; a Node built-in import stops it               |
+| `AGENTS.md`                                   | the five rules below, pointing at `SPEC.md` and the skill                                                                                                                              |
+| `SPEC.md`                                     | the model's task, data, metric, baseline and how it ships                                                                                                                              |
+| `skills/gpu-engine/SKILL.md`                  | a copy of the skill this package ships                                                                                                                                                 |
+| `.github/workflows/ci.yml`                    | the gate: build, `doctor`, then `promote --verify` once `report.json` exists, under `set -euo pipefail`                                                                                |
+| `package.json`, `tsconfig.json`, `.gitignore` | `private`, no `dependencies`, `gpu-engine` as the only devDependency at the version that wrote it, and the `build` script; `.gitignore` holds `node_modules`, `dist` and `.gpu-engine` |
+| `data/table.jsonl`, `src/table.ts`            | `retrieve` only: the table rows, and the same rows as a module for the shipped entry, which the build rewrites from the JSONL                                                          |
+
+It writes no data: the generators run on the first `loop`. Each starter's three sets use their own sentence frames as `group` and their own words as `vocab`, so the generated data passes every section 7 check, and a fresh package passes `doctor` and `loop`. `webgpu` is not a devDependency; `parity` names it in its fix when it is missing.
+
+npm drops `.gitignore` from a packed folder, so the templates hold it as `gitignore`, and `.github`, `package.json` and `tsconfig.json` as `github`, `package.template.json` and `tsconfig.template.json`, so they do not act on gpu-engine's own tools; `new` renames them on write. The model name must match `^[a-z][a-z0-9-]{0,63}$`, since it names the package, the files and the weights, else `NEW_NAME_INVALID`. `new` never overwrites: a target folder that holds any file is `NEW_TARGET_EXISTS`.
+
 Rules for agents, written into every scaffolded `AGENTS.md` and the skill:
 
 - Tune on dev.

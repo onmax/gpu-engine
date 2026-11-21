@@ -213,6 +213,14 @@ export const diagnostics = {
     why: 'The packed model package contains a file outside `ship.files`.',
     fix: 'Add the file to `files` in package.json only if it must ship, and list it in `ship.files`; otherwise exclude it.',
   },
+  NEW_NAME_INVALID: {
+    why: 'The model name becomes the package name, the file names and the weights file name, so it must be a lowercase npm package name without a scope.',
+    fix: 'Use lowercase letters, digits and `-`, starting with a letter, at most 64 characters, such as `unit-phrases`.',
+  },
+  NEW_TARGET_EXISTS: {
+    why: '`gpu-engine new` writes a fresh package and never overwrites a file, and the target folder already holds files.',
+    fix: 'Pick another name, pass `--dir` to create the package somewhere else, or remove the folder first.',
+  },
   CLI_COMMAND_UNKNOWN: {
     why: 'The command is not one of `new`, `loop`, `promote`, `parity`, `inspect` or `doctor`.',
     fix: 'Run `gpu-engine --help` to see the commands.',

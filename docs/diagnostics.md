@@ -332,6 +332,20 @@ Why: The packed model package contains a file outside `ship.files`.
 
 Fix: Add the file to `files` in package.json only if it must ship, and list it in `ship.files`; otherwise exclude it.
 
+## NEW
+
+### NEW_NAME_INVALID
+
+Why: The model name becomes the package name, the file names and the weights file name, so it must be a lowercase npm package name without a scope.
+
+Fix: Use lowercase letters, digits and `-`, starting with a letter, at most 64 characters, such as `unit-phrases`.
+
+### NEW_TARGET_EXISTS
+
+Why: `gpu-engine new` writes a fresh package and never overwrites a file, and the target folder already holds files.
+
+Fix: Pick another name, pass `--dir` to create the package somewhere else, or remove the folder first.
+
 ## Command line
 
 ### CLI_COMMAND_UNKNOWN
