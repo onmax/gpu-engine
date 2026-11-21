@@ -770,4 +770,4 @@ These are parked. Neither is designed.
 | M3        | WGSL runtime and parity                                                      | `parity` passes in CI on Dawn over lavapipe for every layer and fixture                                         |
 | M4        | Scaffold, skill and docs                                                     | `gpu-engine new` creates a package whose own checks pass, and the npm package contains the skill and `llms.txt` |
 | M5        | `pooled` head                                                                | A `pooled` example model goes through the whole pipeline to promote and parity                                  |
-| M6        | `retrieve` head                                                              | A `retrieve` example model goes through the whole pipeline, or the spec records why it needs another harness    |
+| M6        | `retrieve` head                                                              | A `retrieve` example model goes through the whole pipeline (section 14: one harness covers it)                  |

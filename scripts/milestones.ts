@@ -311,7 +311,7 @@ function m3(): void {
   }
   expectExit(run('pnpm', ['test:gpu'], repo, 600_000), 0, 'pnpm test:gpu')
   const examples = exampleDirsWithReport()
-  check(examples.length > 0, 'no examples/* folder has a report.json')
+  check(examples.includes(join(repo, 'examples/tag')), 'examples/tag has no report.json')
   for (const example of examples) {
     expectExit(run('node', [cli, 'parity'], example, 300_000), 0, `gpu-engine parity in ${example}`)
     const parityPath = join(example, 'parity.json')
@@ -323,9 +323,6 @@ function m3(): void {
 
 function m4(): void {
   const work = tempDir('m4')
-  expectExit(run('node', [cli, 'new', 'demo', '--head', 'tag'], work, 120_000), 0, 'gpu-engine new demo --head tag')
-  const demo = join(work, 'demo')
-  check(existsSync(demo), 'gpu-engine new did not create demo/')
   const packDir = tempDir('m4-pack')
   const pack = run('pnpm', ['pack', '--pack-destination', packDir, '--json'], repo, 300_000)
   expectExit(pack, 0, 'pnpm pack')
@@ -341,6 +338,16 @@ function m4(): void {
   const filename = at(packed, 'filename')
   check(typeof filename === 'string', 'pnpm pack did not report the tarball name')
   const tarball = resolve(packDir, filename)
+  // `new` runs from the unpacked tarball, so the scaffold proves the templates are in the package.
+  expectExit(run('tar', ['-xzf', tarball, '-C', packDir], packDir, 60_000), 0, 'unpacking the tarball')
+  const packedCli = join(packDir, 'package/dist/cli.mjs')
+  expectExit(
+    run('node', [packedCli, 'new', 'demo', '--head', 'tag'], work, 120_000),
+    0,
+    'gpu-engine new demo --head tag',
+  )
+  const demo = join(work, 'demo')
+  check(existsSync(demo), 'gpu-engine new did not create demo/')
   expectExit(run('pnpm', ['add', '--save-dev', tarball], demo, 600_000), 0, 'installing the packed gpu-engine in demo/')
   const installedCli = join(demo, 'node_modules/gpu-engine/dist/cli.mjs')
   expectExit(run('node', [installedCli, 'doctor'], demo, 120_000), 0, 'gpu-engine doctor in demo/')
@@ -378,18 +385,7 @@ function m5(): void {
 }
 
 function m6(): void {
-  if (existsSync(join(repo, 'examples/retrieve/report.json'))) {
-    checkExample('retrieve')
-    return
-  }
-  const heading = /^#{3,6} Why retrieve needs another harness\s*$/m.test(specSection(14))
-  const evidence = join(repo, 'docs/retrieve-evidence.md')
-  check(
-    heading,
-    'examples/retrieve/report.json is missing and SPEC.md section 14 has no `Why retrieve needs another harness` heading',
-  )
-  check(existsSync(evidence), 'docs/retrieve-evidence.md is missing')
-  check(/\d/.test(readText(evidence)), 'docs/retrieve-evidence.md has no measured numbers')
+  checkExample('retrieve')
 }
 
 const checks: Readonly<Record<Milestone, () => void>> = { M1: m1, M2: m2, M3: m3, M4: m4, M5: m5, M6: m6 }
