@@ -10,6 +10,7 @@
 - Use conventional commits.
 - The shipped runtime has zero dependencies. Never add a `dependencies` field.
 - A layer lands whole: forward pass, backward pass, finite-difference gradient test, CPU implementation and WGSL template, in one change.
+- The API is deliberately low-level and written for agents. Do not add presets or defaults that hide the model.
 - Never weaken the sealed test set invariants in SPEC.md, in code, tests or docs.
 - Check real exit codes. Do not pipe a command into `tail` or `head` and chain the next step on `&&`: the pipe hides the failure.
 - Never commit temporary files.

@@ -18,7 +18,22 @@ One package holds two parts:
 | Model kit        | A featurizer, a closed layer catalog, a trainer with quantization, a weights format, a CPU and a WGSL runtime                          |
 | Workflow harness | Commands and rules that take a model from definition to release: data, training, evaluation, a sealed test set, parity and ship checks |
 
-## 2. Non-goals
+## 2. Who this is for
+
+The primary reader and user is a coding agent, with a developer directing it.
+
+The API is deliberately low-level. The developer or agent chooses the layers, and `net` is always an explicit list. The library does not hide the model behind presets.
+
+What the library owes its reader instead:
+
+| It owes                           | What that means                                                                                                                                   |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Precise layer docs                | Every layer states what it does, its cost in bytes and multiply-adds, when it helps and when it does not                                          |
+| Definition-time errors with a fix | A layout that cannot work throws at define time and says how to fix it: a head that does not match the labels, a budget the layers already exceed |
+| A shipped skill                   | Starting layouts and tuning advice (section 12)                                                                                                   |
+| A fast loop with an honest score  | The layout is found by trying. `loop` scores on dev in under a minute, and the reported score comes from a sealed test set (section 7)            |
+
+## 3. Non-goals
 
 - Not a general deep-learning framework.
 - No autodiff. Every layer has a hand-written backward pass.
@@ -26,7 +41,7 @@ One package holds two parts:
 - No hosted service. Nothing runs on a server you do not own.
 - No graph-to-shader compiler. Each layer has its own WGSL template.
 
-## 3. The pipeline
+## 4. The pipeline
 
 ```
 featurize -> net (closed layer catalog) -> head -> decode
@@ -49,7 +64,7 @@ Head kinds:
 | `pooled`   | One output for the whole input: a class or a few numbers    | v1      |
 | `retrieve` | A score for the input against each row of a candidate table | later   |
 
-## 4. Model kit
+## 5. Model kit
 
 ### Featurizer
 
@@ -92,7 +107,7 @@ A documented binary format with a header, so an external trainer (for example Py
 
 The TypeScript trainer is only proven on models of a few thousand parameters. Larger models SHOULD be trained elsewhere and exported into the weights format.
 
-## 5. Workflow harness
+## 6. Workflow harness
 
 | Stage               | Feature                                                   | Version |
 | ------------------- | --------------------------------------------------------- | ------- |
@@ -113,23 +128,63 @@ The TypeScript trainer is only proven on models of a few thousand parameters. La
 | Evaluate            | Baselines and an oracle in the same table as the model    | v1      |
 | Evaluate            | Per-set floors against the last promoted model            | v1      |
 | Evaluate            | A noise-tolerant gate                                     | v1      |
-| Sealed test set     | Only `promote` reads it (section 6)                       | v1      |
+| Sealed test set     | Only `promote` reads it (section 8)                       | v1      |
 | Tune loop           | One command that runs in under a minute                   | v1      |
 | Tune loop           | A tries log                                               | v1      |
 | Tune loop           | Sweeps inside size budgets                                | later   |
 | Quantize and export | int6 weights in the weights format                        | v1      |
-| Runtime             | `loadModel` on WebGPU and CPU (section 7)                 | v1      |
-| Parity              | Trainer, CPU and WGSL agree (section 8)                   | v1      |
+| Runtime             | `loadModel` on WebGPU and CPU (section 9)                 | v1      |
+| Parity              | Trainer, CPU and WGSL agree (section 10)                  | v1      |
 | Ship                | Size check with the weights included                      | v1      |
 | Ship                | Package check: zero dependencies, only allowed files      | v1      |
 | Ship                | MODEL_CARD and RESULTS generated from the promoted report | v1      |
 | Ship                | CI runs the gate in verify mode with strict shell flags   | v1      |
-| Agent support       | Scaffolded AGENTS.md, a shipped skill, docs (section 10)  | v1      |
+| Agent support       | Scaffolded AGENTS.md, a shipped skill, docs (section 12)  | v1      |
 
-## 6. The sealed test set (invariants)
+## 7. Data splits and enforcement
+
+Every model has three sets:
+
+| Set   | Folder        | What it is for                                  |
+| ----- | ------------- | ----------------------------------------------- |
+| train | `data/train/` | What the model learns from                      |
+| dev   | `data/dev/`   | What the loop tunes against, as often as needed |
+| test  | `data/test/`  | Sealed. Only `promote` reads it                 |
+
+Two sets are not enough. If the loop tunes against the set that produces the reported score, each kept try fits that set a little more, and the score moves without the model getting better.
+
+For data that comes from logs over time, the split is by time: train on earlier windows, test on the latest.
+
+The harness runs these checks:
+
+| Check                                                                                     | When it runs        | Code                 |
+| ----------------------------------------------------------------------------------------- | ------------------- | -------------------- |
+| All three sets exist                                                                      | Before any training | `DATA_SET_MISSING`   |
+| Each set meets a minimum size                                                             | Before any training | `DATA_SET_TOO_SMALL` |
+| No example appears in two sets, after normalising case and whitespace                     | Before any training | `DATA_SPLIT_OVERLAP` |
+| No declared group, such as a schema, a site, a domain or a time window, is shared by sets | Before any training | `DATA_GROUP_SHARED`  |
+| Each dev and test file's hash matches the recorded one                                    | Every run           | `DATA_HASH_CHANGED`  |
+| No command other than `promote` reads the test set                                        | Every run           | `DATA_TEST_READ`     |
+| No report, log or comparison includes a test example or a test failure                    | Promotion           | `DATA_TEST_PRINTED`  |
+
+Errors name the files and the count of offending examples. They MUST NOT print the examples.
+
+The test set is kept out of the loop at one of three levels:
+
+| Level | Name                | How                                                                                                                                    |
+| ----- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | Convention and lint | Code outside `promote` that references `data/test/` fails the check                                                                    |
+| 2     | Counted reads       | Every test read is logged, and the count appears in the model card                                                                     |
+| 3     | Out of reach        | The test set is encrypted in the repository with a key only CI holds, or lives outside the working tree, and `promote` runs only in CI |
+
+Levels 1 and 2 are on by default. Level 3 is one command to turn on. It is the only real guarantee against an agent that can read every file.
+
+The rules these checks enforce are the invariants in section 8.
+
+## 8. The sealed test set (invariants)
 
 - Only `promote` MAY read test data.
-- The loop and the tries log MUST record dev numbers only.
+- The loop and the tries log MUST record dev scores only.
 - Test cases and test failures MUST NOT be printed or written to any file.
 - Every read of the test set MUST be counted, and the count MUST be reported.
 - Reports and comparison tools MUST NOT sample test cases.
@@ -137,7 +192,7 @@ The TypeScript trainer is only proven on models of a few thousand parameters. La
 
 Why: an agent that iterates against a check will fit it, so a test set it can see stops measuring anything. One leaked list of test failures is enough to tune against, so every path to the test set is closed, not most of them.
 
-## 7. Runtime
+## 9. Runtime
 
 ```ts
 const model = await loadModel(weights, { backend: 'auto' }) // 'auto' | 'webgpu' | 'cpu'
@@ -153,7 +208,7 @@ model.inspect() // { backend, reason, bytes, macs }
 - The same weights file MUST run on every backend.
 - The CPU forward pass MUST be the trainer's forward pass, the same code.
 
-## 8. Parity
+## 10. Parity
 
 Trainer equals CPU equals WGSL, within a stated tolerance, on fixtures.
 
@@ -164,7 +219,7 @@ Trainer equals CPU equals WGSL, within a stated tolerance, on fixtures.
 | CPU and WGSL, real GPU         | Same as above                                                                    | Locally, reported in the model card              |
 | CPU and WGSL, real browser     | Same as above                                                                    | Locally, reported in the model card              |
 
-## 9. API sketch
+## 11. API sketch
 
 This is a sketch. It is not implemented.
 
@@ -183,7 +238,7 @@ export default defineModel({
 
 // my-model.eval.ts
 export default defineEval({
-  sets: { train: 'data/train.jsonl', dev: 'bench/dev/*.jsonl', test: sealed('bench/test/*.jsonl') },
+  sets: { train: 'data/train/*.jsonl', dev: 'data/dev/*.jsonl', test: sealed('data/test/*.jsonl') },
   metric: (pred, gold) => exactMatch(pred, gold),
   baselines: { rules },
   gate: { floors: 'promoted', noise: 0.05 },
@@ -213,7 +268,7 @@ API style rules:
 - Types are inferred from the definition. The labels of a head type the result.
 - `inspect` shows what would happen before or after it happens.
 
-## 10. Agent support
+## 12. Agent support
 
 - `gpu-engine new` writes an `AGENTS.md` that points at the model's `SPEC.md`.
 - The npm package ships a skill (`skills/gpu-engine/SKILL.md`) and its docs as Markdown.
@@ -227,7 +282,7 @@ Rules for agents, written into every scaffolded `AGENTS.md` and the skill:
 - Log every try, kept or dropped.
 - Never open the test set.
 
-## 11. Prior art
+## 13. Prior art
 
 - [vercel-labs/gpu-lexer](https://github.com/vercel-labs/gpu-lexer): a syntax lexer on WebGPU with one small model for every language. We take the CPU pass with hashed features, the bidirectional affine scans and 6-bit weights.
 - [arikchakma/gpu-time](https://github.com/arikchakma/gpu-time): parses English time expressions on CPU or WebGPU, then resolves the predicted roles in TypeScript. We take tags followed by plain-code decoding, and an `auto` backend that picks the CPU for small batches.
@@ -244,7 +299,7 @@ Rules for agents, written into every scaffolded `AGENTS.md` and the skill:
 
 What is different here: each project above ships one model, and some share code between their own models. gpu-engine is a published library for building your own, and the tool enforces the evaluation method (sealed test set, floors, data hashes, parity) instead of leaving it to each project's discipline.
 
-## 12. Open questions
+## 14. Open questions
 
 - Does one harness really cover the `retrieve` shape, where the input is scored against a table?
 - How far does the TypeScript trainer scale before an external trainer is required?
@@ -252,7 +307,14 @@ What is different here: each project above ships one model, and some share code 
 - What is the measured CPU or GPU threshold for single inputs, per device class?
 - Can browser parity run in CI, not only locally?
 
-## 13. Milestones
+### Ideas, not planned
+
+These are parked. Neither is designed.
+
+- App-local models: a `*.model.ts` file that lives inside an application, for example in a `models/` folder, and trains on that application's own data. A framework plugin would retrain it at build time.
+- Models from logs: a model trained from an application's own logs and retrained on a schedule, with the gate deciding whether a new model replaces the old one. Navigation prediction for prefetching is the example.
+
+## 15. Milestones
 
 | Milestone | Scope                                                                        | Done when                                                                                                       |
 | --------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
