@@ -125,6 +125,10 @@ export const diagnostics = {
     why: 'A set scored below the last promoted score minus the gate noise.',
     fix: 'Keep tuning on dev with `gpu-engine loop` until every set is back above its floor.',
   },
+  GATE_FILE_INVALID: {
+    why: '`gate.json` is not `{ level, promoted }` with `promoted` null or a promoted entry with dev and test scores.',
+    fix: 'Restore `gate.json` from history. Only `gpu-engine promote` and `promote --seal` write it.',
+  },
   PROMOTE_CANDIDATE_MISSING: {
     why: 'There is no candidate to promote.',
     fix: 'Run `gpu-engine loop` first. It writes the candidate that `promote` scores.',

@@ -329,6 +329,63 @@ The TypeScript trainer is only proven on models of a few thousand parameters. La
 - When every test file matches its recorded hash, the checks take the test set's counts and fingerprints from the lock, and rows the digest cannot decode are not reported. A test set the guard cannot decode, or that is out of reach at level 3, is still checked against the other sets without a read. Train and dev fingerprints are computed from their files on every run.
 - The recorded vocabulary fingerprints come from `vocabulary`. After changing it, delete the test entry and rerun.
 
+### Scores
+
+A score table has one column per named set (one file is one set, named after the file without `.jsonl`) and one row per method: the model, each baseline in `baselines`, and the oracle. For each example the reference is `expect` when the row has one, else `decode(gold, input)`; the model scores `metric(decode(output, input), reference)`, where `output` is what the head decodes from the CPU forward pass on the weights; a baseline scores `metric(baseline(input), reference)` and the oracle `metric(decode(gold, input), reference)`. Without `decode`, the head output and the gold are used as they are. A set's score per method is the mean over its examples. The dev score is the mean of the model's scores over the dev sets. The model is always scored on its quantized weights, so a float score is never reported.
+
+### Loop
+
+`gpu-engine loop [--log "<idea>"] [--status kept|dropped]` runs one try:
+
+1. The level 1 scan (section 7). Any finding is printed and the loop exits 1.
+2. The data step. Any diagnostic is printed and the loop exits 1 before training.
+3. Training on every train set together, with the dev score as the trainer's dev scorer, so each seed's `best` checkpoint is the one with the best dev score.
+4. The candidate is written to `.gpu-engine/`, replacing the last one: `candidate.bin` (the weights file of the chosen checkpoint, the best checkpoint of the best seed), `candidate.json`, and `checkpoints/seed-<seed>-best.bin` and `checkpoints/seed-<seed>-last.bin` for every seed. `candidate.json` holds `{ at, commit, dirty, definition, data, seeds, seed, checkpoint, steps, trainSeconds, stoppedBy, devBySeed, dev, devScore, devSpread, brotliBytes, macsPerToken }`, with `data` the SHA-256 of every train, dev and test file from `data.lock.json` and `dev` the dev score table. `promote` refuses a candidate whose definition hash or data hashes no longer match (`PROMOTE_CANDIDATE_STALE`).
+5. The dev table and the gate lines are printed.
+6. One row is appended to `tries.jsonl`.
+7. The loop exits 0 when every gate line passes and 1 otherwise. The candidate and the try are written either way.
+
+`gpu-engine loop --fail [--set <name>]` trains nothing and appends no try. After the data step it scores the candidate on dev, or on the one dev set `--set` names, and prints every dev example where the model scores below the oracle, with its input, the reference and the model's result. It exits 1 with `PROMOTE_CANDIDATE_MISSING` when there is no candidate and with `PROMOTE_CANDIDATE_STALE` when the candidate is stale. It never prints a test example: the test set is not read.
+
+### Tries log
+
+`tries.jsonl` is append-only, one row per try, with this closed key list:
+
+```json
+{
+  "at": "2026-11-21T12:00:00.000Z",
+  "commit": "<git HEAD, or none>",
+  "dirty": false,
+  "idea": "<--log, or an empty string>",
+  "status": "kept | dropped | null",
+  "definition": "<definition hash>",
+  "seeds": [1, 2, 3],
+  "dev": { "<dev set>": 0.94 },
+  "devScore": 0.94,
+  "devSpread": 0.01,
+  "brotliBytes": 1234,
+  "macsPerToken": 900,
+  "trainSeconds": 4.2,
+  "gate": "pass | fail"
+}
+```
+
+`dirty` is true when the working tree has uncommitted changes. `devSpread` is the highest minus the lowest seed's best dev score, 0 for one seed. `brotliBytes` is the weights file of the candidate compressed with Brotli at quality 11. A row with a key outside the list is refused, and a row with a key matching `/test/i` at any depth is refused with `DATA_TEST_PRINTED`, so a try can never carry a test score.
+
+### Gate
+
+`gate.json` is `{ level, promoted }`, with `promoted` null until the first promotion and then `{ at, commit, weights, definition, dev: { <set>: score }, test: { <set>: score } }`. A package without the file is at level 2 with nothing promoted; a file that does not parse is `GATE_FILE_INVALID`. The gate is a list of lines, each passing or failing with a code:
+
+| Line   | Passes when                                                                                                                  | Code                     |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| Floor  | One per scored set: the model's score is at least the promoted score minus `gate.noise`. A set with no promoted score passes | `GATE_FLOOR_FAILED`      |
+| Floor  | A promoted set that has no score now fails, so removing a set cannot skip its floor                                          | `GATE_FLOOR_FAILED`      |
+| Budget | The Brotli bytes of the weights file are at most `budgets.brotliBytes`                                                       | `BUDGET_BYTES_EXCEEDED`  |
+| Budget | `macsPerToken` is at most `budgets.macsPerToken`                                                                             | `DEFINE_BUDGET_EXCEEDED` |
+| Data   | Every train, dev and test file matches its hash in `data.lock.json`                                                          | `DATA_HASH_CHANGED`      |
+
+`loop` gates the dev sets and `promote` the dev and test sets. On the first promotion every floor line passes. A score at exactly the floor passes. The floor line prints the seed spread next to `noise`: a spread wider than `noise` means the floor is inside the seed-to-seed variation.
+
 ## 7. Data splits and enforcement
 
 Every model has three sets:

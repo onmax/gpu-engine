@@ -33,7 +33,6 @@ describe('gpu-engine --help', () => {
 describe('dispatch', () => {
   it.each([
     [['new', 'demo', '--head', 'tag'], 'N1'],
-    [['loop', '--log', 'hidden 12'], 'H3'],
     [['promote'], 'H4'],
     [['promote', '--verify'], 'H4'],
     [['parity'], 'P0'],
@@ -43,6 +42,12 @@ describe('dispatch', () => {
     const { code, err } = await cli(...argv)
     expect(code).toBe(1)
     expect(err).toBe(`not implemented: ${unit}`)
+  })
+
+  it('runs loop in the package folder, which reports PROJECT_FILE_MISSING without a model file', async () => {
+    const { code, err } = await cli('loop', '--log', 'hidden 12')
+    expect(code).toBe(1)
+    expect(err).toMatch(/^PROJECT_FILE_MISSING: /)
   })
 
   it('reports CLI_COMMAND_UNKNOWN', async () => {
