@@ -95,6 +95,8 @@ Every layer MUST ship, in one change:
 4. a CPU implementation,
 5. a WGSL template.
 
+The contract these five parts follow (data layout, what the backward pass may write, the fixed WGSL bindings) is written at the top of `src/kit/ops.ts`. Each layer's cost and use are in `docs/layers.md`.
+
 ### Quantization
 
 - int6 quantization-aware training (QAT), switched on for the last part of the run (`qatFrom`).
@@ -218,6 +220,8 @@ Trainer equals CPU equals WGSL, within a stated tolerance, on fixtures.
 | CPU and WGSL, software adapter | Same decoded result on every fixture, logits within a tolerance stated per model | CI, on Dawn (the `webgpu` package) over lavapipe |
 | CPU and WGSL, real GPU         | Same as above                                                                    | Locally, reported in the model card              |
 | CPU and WGSL, real browser     | Same as above                                                                    | Locally, reported in the model card              |
+
+Each layer and head is also checked on its own: its WGSL output equals its CPU forward pass within 1e-5 on random inputs for 1, 2 and the maximum number of tokens (`pnpm test:gpu`). That run fails, rather than skips, when no adapter is found.
 
 ## 11. API sketch
 
