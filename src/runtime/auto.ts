@@ -1,12 +1,14 @@
-// The `auto` threshold rule (SPEC.md section 9, Backend rules). Owner: W1; P0 sets the measured threshold.
+// The `auto` threshold rule (SPEC.md section 9, Backend rules). Owner: W1; P0 measured the threshold.
 
 import type { Availability } from '../types.ts'
 
 /**
- * Multiply-adds per run (`macsPerToken * tokens`) from which `auto` runs on WebGPU instead of the CPU.
- * Placeholder until P0 measures it with scripts/bench-threshold.ts and records it in docs/measurements.
+ * Multiply-adds per run (`macsPerToken * tokens`) from which `auto` runs on WebGPU instead of the CPU. Measured by
+ * scripts/bench-threshold.ts and recorded in docs/measurements/auto-threshold.json, which a test keeps equal to this.
+ * Measured on a software adapter (llvmpipe) on a shared VM; real GPU: not run, real browser: not run. A placeholder
+ * for real devices.
  */
-export const AUTO_WEBGPU_MIN_MACS = 1_000_000
+export const AUTO_WEBGPU_MIN_MACS = 51_314_688
 
 /**
  * The threshold rule for a run of `tokens` tokens when a WebGPU device is ready: the CPU below `minMacs` multiply-adds,

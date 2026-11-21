@@ -503,7 +503,7 @@ A WebGPU entry point is the `gpu` option, else `navigator.gpu`. In Node, `gpu` i
 3. The entry point finds no adapter (`no WebGPU adapter`), or the device or a pipeline fails to start (`WebGPU failed to start`): CPU.
 4. Otherwise the model opens WebGPU and picks per run: the CPU when `macsPerToken * tokens < AUTO_WEBGPU_MIN_MACS`, WebGPU from there. `inspect()` reports the latest run's choice and its numbers.
 
-`AUTO_WEBGPU_MIN_MACS` lives in `src/runtime/auto.ts`. It is a placeholder until the threshold is measured (section 10). `availability({ gpu? })` cannot see a model, so it applies rule 1 and the adapter half of rule 3, and otherwise answers WebGPU with the threshold in the reason.
+`AUTO_WEBGPU_MIN_MACS` lives in `src/runtime/auto.ts` and is 51314688, measured by `scripts/bench-threshold.ts` and recorded in `docs/measurements/auto-threshold.json` (adapter, CPU, date, Node version, load average, the table and the chosen value), which a test keeps equal to the constant. The script runs one fixed sweep (tag models of widths 8 to 256, inputs of 1 to 256 tokens) on both backends through `loadModel`, with Dawn (the `webgpu` package) as the entry point, and takes the median of warm runs per cell. The threshold is the smallest multiply-add count from which WebGPU beats the CPU in every measured cell; if the CPU won at the largest count, the threshold would be the largest count measured. It was measured on a software adapter (llvmpipe) on a shared 4-core VM under load from other jobs, so it is noisy: the recorded run chose the largest count measured (WebGPU was faster there and in one small cell, slower everywhere between), while two earlier runs of the same sweep minutes before chose 12828672 and 13074432. On this machine `auto` therefore runs almost every input on the CPU. Real GPU: not run. Real browser: not run. The number is a placeholder for real devices. `availability({ gpu? })` cannot see a model, so it applies rule 1 and the adapter half of rule 3, and otherwise answers WebGPU with the threshold in the reason.
 
 ### WebGPU pipeline
 
@@ -641,7 +641,7 @@ What is different here: each project above ships one model, and some share code 
 - Does one harness really cover the `retrieve` shape, where the input is scored against a table?
 - How far does the TypeScript trainer scale before an external trainer is required?
 - Do WGSL templates per layer stay enough, or do fused kernels become necessary for speed?
-- What is the measured CPU or GPU threshold for single inputs, per device class?
+- What is the measured CPU or GPU threshold for single inputs, per device class? Answered for one device class only: on a software adapter (llvmpipe) on a shared 4-core VM, WebGPU beat the CPU in every cell only from 51314688 multiply-adds per run, the largest count measured, and two earlier runs gave 12828672 and 13074432 (`docs/measurements/auto-threshold.md`). Real GPUs and real browsers: not run, still open.
 - Can browser parity run in CI, not only locally?
 
 ### Ideas, not planned

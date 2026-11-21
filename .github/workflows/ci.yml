@@ -28,6 +28,8 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.ref || github.sha }}
+      # Mesa lavapipe, a software WebGPU adapter for Dawn: `pnpm milestones` runs M3 (test:gpu, parity) in this job.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
       - uses: ./.github/actions/setup-pnpm
       # Names that must stay out of this repository
       - run: pnpm leak

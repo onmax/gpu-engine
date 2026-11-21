@@ -1,0 +1,267 @@
+{
+  "chosen": 51314688,
+  "rule": "the smallest multiply-add count from which WebGPU beat the CPU in every measured cell",
+  "cpuWinsAtLargest": false,
+  "adapter": "mesa software llvmpipe: Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)",
+  "adapterKind": "software adapter (llvmpipe)",
+  "realGpu": "not run",
+  "realBrowser": "not run",
+  "cpu": "AMD EPYC 7452 32-Core Processor",
+  "cores": 4,
+  "node": "v24.22.1",
+  "date": "2026-11-21T16:32:18.587Z",
+  "loadAverage": {
+    "start": [6.18, 7.44, 9.13],
+    "end": [6.45, 7.46, 9.11]
+  },
+  "sweep": {
+    "widths": [8, 16, 32, 64, 128, 256],
+    "tokens": [1, 4, 16, 64, 256],
+    "maxTokens": 256,
+    "warmRuns": 5,
+    "runs": 15,
+    "statistic": "median"
+  },
+  "rows": [
+    {
+      "width": 8,
+      "macsPerToken": 312,
+      "tokens": 1,
+      "macs": 312,
+      "cpuMs": 0.052,
+      "webgpuMs": 0.797
+    },
+    {
+      "width": 8,
+      "macsPerToken": 312,
+      "tokens": 4,
+      "macs": 1248,
+      "cpuMs": 0.101,
+      "webgpuMs": 0.438
+    },
+    {
+      "width": 8,
+      "macsPerToken": 312,
+      "tokens": 16,
+      "macs": 4992,
+      "cpuMs": 0.094,
+      "webgpuMs": 0.368
+    },
+    {
+      "width": 8,
+      "macsPerToken": 312,
+      "tokens": 64,
+      "macs": 19968,
+      "cpuMs": 0.483,
+      "webgpuMs": 0.762
+    },
+    {
+      "width": 8,
+      "macsPerToken": 312,
+      "tokens": 256,
+      "macs": 79872,
+      "cpuMs": 1.059,
+      "webgpuMs": 1.007
+    },
+    {
+      "width": 16,
+      "macsPerToken": 1008,
+      "tokens": 1,
+      "macs": 1008,
+      "cpuMs": 0.012,
+      "webgpuMs": 0.35
+    },
+    {
+      "width": 16,
+      "macsPerToken": 1008,
+      "tokens": 4,
+      "macs": 4032,
+      "cpuMs": 0.035,
+      "webgpuMs": 0.337
+    },
+    {
+      "width": 16,
+      "macsPerToken": 1008,
+      "tokens": 16,
+      "macs": 16128,
+      "cpuMs": 0.109,
+      "webgpuMs": 0.399
+    },
+    {
+      "width": 16,
+      "macsPerToken": 1008,
+      "tokens": 64,
+      "macs": 64512,
+      "cpuMs": 0.386,
+      "webgpuMs": 0.545
+    },
+    {
+      "width": 16,
+      "macsPerToken": 1008,
+      "tokens": 256,
+      "macs": 258048,
+      "cpuMs": 1.604,
+      "webgpuMs": 3.738
+    },
+    {
+      "width": 32,
+      "macsPerToken": 3552,
+      "tokens": 1,
+      "macs": 3552,
+      "cpuMs": 0.019,
+      "webgpuMs": 0.547
+    },
+    {
+      "width": 32,
+      "macsPerToken": 3552,
+      "tokens": 4,
+      "macs": 14208,
+      "cpuMs": 0.059,
+      "webgpuMs": 0.397
+    },
+    {
+      "width": 32,
+      "macsPerToken": 3552,
+      "tokens": 16,
+      "macs": 56832,
+      "cpuMs": 0.203,
+      "webgpuMs": 0.485
+    },
+    {
+      "width": 32,
+      "macsPerToken": 3552,
+      "tokens": 64,
+      "macs": 227328,
+      "cpuMs": 0.802,
+      "webgpuMs": 0.97
+    },
+    {
+      "width": 32,
+      "macsPerToken": 3552,
+      "tokens": 256,
+      "macs": 909312,
+      "cpuMs": 3.153,
+      "webgpuMs": 3.962
+    },
+    {
+      "width": 64,
+      "macsPerToken": 13248,
+      "tokens": 1,
+      "macs": 13248,
+      "cpuMs": 0.042,
+      "webgpuMs": 0.38
+    },
+    {
+      "width": 64,
+      "macsPerToken": 13248,
+      "tokens": 4,
+      "macs": 52992,
+      "cpuMs": 0.142,
+      "webgpuMs": 0.549
+    },
+    {
+      "width": 64,
+      "macsPerToken": 13248,
+      "tokens": 16,
+      "macs": 211968,
+      "cpuMs": 0.538,
+      "webgpuMs": 1.796
+    },
+    {
+      "width": 64,
+      "macsPerToken": 13248,
+      "tokens": 64,
+      "macs": 847872,
+      "cpuMs": 2.129,
+      "webgpuMs": 3.914
+    },
+    {
+      "width": 64,
+      "macsPerToken": 13248,
+      "tokens": 256,
+      "macs": 3391488,
+      "cpuMs": 8.235,
+      "webgpuMs": 22.295
+    },
+    {
+      "width": 128,
+      "macsPerToken": 51072,
+      "tokens": 1,
+      "macs": 51072,
+      "cpuMs": 0.096,
+      "webgpuMs": 0.474
+    },
+    {
+      "width": 128,
+      "macsPerToken": 51072,
+      "tokens": 4,
+      "macs": 204288,
+      "cpuMs": 0.38,
+      "webgpuMs": 0.873
+    },
+    {
+      "width": 128,
+      "macsPerToken": 51072,
+      "tokens": 16,
+      "macs": 817152,
+      "cpuMs": 1.532,
+      "webgpuMs": 2.517
+    },
+    {
+      "width": 128,
+      "macsPerToken": 51072,
+      "tokens": 64,
+      "macs": 3268608,
+      "cpuMs": 6.375,
+      "webgpuMs": 17.385
+    },
+    {
+      "width": 128,
+      "macsPerToken": 51072,
+      "tokens": 256,
+      "macs": 13074432,
+      "cpuMs": 36.947,
+      "webgpuMs": 61.643
+    },
+    {
+      "width": 256,
+      "macsPerToken": 200448,
+      "tokens": 1,
+      "macs": 200448,
+      "cpuMs": 0.322,
+      "webgpuMs": 3.289
+    },
+    {
+      "width": 256,
+      "macsPerToken": 200448,
+      "tokens": 4,
+      "macs": 801792,
+      "cpuMs": 1.238,
+      "webgpuMs": 6.583
+    },
+    {
+      "width": 256,
+      "macsPerToken": 200448,
+      "tokens": 16,
+      "macs": 3207168,
+      "cpuMs": 5.101,
+      "webgpuMs": 24.893
+    },
+    {
+      "width": 256,
+      "macsPerToken": 200448,
+      "tokens": 64,
+      "macs": 12828672,
+      "cpuMs": 21.986,
+      "webgpuMs": 43.65
+    },
+    {
+      "width": 256,
+      "macsPerToken": 200448,
+      "tokens": 256,
+      "macs": 51314688,
+      "cpuMs": 87.715,
+      "webgpuMs": 73.485
+    }
+  ]
+}
