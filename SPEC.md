@@ -74,7 +74,60 @@ One featurizer is shared by the trainer and the runtime. The same code produces 
 - Each token gets feature rows: FNV-style hashed rows of its spelling, a word shape row, and flags the caller supplies.
 - There is no learned vocabulary. Hashing maps any token to a fixed number of rows.
 
-The trainer and the runtime MUST produce identical feature rows for the same input.
+The trainer and the runtime MUST produce identical feature rows for the same input. The WebGPU runtime receives the rows the CPU featurizer computed; there is no second featurizer.
+
+#### Tokenizer
+
+`tokenize(text)` returns `{ text, start, end }[]`. Offsets are UTF-16 code units, half-open, so `token.text === text.slice(start, end)`. Case is kept and the text is not normalised, so offsets always point into the caller's string. The tokenizer walks code points and never splits a surrogate pair. Each code point has one class:
+
+| Class  | Unicode test      | Effect                                                                  |
+| ------ | ----------------- | ----------------------------------------------------------------------- |
+| letter | `\p{L}`           | Joins the letter run before it, else starts one                         |
+| digit  | `\p{Nd}`          | Joins the digit run before it, else starts one                          |
+| mark   | `\p{M}`           | Joins the token before it, whatever its class; else starts a letter run |
+| space  | `\p{White_Space}` | Ends the current token and is never part of one                         |
+| other  | anything else     | A token of its own (marks after it still join it)                       |
+
+Consequences: `3km` is `3`, `km`; `don't` is `don`, `'`, `t`; `e-mail` is `e`, `-`, `mail`; a decomposed `é` stays one letter token; `❤️` (a symbol and a variation selector, which is a mark) is one token; a joiner (U+200D, class other) is its own token, so an emoji sequence joined by it is several tokens; `²` and `½` are `\p{N}` but not `\p{Nd}`, so each is a token of class other.
+
+#### Feature rows
+
+`features.tokens({ max, rows })` lists the feature rows of a model. Each row owns a block of consecutive embedding rows and a block of consecutive slots per token, in list order: a block starts where the block before it ends, the first at 0. `rowLayout(input)` returns `{ slots, rows, blocks }`: the slots per token, the embedding rows in total, and per row its first embedding row, embedding row count, first slot and slot count. A slot holds an absolute embedding row index (the block's first row plus a row inside the block) or `-1` when empty.
+
+| Row                             | Slots | Embedding rows | Slot values                                                             |
+| ------------------------------- | ----- | -------------- | ----------------------------------------------------------------------- |
+| `features.shape()`              | 2     | 13             | Slot 0: the character class, rows 0 to 7. Slot 1: 8 + the length bucket |
+| `features.hash({ buckets, k })` | `k`   | `buckets`      | Slot `j`: the `j`-th distinct hashed row of the token                   |
+| `features.flag(name)`           | 1     | 1              | Row 0 when the caller's flag is on for the token, else `-1`             |
+
+Character class of a token, slot 0 of a shape row:
+
+| Row | Class       | Rule                                                                                 |
+| --- | ----------- | ------------------------------------------------------------------------------------ |
+| 0   | lower       | A letter token whose cased letters are all lowercase                                 |
+| 1   | upper       | A letter token whose cased letters are all uppercase, including one uppercase letter |
+| 2   | title       | A letter token whose first cased letter is uppercase and every other one lowercase   |
+| 3   | mixed       | Any other letter token with cased letters                                            |
+| 4   | caseless    | A letter token without cased letters, such as CJK or Arabic script                   |
+| 5   | digits      | A digit token                                                                        |
+| 6   | punctuation | An other token whose first code point is `\p{P}`                                     |
+| 7   | other       | Any other token: symbols, emoji, controls                                            |
+
+Uppercase letters are `\p{Lu}` and `\p{Lt}`, lowercase letters are `\p{Ll}`; marks and uncased letters (`\p{Lm}`, `\p{Lo}`) do not count. Rules are applied from row 0 down; a token with one uppercase letter is upper, not title.
+
+Length bucket, slot 1 of a shape row, by code points of the token text: 1 is bucket 0, 2 is 1, 3 to 4 is 2, 5 to 7 is 3, 8 or more is 4.
+
+Hashed rows. The key is the token text lowercased (`toLowerCase`, locale-independent), then normalised to NFC, then encoded as UTF-8. Slot `j` (0 to `k - 1`) hashes the key with 32-bit FNV-1a, `h = basis_j`, then for each byte `h = (h XOR byte) * 16777619 mod 2^32`, with `basis_j = (2166136261 + j * 2654435769) mod 2^32` (`basis_0` is the standard FNV offset basis). Its row inside the block is `h mod buckets`; while an earlier slot of the same token holds that row, the row moves to `(row + 1) mod buckets`. The `k` rows of one token are therefore distinct. The same two-lane hash, lanes `basis_0` and `basis_1` over raw bytes, written as 16 lowercase hex characters, lane 0 first, is `hashBytes`, the definition hash of the weights file.
+
+Flags. A model input is `string | { text, flags? }`. `flags` maps a declared flag name to one boolean per token of `tokenize(text)`, counted before truncation. Only the object's own keys count, so a flag named `constructor` or `toString` is never read from the prototype. A flag the definition declares but the input leaves out is off for every token; a string input has every flag off. `featurize` throws `RUN_INPUT_INVALID` (the runtime returns it as the run's error) when the input is not a string or a `{ text }` object, when `flags` names a flag the definition does not declare, or when a flag list is not an array of booleans with one entry per token. The message names the flag and the counts, never the text.
+
+Truncation. `featurize(input, value)` returns `{ count, slots, rows }` with `count = min(token count, max)` and `rows` an `Int32Array` of `count * slots`, where `rows[t * slots + s]` is slot `s` of token `t`. Tokens after the first `max` get no rows and no output. Empty text gives `count = 0`.
+
+Definition checks. `rowLayout` throws `DEFINE_FEATURE_ROW` when `max` is not a positive integer, `rows` is empty, a row has an unknown kind, `buckets` is not a positive integer, `k` is not an integer from 1 to `buckets`, a flag name is empty, there is more than one shape row, or two flag rows share a name. The builders return plain objects; the check runs wherever a layout is built, which includes `defineModel`.
+
+#### Seeded random numbers
+
+`createRandom(seed)` is mulberry32: the state starts at `seed` as an unsigned 32-bit integer, and each call adds `0x6d2b79f5` to it and mixes it into a number in [0, 1) with a resolution of 2^-32. The same seed gives the same sequence on every platform. Dataset generators and weight initialisation take it as `random`.
 
 ### Layer catalog
 

@@ -17,6 +17,10 @@ export const diagnostics = {
     why: 'A layer has a size, tap count or activation it cannot run with.',
     fix: 'Use positive integer sizes, an odd `taps` of at least 1, and an activation from `relu`, `tanh` or `none`.',
   },
+  DEFINE_FEATURE_ROW: {
+    why: 'The token input cannot be featurized: `max` or `buckets` is not a positive integer, `k` is outside 1 to `buckets`, `rows` is empty or has an unknown kind, a flag name is empty, or a shape row or a flag name repeats.',
+    fix: 'Give `features.tokens` a positive integer `max` and at least one row, keep `k` between 1 and `buckets`, use one `features.shape()` and distinct non-empty flag names.',
+  },
   DEFINE_HEAD_LABELS: {
     why: 'The head cannot be built from its labels: fewer than two labels, a duplicate label, or both or neither of `labels` and `outputs`.',
     fix: 'Give the head two or more distinct `labels`, or for a pooled values head only `outputs`.',

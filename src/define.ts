@@ -44,44 +44,48 @@ export function defineDataset<Output>(definition: DatasetDefinition<Output>): Da
   return definition
 }
 
-/** Feature row builders. */
+/** Feature row builders. They return plain objects; `rowLayout` checks them (`DEFINE_FEATURE_ROW`). */
 export const features = {
-  tokens(_options: { readonly max: number; readonly rows: readonly FeatureRow[] }): TokensInput {
-    throw new Error('not implemented: K1')
+  /** Token input: at most `max` tokens, each with the given feature rows. */
+  tokens(options: { readonly max: number; readonly rows: readonly FeatureRow[] }): TokensInput {
+    return { kind: 'tokens', max: options.max, rows: options.rows }
   },
+  /** Character class and length bucket: 2 slots over 13 embedding rows. */
   shape(): FeatureRow {
-    throw new Error('not implemented: K1')
+    return { kind: 'shape' }
   },
-  hash(_options: { readonly buckets: number; readonly k: number }): FeatureRow {
-    throw new Error('not implemented: K1')
+  /** `k` distinct FNV-1a rows of the lowercased token among `buckets` embedding rows. */
+  hash(options: { readonly buckets: number; readonly k: number }): FeatureRow {
+    return { kind: 'hash', buckets: options.buckets, k: options.k }
   },
-  flag(_name: string): FeatureRow {
-    throw new Error('not implemented: K1')
+  /** One embedding row, on for a token when the caller's flag `name` is true for it. */
+  flag(name: string): FeatureRow {
+    return { kind: 'flag', name }
   },
 }
 
 /** Layer builders for the closed catalog. */
 export const layers = {
-  embed(_size: number): EmbedLayer {
-    throw new Error('not implemented: K1')
+  embed(size: number): EmbedLayer {
+    return { kind: 'embed', size }
   },
-  conv(_options: { readonly taps: number }): ConvLayer {
-    throw new Error('not implemented: K1')
+  conv(options: { readonly taps: number }): ConvLayer {
+    return { kind: 'conv', taps: options.taps }
   },
-  biScan(_size: number): BiScanLayer {
-    throw new Error('not implemented: K1')
+  biScan(size: number): BiScanLayer {
+    return { kind: 'biScan', size }
   },
-  dense(_size: number, _activation: Activation): DenseLayer {
-    throw new Error('not implemented: K1')
+  dense(size: number, activation: Activation): DenseLayer {
+    return { kind: 'dense', size, activation }
   },
 }
 
 /** int6 quantization-aware training from `qatFrom` (a share of the run) on. */
-export function int6(_options: { readonly qatFrom: number }): Int6Quantization {
-  throw new Error('not implemented: K1')
+export function int6(options: { readonly qatFrom: number }): Int6Quantization {
+  return { kind: 'int6', qatFrom: options.qatFrom }
 }
 
 /** Marks the test set. Only `promote` reads it. */
-export function sealed(_path: string): SealedSet {
-  throw new Error('not implemented: K1')
+export function sealed(path: string): SealedSet {
+  return { kind: 'sealed', path }
 }

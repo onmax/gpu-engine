@@ -1,6 +1,15 @@
 import { describe, expect, expectTypeOf, it } from 'vite-plus/test'
 import type { EvalDefinition, Model, ModelDefinition, ModelInput, ModelOutput, RunResult } from '../src/index.ts'
-import { defineEval, defineModel, GpuEngineError, loadModel } from '../src/index.ts'
+import {
+  defineEval,
+  defineModel,
+  features as f,
+  GpuEngineError,
+  int6,
+  layers as l,
+  loadModel,
+  sealed,
+} from '../src/index.ts'
 
 const tagModel = {
   name: 'my-model',
@@ -44,6 +53,20 @@ describe('defineModel', () => {
   it('rejects a layer outside the catalog', () => {
     // @ts-expect-error `attention` is not in the layer catalog
     defineModel({ ...tagModel, net: [{ kind: 'attention', size: 20 }] })
+  })
+})
+
+describe('builders', () => {
+  it('build the same plain objects a definition can spell out', () => {
+    const built = {
+      ...tagModel,
+      input: f.tokens({ max: 64, rows: [f.shape(), f.hash({ buckets: 128, k: 2 })] }),
+      net: [l.embed(20), l.conv({ taps: 3 }), l.biScan(20), l.dense(20, 'relu')],
+      quant: int6({ qatFrom: 0.7 }),
+    }
+    expect(built).toEqual(tagModel)
+    expect(f.flag('unit')).toEqual({ kind: 'flag', name: 'unit' })
+    expect(sealed('data/test/*.jsonl')).toEqual({ kind: 'sealed', path: 'data/test/*.jsonl' })
   })
 })
 
