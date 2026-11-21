@@ -1,11 +1,25 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { diagnostic, diagnostics, engineError, formatDiagnostic, GpuEngineError } from '../src/errors.ts'
+import * as runtime from '../src/runtime-errors.ts'
 
 describe('diagnostic registry', () => {
   it.each(Object.entries(diagnostics))('%s is named <PREFIX>_<WHAT_FAILED> with a why and a fix', (code, text) => {
     expect(code).toMatch(/^[A-Z]+_[A-Z][A-Z_]*[A-Z]$/)
     expect(text.why.trim()).not.toBe('')
     expect(text.fix.trim()).not.toBe('')
+  })
+})
+
+describe('run-time registry', () => {
+  it('is the full registry restricted to the codes the runtime reports, with the same text', () => {
+    expect(diagnostics).toMatchObject(runtime.runtimeDiagnostics)
+    expect(Object.keys(runtime.runtimeDiagnostics).every((code) => /^(DEFINE|WEIGHTS|RUN|DATA)_/.test(code))).toBe(true)
+  })
+
+  it('throws the same error class the harness throws, with why and fix', () => {
+    const error = runtime.engineError('RUN_INPUT_INVALID', 'input is not a string')
+    expect(runtime.GpuEngineError).toBe(GpuEngineError)
+    expect(error.diagnostic).toEqual(diagnostic('RUN_INPUT_INVALID', 'input is not a string'))
   })
 })
 

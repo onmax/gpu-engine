@@ -3,8 +3,10 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { brotliCompressSync, constants } from 'node:zlib'
+import * as v from 'valibot'
 import { engineError } from '../errors.ts'
 import type { Budgets, GateFile, GateLine, Project, ScoreTable } from '../types.ts'
+import { finite, object, readJson, record } from './json.ts'
 
 export const GATE_FILE = 'gate.json'
 
@@ -111,40 +113,41 @@ export function formatGateLine(line: GateLine): string {
   return `${line.pass ? 'pass' : 'FAIL'}  ${line.name}: ${line.detail}${code}`
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function isScores(value: unknown): value is Record<string, number> {
-  return isRecord(value) && Object.values(value).every((item) => typeof item === 'number' && Number.isFinite(item))
-}
-
 function invalid(reason: string): never {
   throw engineError('GATE_FILE_INVALID', `${GATE_FILE}: ${reason}`, { file: GATE_FILE })
 }
 
+const scores = record(finite)
+
+const gateFileSchema: v.GenericSchema<unknown, GateFile> = object({
+  level: v.picklist([1, 2, 3]),
+  promoted: v.nullable(
+    object({
+      at: v.string(),
+      commit: v.string(),
+      weights: v.string(),
+      definition: v.string(),
+      dev: scores,
+      test: scores,
+    }),
+  ),
+})
+
+/** Why a gate.json field is wrong, from the field `readJson` names. */
+function invalidReason(field: string | undefined): string {
+  if (field === undefined) return 'not JSON'
+  if (field === '') return 'not an object'
+  if (field === 'level') return 'level must be 1, 2 or 3'
+  if (field === 'promoted') return 'promoted must be null or an object'
+  const key = field.split('.')[1] ?? ''
+  if (key === 'dev' || key === 'test') return `promoted.${key} must map each set to a score`
+  return `promoted.${key} must be a string`
+}
+
 /** Parses `gate.json` text. Throws `GATE_FILE_INVALID` naming the first field that is wrong. */
 export function parseGateFile(text: string): GateFile {
-  let value: unknown
-  try {
-    value = JSON.parse(text)
-  } catch {
-    return invalid('not JSON')
-  }
-  if (!isRecord(value)) return invalid('not an object')
-  const { level, promoted } = value
-  if (level !== 1 && level !== 2 && level !== 3) return invalid('level must be 1, 2 or 3')
-  if (promoted === null) return { level, promoted: null }
-  if (!isRecord(promoted)) return invalid('promoted must be null or an object')
-  const field = (key: string): string => {
-    const item = promoted[key]
-    return typeof item === 'string' ? item : invalid(`promoted.${key} must be a string`)
-  }
-  const { dev, test } = promoted
-  if (!isScores(dev)) return invalid('promoted.dev must map each set to a score')
-  if (!isScores(test)) return invalid('promoted.test must map each set to a score')
-  const entry = { at: field('at'), commit: field('commit'), weights: field('weights'), definition: field('definition') }
-  return { level, promoted: { ...entry, dev, test } }
+  const result = readJson(gateFileSchema, text)
+  return result.ok ? result.value : invalid(invalidReason(result.field))
 }
 
 function isMissingFile(error: unknown): boolean {

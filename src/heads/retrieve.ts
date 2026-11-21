@@ -6,7 +6,7 @@
 //   score[r] = sum over i of query[i] * table[r * size + i]
 // Decode ranks the rows by score, highest first, table order on a tie.
 
-import { engineError } from '../errors.ts'
+import { engineError } from '../runtime-errors.ts'
 import type { HeadForwardOp, WgslPass } from '../kit/ops.ts'
 import type { Gold, RetrieveHead, RetrieveMatch } from '../types.ts'
 import { poolLinear, poolLinearWgsl } from './pooled.ts'

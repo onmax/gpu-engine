@@ -1,9 +1,11 @@
 // report.json, MODEL_CARD.md, RESULTS.md and src/weights.ts. Pure renderers, so verify can regenerate and diff.
 // Owner: H4. SPEC.md section 6 (Report).
 
+import * as v from 'valibot'
 import { diagnostics, engineError } from '../errors.ts'
 import type { DiagnosticCode } from '../errors.ts'
-import type { GateLine, ParityFile, Report, ScoreTable, SealLevel, SetData, SetKind, SetScores } from '../types.ts'
+import type { GateLine, ParityFile, Report, ScoreTable, SealLevel, SetKind, SetScores } from '../types.ts'
+import { nonNegativeInteger, finite, object, readJson, record, sha256Hex } from './json.ts'
 
 export const REPORT_FILE = 'report.json'
 export const MODEL_CARD_FILE = 'MODEL_CARD.md'
@@ -221,165 +223,70 @@ export function renderResults(report: Report): string {
 
 // Parsing. `--verify` reads the report back and refuses anything `promote` would not have written.
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function invalid(field: string): never {
   throw engineError('VERIFY_REPORT_INVALID', `${REPORT_FILE}: ${field} is missing or has the wrong type`, {
     file: REPORT_FILE,
   })
 }
 
-function string(value: unknown, field: string): string {
-  return typeof value === 'string' ? value : invalid(field)
-}
+const numbers = record(finite)
 
-function finite(value: unknown, field: string): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : invalid(field)
-}
+const scoreTableSchema = record(
+  object({ examples: nonNegativeInteger, model: finite, baselines: numbers, oracle: finite }),
+)
 
-function count(value: unknown, field: string): number {
-  return Number.isInteger(value) && typeof value === 'number' && value >= 0 ? value : invalid(field)
-}
+const diagnosticCode = v.custom<DiagnosticCode>(
+  (value) => typeof value === 'string' && Object.hasOwn(diagnostics, value),
+)
 
-function record(value: unknown, field: string): Record<string, unknown> {
-  return isRecord(value) ? value : invalid(field)
-}
+const setData = record(object({ sha256: sha256Hex, examples: nonNegativeInteger }))
 
-function numbers(value: unknown, field: string): Record<string, number> {
-  const entries = Object.entries(record(value, field))
-  return Object.fromEntries(entries.map(([key, item]) => [key, finite(item, `${field}.${key}`)]))
-}
-
-function scoreTableOf(value: unknown, field: string): ScoreTable {
-  const table: Record<string, SetScores> = {}
-  for (const [set, item] of Object.entries(record(value, field))) {
-    const at = `${field}.${set}`
-    const scores = record(item, at)
-    table[set] = {
-      examples: count(scores.examples, `${at}.examples`),
-      model: finite(scores.model, `${at}.model`),
-      baselines: numbers(scores.baselines, `${at}.baselines`),
-      oracle: finite(scores.oracle, `${at}.oracle`),
-    }
-  }
-  return table
-}
-
-function isDiagnosticCode(value: unknown): value is DiagnosticCode {
-  return typeof value === 'string' && Object.hasOwn(diagnostics, value)
-}
-
-function gateLinesOf(value: unknown): GateLine[] {
-  if (!Array.isArray(value)) return invalid('gate')
-  const items: unknown[] = value
-  return items.map((item, index) => {
-    const at = `gate[${index}]`
-    const line = record(item, at)
-    if (typeof line.pass !== 'boolean') return invalid(`${at}.pass`)
-    const entry = {
-      name: string(line.name, `${at}.name`),
-      pass: line.pass,
-      detail: string(line.detail, `${at}.detail`),
-    }
-    if (line.code === undefined) return entry
-    return isDiagnosticCode(line.code) ? { ...entry, code: line.code } : invalid(`${at}.code`)
-  })
-}
-
-function dataOf(value: unknown): Report['data'] {
-  const data = record(value, 'data')
-  const kind = (name: SetKind): Record<string, SetData> => {
-    const files: Record<string, SetData> = {}
-    for (const [file, item] of Object.entries(
-      record(Object.hasOwn(data, name) ? data[name] : undefined, `data.${name}`),
-    )) {
-      const entry = record(item, `data.${name}.${file}`)
-      const sha256 = string(entry.sha256, `data.${name}.${file}.sha256`)
-      if (!/^[0-9a-f]{64}$/u.test(sha256)) invalid(`data.${name}.${file}.sha256`)
-      files[file] = { sha256, examples: count(entry.examples, `data.${name}.${file}.examples`) }
-    }
-    return files
-  }
-  return { train: kind('train'), dev: kind('dev'), test: kind('test') }
-}
-
-function seedsOf(value: unknown): number[] {
-  if (!Array.isArray(value)) return invalid('train.seeds')
-  const items: unknown[] = value
-  return items.map((item, index) => count(item, `train.seeds[${index}]`))
-}
+const reportSchema: v.GenericSchema<unknown, Report> = object({
+  name: v.string(),
+  date: v.string(),
+  commit: v.string(),
+  definition: v.string(),
+  weights: object({ sha256: v.string(), bytes: nonNegativeInteger, brotliBytes: nonNegativeInteger }),
+  params: nonNegativeInteger,
+  macsPerToken: nonNegativeInteger,
+  train: object({
+    seeds: v.array(nonNegativeInteger),
+    chosenSeed: nonNegativeInteger,
+    checkpoint: v.picklist(['best', 'last']),
+    steps: nonNegativeInteger,
+    seconds: finite,
+    devBySeed: numbers,
+  }),
+  data: object({ train: setData, dev: setData, test: setData }),
+  dev: scoreTableSchema,
+  test: scoreTableSchema,
+  gate: v.array(object({ name: v.string(), pass: v.boolean(), detail: v.string(), code: v.optional(diagnosticCode) })),
+  testReads: nonNegativeInteger,
+  level: v.picklist([1, 2, 3]),
+})
 
 /** Parses `report.json` text. Throws `VERIFY_REPORT_INVALID` naming the first field that is wrong. */
 export function parseReport(source: string): Report {
-  let value: unknown
-  try {
-    value = JSON.parse(source)
-  } catch {
-    return invalid('the file (not JSON)')
-  }
-  const report = record(value, 'the report')
-  const weights = record(report.weights, 'weights')
-  const train = record(report.train, 'train')
-  const { checkpoint } = train
-  if (checkpoint !== 'best' && checkpoint !== 'last') return invalid('train.checkpoint')
-  const { level } = report
-  if (level !== 1 && level !== 2 && level !== 3) return invalid('level')
-  return {
-    name: string(report.name, 'name'),
-    date: string(report.date, 'date'),
-    commit: string(report.commit, 'commit'),
-    definition: string(report.definition, 'definition'),
-    weights: {
-      sha256: string(weights.sha256, 'weights.sha256'),
-      bytes: count(weights.bytes, 'weights.bytes'),
-      brotliBytes: count(weights.brotliBytes, 'weights.brotliBytes'),
-    },
-    params: count(report.params, 'params'),
-    macsPerToken: count(report.macsPerToken, 'macsPerToken'),
-    train: {
-      seeds: seedsOf(train.seeds),
-      chosenSeed: count(train.chosenSeed, 'train.chosenSeed'),
-      checkpoint,
-      steps: count(train.steps, 'train.steps'),
-      seconds: finite(train.seconds, 'train.seconds'),
-      devBySeed: numbers(train.devBySeed, 'train.devBySeed'),
-    },
-    data: dataOf(report.data),
-    dev: scoreTableOf(report.dev, 'dev'),
-    test: scoreTableOf(report.test, 'test'),
-    gate: gateLinesOf(report.gate),
-    testReads: count(report.testReads, 'testReads'),
-    level,
-  }
+  const result = readJson(reportSchema, source)
+  if (result.ok) return result.value
+  return invalid(result.field === undefined ? 'the file (not JSON)' : result.field || 'the report')
 }
+
+const paritySchema: v.GenericSchema<unknown, ParityFile> = object({
+  date: v.string(),
+  weights: v.string(),
+  adapter: v.string(),
+  tolerance: v.number(),
+  fixtures: v.number(),
+  trainerCpu: v.literal('identical'),
+  maxDifference: v.number(),
+  decodeDiffers: v.number(),
+  realGpu: v.string(),
+  realBrowser: v.string(),
+})
 
 /** `parity.json` when it parses as a parity file, else `null`. The card uses it only for the same weights. */
 export function parseParity(source: string): ParityFile | null {
-  let value: unknown
-  try {
-    value = JSON.parse(source)
-  } catch {
-    return null
-  }
-  if (!isRecord(value)) return null
-  const { date, weights, adapter, tolerance, fixtures, trainerCpu, maxDifference, decodeDiffers } = value
-  const { realGpu, realBrowser } = value
-  if (typeof date !== 'string' || typeof weights !== 'string' || typeof adapter !== 'string') return null
-  if (typeof realGpu !== 'string' || typeof realBrowser !== 'string' || trainerCpu !== 'identical') return null
-  if (typeof tolerance !== 'number' || typeof maxDifference !== 'number') return null
-  if (typeof fixtures !== 'number' || typeof decodeDiffers !== 'number') return null
-  return {
-    date,
-    weights,
-    adapter,
-    tolerance,
-    fixtures,
-    trainerCpu,
-    maxDifference,
-    decodeDiffers,
-    realGpu,
-    realBrowser,
-  }
+  const result = readJson(paritySchema, source)
+  return result.ok ? result.value : null
 }

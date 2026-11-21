@@ -3,7 +3,7 @@
 // encodes its table once at load, the CPU scores the rows after the forward pass, and WebGPU runs the score step as a
 // tail op with the row vectors after the weights.
 
-import { diagnostic, engineError, GpuEngineError } from '../errors.ts'
+import { diagnostic, engineError, GpuEngineError } from '../runtime-errors.ts'
 import { headForwardOps } from '../heads/index.ts'
 import { scoreRows, scoreWgsl } from '../heads/retrieve.ts'
 import { featurize } from '../kit/featurize.ts'

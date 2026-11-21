@@ -7,11 +7,11 @@
 - A behaviour change starts in SPEC.md, then its test, then the code.
 - Vite+ (`vp`) formats, lints, packs and tests from `vite.config.ts`. `pnpm check:fix` formats and applies lint fixes.
 - `pnpm exec vp run check:doctor` runs Vite Doctor with every activated pack's strict preset and fails on any warning. Fix its findings in the code. Never suppress them.
-- A new diagnostic code goes into `src/errors.ts` with a why and a fix; then run `pnpm docs:diagnostics` to regenerate `docs/diagnostics.md`.
+- A new diagnostic code goes into `src/errors.ts` with a why and a fix, or into `src/runtime-errors.ts` when code reachable from `src/index.ts` reports it; then run `pnpm docs:diagnostics` to regenerate `docs/diagnostics.md`.
 - A change to WGSL or the runtime also runs `pnpm test:gpu`, which fails without a WebGPU adapter (Mesa lavapipe works).
 - Before a push, `pnpm leak` must pass and `pnpm milestones --require M1,M2,M3,M4,M5,M6` must exit 0.
 - Use conventional commits.
-- The shipped runtime has zero dependencies. Never add a `dependencies` field.
+- Nothing reachable from `src/index.ts` imports an external package or a `node:` module (`test/dependencies.test.ts`). The harness, the trainer and the CLI may use packages in `dependencies`; prefer a Node 24 built-in to a package.
 - A layer lands whole: forward pass, backward pass, finite-difference gradient test, CPU implementation and WGSL template, in one change.
 - The API is deliberately low-level and written for agents. Do not add presets or defaults that hide the model.
 - Never weaken the sealed test set invariants in SPEC.md, in code, tests or docs.

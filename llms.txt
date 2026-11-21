@@ -1,6 +1,6 @@
 # gpu-engine
 
-> A zero-dependency TypeScript library to build, train, evaluate and ship tiny models (a few kilobytes to about 1 MB of int6 weights) that run on WebGPU with hand-written WGSL or on the CPU, with a workflow harness that keeps a sealed test set out of the tuning loop.
+> A TypeScript library, with a dependency-free runtime, to build, train, evaluate and ship tiny models (a few kilobytes to about 1 MB of int6 weights) that run on WebGPU with hand-written WGSL or on the CPU, with a workflow harness that keeps a sealed test set out of the tuning loop.
 
 The API is low-level and written for coding agents: `net` is always an explicit list of layers from a closed catalog (`embed`, `conv`, `biScan`, `dense`) followed by one head (`tag`, `pooled`, `retrieve`), and your own code decodes the head's output. Commands: `gpu-engine new`, `loop`, `promote`, `parity`, `inspect`, `doctor`. WebGPU parity and the CPU or WebGPU threshold were measured on a software adapter (llvmpipe) only; real GPU and real browser runs have not been done.
 

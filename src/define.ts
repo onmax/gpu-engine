@@ -1,6 +1,6 @@
 // defineModel, defineEval, defineDataset and the builders. Builders: K1. Model validation: K2.
 
-import { engineError } from './errors.ts'
+import { engineError } from './runtime-errors.ts'
 import { checkBudgets, plan } from './kit/plan.ts'
 import type {
   Activation,

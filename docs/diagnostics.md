@@ -1,6 +1,6 @@
 # Diagnostics
 
-Every code gpu-engine reports, with why it happens and how to fix it. Generated from `src/errors.ts` by `pnpm docs:diagnostics`; do not edit by hand. `gpu-engine doctor` prints the same why and fix under each finding. Messages name files and counts, never examples.
+Every code gpu-engine reports, with why it happens and how to fix it. Generated from `src/errors.ts`, which adds the harness codes to the run-time codes in `src/runtime-errors.ts`, by `pnpm docs:diagnostics`; do not edit by hand. `gpu-engine doctor` prints the same why and fix under each finding. Messages name files and counts, never examples.
 
 ## Definition, thrown by `defineModel` and `defineEval`
 
@@ -114,6 +114,18 @@ Fix: Write `export default defineModel({ ... })` in the model file and `export d
 
 ## Data and the sealed test set
 
+### DATA_ROW_INVALID
+
+Why: A data row is not valid JSON or does not have the `{ input, gold }` shape the head needs.
+
+Fix: Write one JSON object per line with `input` (text or `{ text, flags }`) and `gold` in the shape of the head.
+
+### DATA_LABEL_UNKNOWN
+
+Why: A gold label is not one of the head labels.
+
+Fix: Fix the label in the data, or add it to the head `labels` in the model file.
+
 ### DATA_SET_MISSING
 
 Why: One of the train, dev or test sets has no files.
@@ -161,18 +173,6 @@ Fix: Remove the reference. Only the `sealed('data/test/...')` call in the eval f
 Why: A test example or a test-only field was about to be printed or written to a file.
 
 Fix: Report test results as per-set aggregates only. Tries rows hold dev scores only.
-
-### DATA_ROW_INVALID
-
-Why: A data row is not valid JSON or does not have the `{ input, gold }` shape the head needs.
-
-Fix: Write one JSON object per line with `input` (text or `{ text, flags }`) and `gold` in the shape of the head.
-
-### DATA_LABEL_UNKNOWN
-
-Why: A gold label is not one of the head labels.
-
-Fix: Fix the label in the data, or add it to the head `labels` in the model file.
 
 ## Budgets
 
@@ -344,20 +344,6 @@ Why: The packed model package contains a file outside `ship.files`.
 
 Fix: Add the file to `files` in package.json only if it must ship, and list it in `ship.files`; otherwise exclude it.
 
-## NEW
-
-### NEW_NAME_INVALID
-
-Why: The model name becomes the package name, the file names and the weights file name, so it must be a lowercase npm package name without a scope.
-
-Fix: Use lowercase letters, digits and `-`, starting with a letter, at most 64 characters, such as `unit-phrases`.
-
-### NEW_TARGET_EXISTS
-
-Why: `gpu-engine new` writes a fresh package and never overwrites a file, and the target folder already holds files.
-
-Fix: Pick another name, pass `--dir` to create the package somewhere else, or remove the folder first.
-
 ## Command line
 
 ### CLI_COMMAND_UNKNOWN
@@ -371,3 +357,17 @@ Fix: Run `gpu-engine --help` to see the commands.
 Why: A flag is unknown for this command, is missing its value, or a required argument is missing.
 
 Fix: Run `gpu-engine <command> --help` to see its arguments and flags.
+
+## NEW
+
+### NEW_NAME_INVALID
+
+Why: The model name becomes the package name, the file names and the weights file name, so it must be a lowercase npm package name without a scope.
+
+Fix: Use lowercase letters, digits and `-`, starting with a letter, at most 64 characters, such as `unit-phrases`.
+
+### NEW_TARGET_EXISTS
+
+Why: `gpu-engine new` writes a fresh package and never overwrites a file, and the target folder already holds files.
+
+Fix: Pick another name, pass `--dir` to create the package somewhere else, or remove the folder first.

@@ -1,6 +1,6 @@
 // The one featurizer: trainer, CPU runtime and WebGPU runtime all use these rows. Owner: K1.
 
-import { engineError } from '../errors.ts'
+import { engineError } from '../runtime-errors.ts'
 import type { FeatureBlock, FeatureRow, FeatureRows, ModelInput, RowLayout, Token, TokensInput } from '../types.ts'
 import { fnv1aBytes, fnvBasis } from './hash.ts'
 import { tokenize } from './tokenize.ts'

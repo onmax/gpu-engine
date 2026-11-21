@@ -1,70 +1,15 @@
 // The diagnostic registry. Every code the library can report lives here with why it happens and how to fix it.
-// Codes are named `<PREFIX>_<WHAT_FAILED>` (SPEC.md section 11). A unit that needs a new code appends one entry.
+// Codes are named `<PREFIX>_<WHAT_FAILED>` (SPEC.md section 11). The codes the runtime reports live in
+// `src/runtime-errors.ts`, which every shipped model bundles; this file adds the rest and is never reachable from
+// `src/index.ts`. A unit that needs a new code appends one entry to the file its code is reachable from.
 
+import { type DiagnosticLocation, type DiagnosticText, GpuEngineError, runtimeDiagnostics } from './runtime-errors.ts'
 import type { Diagnostic } from './types.ts'
 
-interface DiagnosticText {
-  readonly why: string
-  readonly fix: string
-}
+export type { DiagnosticLocation } from './runtime-errors.ts'
+export { GpuEngineError } from './runtime-errors.ts'
 
-export const diagnostics = {
-  DEFINE_NET_ORDER: {
-    why: '`net` must start with exactly one `embed` layer, and `embed` may not appear anywhere else.',
-    fix: 'Put one `layers.embed(size)` first in `net` and remove any other `embed` layer.',
-  },
-  DEFINE_LAYER_SHAPE: {
-    why: 'A layer has a size, tap count or activation it cannot run with.',
-    fix: 'Use positive integer sizes, an odd `taps` of at least 1, and an activation from `relu`, `tanh` or `none`.',
-  },
-  DEFINE_FEATURE_ROW: {
-    why: 'The token input cannot be featurized: `max` or `buckets` is not a positive integer, `k` is outside 1 to `buckets`, `rows` is empty or has an unknown kind, a flag name is empty, or a shape row or a flag name repeats.',
-    fix: 'Give `features.tokens` a positive integer `max` and at least one row, keep `k` between 1 and `buckets`, use one `features.shape()` and distinct non-empty flag names.',
-  },
-  DEFINE_HEAD_LABELS: {
-    why: 'The head cannot be built from its labels: fewer than two labels, a duplicate label, or both or neither of `labels` and `outputs`.',
-    fix: 'Give the head two or more distinct `labels`, or for a pooled values head only `outputs`.',
-  },
-  DEFINE_BUDGET_EXCEEDED: {
-    why: 'The layers already exceed a budget before any training: multiply-adds per token, or a packed int6 size that cannot fit the Brotli budget.',
-    fix: 'Shrink a layer (embed size, scan size, dense size, hash buckets) or raise the budget in `budgets`.',
-  },
-  DEFINE_SET_FOLDER: {
-    why: 'Each set must live in its own folder: train in `data/train/`, dev in `data/dev/`, test in `data/test/`.',
-    fix: "Move the files and point `sets` at `data/train/*.jsonl`, `data/dev/*.jsonl` and `sealed('data/test/*.jsonl')`.",
-  },
-  WEIGHTS_FORMAT_INVALID: {
-    why: 'The bytes are not a gpu-engine weights file: the magic, a length or a tensor record is wrong.',
-    fix: 'Load the `weights/<name>.bin` file written by `gpu-engine promote`, or re-export it with the byte layout in SPEC.md section 5.',
-  },
-  WEIGHTS_VERSION_UNSUPPORTED: {
-    why: 'The weights file uses a format version this runtime does not read.',
-    fix: 'Upgrade gpu-engine, or re-export the weights with the format version this runtime reads.',
-  },
-  WEIGHTS_DEFINITION_MISMATCH: {
-    why: 'The definition hash or a tensor shape in the file does not match the definition the file carries.',
-    fix: 'Re-export the weights from the same definition, or run `gpu-engine promote` again to write a fresh file.',
-  },
-  RUN_BACKEND_UNAVAILABLE: {
-    why: 'The requested backend cannot run here: WebGPU is missing or no adapter was found.',
-    fix: "Use `backend: 'auto'` or `'cpu'`, or pass a WebGPU entry point as `gpu` (in Node, the `webgpu` package).",
-  },
-  RUN_GPU_FAILED: {
-    why: 'The GPU device was lost or reported a validation error while running the model.',
-    fix: "Retry with `backend: 'cpu'`, and run `gpu-engine parity` to check the WGSL output.",
-  },
-  RUN_INPUT_INVALID: {
-    why: 'The input is not a string or a `{ text, flags }` object, or a flag list does not have one entry per token.',
-    fix: 'Pass a string, or `{ text, flags }` where each flag array has one boolean per token of `text`.',
-  },
-  RUN_FAILED: {
-    why: 'The model loaded, but running it failed for a reason no other run code covers, such as an op that throws.',
-    fix: 'Run `gpu-engine inspect "<text>"` on the same input to see which step fails, and report it with the weights file.',
-  },
-  RUN_TABLE_MISSING: {
-    why: 'A retrieve model needs a table of rows to score the input against.',
-    fix: 'Pass `table` to `loadModel`: the `{ id, text }` rows the model ranks.',
-  },
+const harnessDiagnostics = {
   PROJECT_FILE_MISSING: {
     why: 'The folder has no `*.model.ts` or no `*.eval.ts` file.',
     fix: 'Run the command in the model package folder, pass `--dir <path>`, or create the file with `gpu-engine new`.',
@@ -108,14 +53,6 @@ export const diagnostics = {
   DATA_TEST_PRINTED: {
     why: 'A test example or a test-only field was about to be printed or written to a file.',
     fix: 'Report test results as per-set aggregates only. Tries rows hold dev scores only.',
-  },
-  DATA_ROW_INVALID: {
-    why: 'A data row is not valid JSON or does not have the `{ input, gold }` shape the head needs.',
-    fix: 'Write one JSON object per line with `input` (text or `{ text, flags }`) and `gold` in the shape of the head.',
-  },
-  DATA_LABEL_UNKNOWN: {
-    why: 'A gold label is not one of the head labels.',
-    fix: 'Fix the label in the data, or add it to the head `labels` in the model file.',
   },
   BUDGET_BYTES_EXCEEDED: {
     why: 'The Brotli-compressed weights are larger than `budgets.brotliBytes`.',
@@ -239,33 +176,25 @@ export const diagnostics = {
   },
 } as const satisfies Record<string, DiagnosticText>
 
+/** The full registry: the run-time codes, then the codes only the harness, the trainer and the CLI report. */
+export const diagnostics = { ...runtimeDiagnostics, ...harnessDiagnostics }
+
 export type DiagnosticCode = keyof typeof diagnostics
 
-/** Where a diagnostic points, when it points at a file. */
-export interface DiagnosticLocation {
-  readonly file?: string
-  readonly line?: number
+type HarnessCode = keyof typeof harnessDiagnostics
+
+function isHarnessCode(code: DiagnosticCode): code is HarnessCode {
+  return Object.hasOwn(harnessDiagnostics, code)
+}
+
+function harnessText(code: HarnessCode): DiagnosticText {
+  return harnessDiagnostics[code]
 }
 
 /** Builds a diagnostic for `code` with its registered why and fix. `message` names files and counts, never examples. */
 export function diagnostic(code: DiagnosticCode, message: string, location: DiagnosticLocation = {}): Diagnostic {
-  const { why, fix } = diagnostics[code]
+  const { why, fix } = isHarnessCode(code) ? harnessText(code) : runtimeDiagnostics[code]
   return { code, message, why, fix, ...location }
-}
-
-/** Thrown at define time and by harness commands. Run-time code returns `[error, data]` instead. */
-export class GpuEngineError extends Error {
-  readonly diagnostic: Diagnostic
-
-  constructor(entry: Diagnostic) {
-    super(`${entry.code}: ${entry.message}`)
-    this.name = 'GpuEngineError'
-    this.diagnostic = entry
-  }
-
-  get code(): DiagnosticCode {
-    return this.diagnostic.code
-  }
 }
 
 /** Shorthand for `new GpuEngineError(diagnostic(code, message, location))`. */

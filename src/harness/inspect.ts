@@ -4,6 +4,7 @@
 
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import * as v from 'valibot'
 import { engineError, formatDiagnostic } from '../errors.ts'
 import { featurize, rowLayout } from '../kit/featurize.ts'
 import { tokenize } from '../kit/tokenize.ts'
@@ -19,6 +20,7 @@ import type {
   Token,
 } from '../types.ts'
 import { readDataFile, rowLines } from './io.ts'
+import { object, readJson } from './json.ts'
 import { CANDIDATE_WEIGHTS } from './loop.ts'
 import { loadProject } from './project.ts'
 import { weightsPath } from './report.ts'
@@ -55,9 +57,7 @@ async function weightsSource(project: Project): Promise<WeightsSource> {
   )
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
+const tableRow: v.GenericSchema<unknown, TableRow> = object({ id: v.string(), text: v.string() })
 
 /** The `{ id, text }` rows of a retrieve model's table, or `undefined` for other heads. */
 async function readTable(project: Project): Promise<TableRow[] | undefined> {
@@ -65,19 +65,14 @@ async function readTable(project: Project): Promise<TableRow[] | undefined> {
   if (project.model.head.kind !== 'retrieve' || path === undefined) return undefined
   const table: TableRow[] = []
   for (const { line, text } of rowLines(await readDataFile(project, path))) {
-    let row: unknown
-    try {
-      row = JSON.parse(text)
-    } catch {
-      row = undefined
-    }
-    if (!isRecord(row) || typeof row.id !== 'string' || typeof row.text !== 'string') {
+    const row = readJson(tableRow, text)
+    if (!row.ok) {
       throw engineError('DATA_ROW_INVALID', `${path}:${line} is not a JSON { id, text } table row`, {
         file: path,
         line,
       })
     }
-    table.push({ id: row.id, text: row.text })
+    table.push(row.value)
   }
   return table
 }

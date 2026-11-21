@@ -2,7 +2,7 @@
 // Tensor names, shapes and multiply-adds live here, not in the ops, so `defineModel` can check budgets before an op
 // is built and an external exporter has one table to follow (SPEC.md section 5, Tensors).
 
-import { engineError } from '../errors.ts'
+import { engineError } from '../runtime-errors.ts'
 import { rowLayout } from './featurize.ts'
 import { hashBytes } from './hash.ts'
 import type {

@@ -6,12 +6,14 @@
 
 import { createHash } from 'node:crypto'
 import { basename, dirname, extname } from 'node:path'
+import * as v from 'valibot'
 import { diagnostic } from '../errors.ts'
 import { featurize } from '../kit/featurize.ts'
 import { createRandom } from '../kit/rng.ts'
 import { tokenize } from '../kit/tokenize.ts'
 import type { CommandContext, Diagnostic, Example, ModelDefinition, Project, SetKind, TableRow } from '../types.ts'
-import { listSetFiles, parseRow, readDataBytes, readDataFile, rowLines, writeDataFile } from './io.ts'
+import { hasAnyFile, listSetFiles, parseRow, readDataBytes, readDataFile, rowLines, writeDataFile } from './io.ts'
+import { nonNegativeInteger, object, readJson, record, sha256Hex, strictObject } from './json.ts'
 import { digestSealed, fingerprint, inputText } from './sealed.ts'
 import type { SealedDigest } from './sealed.ts'
 
@@ -103,7 +105,7 @@ export async function generateData(project: Project): Promise<string[]> {
   const written: string[] = []
   for (const kind of SET_KINDS) {
     const pattern = setPattern(project, kind)
-    if ((await listSetFiles(project, `${dirname(pattern)}/*`)).length > 0) continue
+    if (await hasAnyFile(project, dirname(pattern))) continue
     const examples = generate[kind](createRandom(setSeed(seed, kind)))
     const file = generatedFile(pattern)
     const text = examples.map((example) => `${JSON.stringify(example)}\n`).join('')
@@ -458,58 +460,35 @@ export function checkLock(
   return found
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function stringList(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) return undefined
-  const items: unknown[] = value
-  return items.every((item) => typeof item === 'string') ? items.filter((item) => typeof item === 'string') : undefined
-}
-
 /** The entries of the lock in written order: the three sets, then a retrieve head's table. */
 const LOCK_KEYS: readonly (SetKind | 'table')[] = [...SET_KINDS, 'table']
 
-function lockedSet(value: unknown, kind: SetKind | 'table'): LockedSet | undefined {
-  if (!isRecord(value) || !isRecord(value.files)) return undefined
-  const files: Record<string, LockedFile> = {}
-  for (const [file, entry] of Object.entries(value.files)) {
-    if (!isRecord(entry) || typeof entry.sha256 !== 'string' || !/^[0-9a-f]{64}$/u.test(entry.sha256)) return undefined
-    if (typeof entry.examples !== 'number' || !Number.isInteger(entry.examples) || entry.examples < 0) return undefined
-    const { plaintext } = entry
-    if (plaintext !== undefined && (typeof plaintext !== 'string' || !/^[0-9a-f]{64}$/u.test(plaintext)))
-      return undefined
-    files[file] = { sha256: entry.sha256, examples: entry.examples, ...(plaintext === undefined ? {} : { plaintext }) }
-  }
-  if (kind !== 'test') return { files }
-  const prints = value.fingerprints
-  if (!isRecord(prints)) return undefined
-  const inputs = stringList(prints.inputs)
-  const groups = stringList(prints.groups)
-  const vocabulary = stringList(prints.vocabulary)
-  if (inputs === undefined || groups === undefined || vocabulary === undefined) return undefined
-  return { files, fingerprints: { inputs, groups, vocabulary } }
-}
+const lockedFiles = record(
+  object({ sha256: sha256Hex, examples: nonNegativeInteger, plaintext: v.optional(sha256Hex) }),
+)
+
+const lockedSet = object({ files: lockedFiles })
+
+const lockSchema: v.GenericSchema<unknown, DataLock> = strictObject({
+  train: v.optional(lockedSet),
+  dev: v.optional(lockedSet),
+  test: v.optional(
+    object({
+      files: lockedFiles,
+      fingerprints: object({
+        inputs: v.array(v.string()),
+        groups: v.array(v.string()),
+        vocabulary: v.array(v.string()),
+      }),
+    }),
+  ),
+  table: v.optional(lockedSet),
+})
 
 /** Parses `data.lock.json` text, or `undefined` when it is not a lock. */
 export function parseLock(text: string): DataLock | undefined {
-  let value: unknown
-  try {
-    value = JSON.parse(text)
-  } catch {
-    return undefined
-  }
-  if (!isRecord(value)) return undefined
-  const lock: { [K in SetKind | 'table']?: LockedSet } = {}
-  for (const key of Object.keys(value)) {
-    const kind = LOCK_KEYS.find((name) => name === key)
-    if (kind === undefined) return undefined
-    const entry = lockedSet(value[key], kind)
-    if (entry === undefined) return undefined
-    lock[kind] = entry
-  }
-  return lock
+  const result = readJson(lockSchema, text)
+  return result.ok ? result.value : undefined
 }
 
 /** The lock as written: sets in train, dev, test order, then the table, files sorted, two-space indent, final newline. */

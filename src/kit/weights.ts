@@ -2,7 +2,7 @@
 // The reader is strict: anything `encode` would not write is `WEIGHTS_FORMAT_INVALID`, so `encode(decode(bytes))` is
 // byte-identical for every file `decode` accepts.
 
-import { engineError, GpuEngineError } from '../errors.ts'
+import { engineError, GpuEngineError } from '../runtime-errors.ts'
 import { INT6_LEVELS, int6Level, int6Scale } from './quant.ts'
 import { definitionJson, plan, planTensors } from './plan.ts'
 import type { CanonicalDefinition, EncodedTensor, ModelPlan, WeightsFile } from '../types.ts'

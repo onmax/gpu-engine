@@ -2,7 +2,7 @@
 // `loadModel` and the harness's scoring both encode with this, on the one forward pass, so the row vectors the
 // runtime scores against are bitwise those the harness scored on dev. Browser-safe.
 
-import { engineError } from '../errors.ts'
+import { engineError } from '../runtime-errors.ts'
 import { featurize } from '../kit/featurize.ts'
 import { forward } from '../kit/forward.ts'
 import type { ModelPlan, TableRow } from '../types.ts'

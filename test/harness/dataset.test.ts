@@ -13,7 +13,7 @@ import {
   runDataStep,
   setSeed,
 } from '../../src/harness/dataset.ts'
-import { writeDataFile } from '../../src/harness/io.ts'
+import { listSetFiles, writeDataFile } from '../../src/harness/io.ts'
 import { loadProject } from '../../src/harness/project.ts'
 import type { CommandContext, DatasetGenerator, Diagnostic, Project, SetKind } from '../../src/types.ts'
 
@@ -468,6 +468,15 @@ describe('generators', () => {
       'data/dev/main.jsonl',
     ])
     expect(await readdir(join(notes, 'data/test'))).toEqual(['notes.txt'])
+
+    const dotfile = await tempDir()
+    await mkdir(join(dotfile, 'data/test'), { recursive: true })
+    await writeFile(join(dotfile, 'data/test/.keep'), '')
+    expect(await generateData(await generatedProject(5, dotfile))).toEqual([
+      'data/train/main.jsonl',
+      'data/dev/main.jsonl',
+    ])
+    expect(await readdir(join(dotfile, 'data/test'))).toEqual(['.keep'])
   })
 
   it('write through io.ts, which creates a test file only when none exists and never replaces one', async () => {
@@ -476,5 +485,42 @@ describe('generators', () => {
     await expect(writeDataFile(project, 'data/test/main.jsonl', 'x\n', 'create')).rejects.toThrow('EEXIST')
     await expect(writeDataFile(project, 'data/test/main.jsonl', 'x\n', 'replace')).rejects.toThrow('DATA_TEST_READ')
     expect(await readText(project, 'data/test/main.jsonl')).toBe(before)
+  })
+})
+
+describe('listSetFiles', () => {
+  it('matches the file name with fs.glob: no dotfiles, no folders, nothing below the folder', async () => {
+    const dir = await tempDir()
+    await mkdir(join(dir, 'data/dev/nested'), { recursive: true })
+    for (const name of ['b.jsonl', 'a.jsonl', '.hidden.jsonl', 'notes.txt', 'nested/c.jsonl']) {
+      await writeFile(join(dir, 'data/dev', name), '')
+    }
+    await mkdir(join(dir, 'data/dev/folder.jsonl'))
+    const project = { dir }
+    expect(await listSetFiles(project, 'data/dev/*.jsonl')).toEqual(['data/dev/a.jsonl', 'data/dev/b.jsonl'])
+    expect(await listSetFiles(project, 'data/dev/?.jsonl')).toEqual(['data/dev/a.jsonl', 'data/dev/b.jsonl'])
+    expect(await listSetFiles(project, 'data/dev/.*.jsonl')).toEqual(['data/dev/.hidden.jsonl'])
+    expect(await listSetFiles(project, 'data/dev/**')).toEqual([
+      'data/dev/a.jsonl',
+      'data/dev/b.jsonl',
+      'data/dev/notes.txt',
+    ])
+    expect(await listSetFiles(project, 'data/missing/*.jsonl')).toEqual([])
+    await expect(listSetFiles(project, 'data/*/main.jsonl')).rejects.toThrow('DEFINE_SET_FOLDER')
+  })
+
+  it('matches only * and ? as wildcards for plaintext and sealed filenames', async () => {
+    const dir = await tempDir()
+    const folder = 'data/test'
+    await mkdir(join(dir, folder), { recursive: true })
+    for (const name of ['holdout[1]', 'holdout1', 'part{a,b}', 'parta', 'sum+(1)', 'sum1']) {
+      for (const suffix of ['.jsonl', '.jsonl.enc']) await writeFile(join(dir, folder, `${name}${suffix}`), '')
+    }
+    for (const name of ['holdout[1]', 'part{a,b}', 'sum+(1)']) {
+      for (const suffix of ['.jsonl', '.jsonl.enc']) {
+        expect(await listSetFiles({ dir }, `${folder}/${name}${suffix}`)).toEqual([`${folder}/${name}${suffix}`])
+      }
+    }
+    expect(await listSetFiles({ dir }, `${folder}/holdout[?].jsonl`)).toEqual([`${folder}/holdout[1].jsonl`])
   })
 })

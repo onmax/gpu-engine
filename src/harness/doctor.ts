@@ -11,7 +11,7 @@ import type { CommandContext, Diagnostic, GateFile, Project, Report, SetKind } f
 import { checkData, LOCK_FILE, parseLock, SET_KINDS, setPattern } from './dataset.ts'
 import type { DataLock } from './dataset.ts'
 import { brotliSize, GATE_FILE, readGateFile } from './gate.ts'
-import { listSetFiles, readDataFile } from './io.ts'
+import { hasAnyFile, readDataFile } from './io.ts'
 import { loadProject } from './project.ts'
 import { countTestReads } from './promote.ts'
 import {
@@ -78,7 +78,7 @@ async function setsToGenerate(project: Project): Promise<SetKind[]> {
   const pending: SetKind[] = []
   for (const kind of SET_KINDS) {
     const folder = dirname(setPattern(project, kind))
-    if ((await listSetFiles(project, `${folder}/*`)).length === 0) pending.push(kind)
+    if (!(await hasAnyFile(project, folder))) pending.push(kind)
   }
   return pending
 }

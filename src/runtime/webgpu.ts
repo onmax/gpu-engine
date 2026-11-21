@@ -7,7 +7,7 @@
 //
 // Browser-safe: no `node:` imports, and nothing touches WebGPU globals. The caller hands in the entry point.
 
-import { diagnostic } from '../errors.ts'
+import { diagnostic } from '../runtime-errors.ts'
 import { defaultOps, type OpRegistry } from '../kit/forward.ts'
 import type { ForwardOp, WgslPass, WgslIo } from '../kit/ops.ts'
 import { kindOf } from '../kit/plan.ts'

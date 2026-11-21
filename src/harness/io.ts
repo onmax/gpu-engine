@@ -2,10 +2,12 @@
 // The guard (sealed.ts) claims the one handle that opens test files when it loads; a second claim throws, so no other
 // module can open the test folder through this file (SPEC.md section 7, Reads and digests).
 
-import { mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { glob, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import * as v from 'valibot'
 import { engineError } from '../errors.ts'
-import type { Example, Gold, ModelInput, Project } from '../types.ts'
+import type { Example, Project } from '../types.ts'
+import { object, readJson, record } from './json.ts'
 
 /** The sealed folder, relative to the package. Only the guard opens files inside it. */
 export const TEST_FOLDER = 'data/test'
@@ -75,17 +77,9 @@ export async function writeDataFile(
   await writeFile(target, text, { flag: mode === 'create' ? 'wx' : 'w' })
 }
 
-function globToRegExp(glob: string): RegExp {
-  const escaped = glob
-    .replaceAll(/[.+^${}()|[\]\\]/gu, '\\$&')
-    .replaceAll('*', '[^/]*')
-    .replaceAll('?', '[^/]')
-  return new RegExp(`^${escaped}$`, 'u')
-}
-
 /**
- * The files a set pattern such as `data/dev/*.jsonl` names, relative to the package, sorted. Wildcards (`*`, `?`) are
- * allowed in the file name only. Lists names without opening anything, so it works on the test folder too.
+ * The files a set pattern such as `data/dev/*.jsonl` names, relative to the package, sorted. `fs.glob` lists a single
+ * directory without opening files. Only the set's own `*` and `?` wildcards are interpreted in the filename.
  */
 export async function listSetFiles(project: Pick<Project, 'dir'>, pattern: string): Promise<string[]> {
   const folder = dirname(pattern)
@@ -95,69 +89,41 @@ export async function listSetFiles(project: Pick<Project, 'dir'>, pattern: strin
       `set pattern '${pattern}' has a wildcard in its folder; use one folder per set`,
     )
   }
-  const match = globToRegExp(basename(pattern))
-  let entries
-  try {
-    entries = await readdir(resolve(project.dir, folder), { withFileTypes: true })
-  } catch {
-    return []
+  const cwd = resolve(project.dir, folder)
+  const name = basename(pattern)
+  const source = name
+    .replaceAll(/[.+^${}()|[\]\\]/gu, '\\$&')
+    .replaceAll('*', '[^/]*')
+    .replaceAll('?', '[^/]')
+  const match = new RegExp(`^${source}$`, 'u')
+  const files: string[] = []
+  for await (const entry of glob(name.startsWith('.') ? '.*' : '*', { cwd, withFileTypes: true })) {
+    if (entry.isFile() && match.test(entry.name)) files.push(`${folder}/${entry.name}`)
   }
-  return entries
-    .filter((entry) => entry.isFile() && match.test(entry.name))
-    .map((entry) => `${folder}/${entry.name}`)
-    .toSorted()
+  return files.toSorted()
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
+/** Whether a folder of the package holds any file, a dotfile included. Reads names only. */
+export async function hasAnyFile(project: Pick<Project, 'dir'>, folder: string): Promise<boolean> {
+  try {
+    return (await readdir(resolve(project.dir, folder), { withFileTypes: true })).some((entry) => entry.isFile())
+  } catch {
+    return false
+  }
 }
 
-function isFlags(value: unknown): value is Readonly<Record<string, readonly boolean[]>> {
-  return (
-    isRecord(value) &&
-    Object.values(value).every((flags) => Array.isArray(flags) && flags.every((flag) => typeof flag === 'boolean'))
-  )
-}
-
-function stringList(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) return undefined
-  const items: unknown[] = value
-  return items.every((item) => typeof item === 'string') ? items.filter((item) => typeof item === 'string') : undefined
-}
-
-function isGold(value: unknown): value is Gold {
-  if (typeof value === 'string') return true
-  if (!Array.isArray(value)) return false
-  return value.every((item) => typeof item === 'string') || value.every((item) => typeof item === 'number')
-}
+const rowSchema: v.GenericSchema<unknown, Example> = object({
+  input: v.union([v.string(), object({ text: v.string(), flags: v.optional(record(v.array(v.boolean()))) })]),
+  gold: v.union([v.string(), v.array(v.string()), v.array(v.number())]),
+  expect: v.optional(v.unknown()),
+  group: v.optional(v.string()),
+  vocab: v.optional(v.array(v.string())),
+})
 
 /** One data row, or `undefined` when the line is not JSON or not `{ input, gold, expect?, group?, vocab? }`. */
 export function parseRow(line: string): Example | undefined {
-  let value: unknown
-  try {
-    value = JSON.parse(line)
-  } catch {
-    return undefined
-  }
-  if (!isRecord(value) || !isGold(value.gold)) return undefined
-  const { gold, expect, group } = value
-  if (group !== undefined && typeof group !== 'string') return undefined
-  const vocab = value.vocab === undefined ? undefined : stringList(value.vocab)
-  if (value.vocab !== undefined && vocab === undefined) return undefined
-  let input: ModelInput
-  if (typeof value.input === 'string') input = value.input
-  else if (isRecord(value.input) && typeof value.input.text === 'string') {
-    const { text, flags } = value.input
-    if (flags !== undefined && !isFlags(flags)) return undefined
-    input = flags === undefined ? { text } : { text, flags }
-  } else return undefined
-  return {
-    input,
-    gold,
-    ...(expect === undefined ? {} : { expect }),
-    ...(group === undefined ? {} : { group }),
-    ...(vocab === undefined ? {} : { vocab }),
-  }
+  const result = readJson(rowSchema, line)
+  return result.ok ? result.value : undefined
 }
 
 /** The non-empty lines of a JSONL file with their 1-based line numbers. */

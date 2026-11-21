@@ -1,4 +1,4 @@
-// `pnpm docs:diagnostics`: writes docs/diagnostics.md from the registry in src/errors.ts. `--check` writes nothing
+// `pnpm docs:diagnostics`: writes docs/diagnostics.md from the full registry in src/errors.ts. `--check` writes nothing
 // and exits 1 when the file differs. test/harness/doctor.test.ts runs the same comparison.
 
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -24,21 +24,23 @@ const prefixes: ReadonlyMap<string, string> = new Map([
   ['CLI', 'Command line'],
 ])
 
-/** docs/diagnostics.md: every registered code with its why and fix, grouped by prefix, in the order each prefix first appears in the registry. */
+/** docs/diagnostics.md: every registered code with its why and fix, grouped by prefix in the order of `prefixes`, then in registry order. */
 export function renderDiagnostics(): string {
   const lines = [
     '# Diagnostics',
     '',
-    'Every code gpu-engine reports, with why it happens and how to fix it. Generated from `src/errors.ts` by `pnpm docs:diagnostics`; do not edit by hand. `gpu-engine doctor` prints the same why and fix under each finding. Messages name files and counts, never examples.',
+    'Every code gpu-engine reports, with why it happens and how to fix it. Generated from `src/errors.ts`, which adds the harness codes to the run-time codes in `src/runtime-errors.ts`, by `pnpm docs:diagnostics`; do not edit by hand. `gpu-engine doctor` prints the same why and fix under each finding. Messages name files and counts, never examples.',
   ]
-  const groups = new Map<string, string[]>()
+  const groups = new Map<string, string[]>([...prefixes.keys()].map((prefix) => [prefix, []]))
   for (const [code, { why, fix }] of Object.entries(diagnostics)) {
     const prefix = code.slice(0, code.indexOf('_'))
     const group = groups.get(prefix) ?? []
     group.push('', `### ${code}`, '', `Why: ${why}`, '', `Fix: ${fix}`)
     groups.set(prefix, group)
   }
-  for (const [prefix, group] of groups) lines.push('', `## ${prefixes.get(prefix) ?? prefix}`, ...group)
+  for (const [prefix, group] of groups) {
+    if (group.length > 0) lines.push('', `## ${prefixes.get(prefix) ?? prefix}`, ...group)
+  }
   return `${lines.join('\n')}\n`
 }
 

@@ -15,8 +15,9 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { runtimeSpecifiers } from './runtime-imports.ts'
 
 const milestones = ['M1', 'M2', 'M3', 'M4', 'M5', 'M6'] as const
 type Milestone = (typeof milestones)[number]
@@ -311,6 +312,23 @@ function m3(): void {
   }
 }
 
+/** What the packed runtime entry loads outside its own chunks: every import of `dist/index.mjs` and the chunks it reaches. */
+function runtimeImportsOutside(dist: string): string[] {
+  const seen = new Set<string>()
+  const outside: string[] = []
+  const stack = [join(dist, 'index.mjs')]
+  for (let file = stack.pop(); file !== undefined; file = stack.pop()) {
+    if (seen.has(file)) continue
+    seen.add(file)
+    for (const specifier of runtimeSpecifiers(file, readText(file))) {
+      const target = resolve(dirname(file), specifier)
+      if (specifier.startsWith('./') && target.startsWith(dist + sep) && existsSync(target)) stack.push(target)
+      else outside.push(specifier)
+    }
+  }
+  return outside
+}
+
 function m4(): void {
   const work = tempDir('m4')
   const packDir = tempDir('m4-pack')
@@ -323,14 +341,20 @@ function m4(): void {
     check(files.has(file), `the pnpm pack file list has no ${file}`)
   }
   const manifest = parseJson(readText(join(repo, 'package.json')))
-  check(isRecord(manifest) && !('dependencies' in manifest), 'package.json has a dependencies field')
   check(at(manifest, 'private') === true, 'package.json is not private')
   const filename = at(packed, 'filename')
   check(typeof filename === 'string', 'pnpm pack did not report the tarball name')
   const tarball = resolve(packDir, filename)
-  // `new` runs from the unpacked tarball, so the scaffold proves the templates are in the package.
   expectExit(run('tar', ['-xzf', tarball, '-C', packDir], packDir, 60_000), 0, 'unpacking the tarball')
-  const packedCli = join(packDir, 'package/dist/cli.mjs')
+  // Every shipped model bundles the runtime entry, so it may load nothing but its own chunks (SPEC.md section 11).
+  const outside = runtimeImportsOutside(join(packDir, 'package/dist'))
+  check(outside.length === 0, `the packed dist/index.mjs imports ${outside.join(', ')}`)
+  // `new` runs from the installed tarball, so the scaffold proves the templates are in the package. The CLI needs the
+  // package's dependencies, so it runs from an install, not from the unpacked folder.
+  const runner = tempDir('m4-cli')
+  writeFileSync(join(runner, 'package.json'), '{ "private": true }\n')
+  expectExit(run('pnpm', ['add', tarball], runner, 600_000), 0, 'installing the packed gpu-engine to run `new`')
+  const packedCli = join(runner, 'node_modules/gpu-engine/dist/cli.mjs')
   expectExit(
     run('node', [packedCli, 'new', 'demo', '--head', 'tag'], work, 120_000),
     0,

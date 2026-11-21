@@ -86,6 +86,16 @@ describe('gate floors', () => {
     expect(lines[0]?.detail).toBe('model 0.100, nothing promoted yet (noise 0.050, seed spread 0.010)')
   })
 
+  it.each(['constructor', 'prototype', '__proto__'])('validates and enforces the promoted floor for %s', (name) => {
+    const gate = parseGateFile(JSON.stringify({ level: 1, promoted: promoted({ [name]: 0.9 }) }))
+    expect(Object.hasOwn(gate.promoted?.dev ?? {}, name)).toBe(true)
+    const lines = gateLines(input({ promoted: gate.promoted, scores: { dev: table({ [name]: 0.1 }) } }))
+    expect(lines).toContainEqual(expect.objectContaining({ name: `floor dev ${name}`, code: 'GATE_FLOOR_FAILED' }))
+    expect(gatePasses(lines)).toBe(false)
+    const invalidGate = JSON.stringify({ level: 1, promoted: { ...promoted({}), dev: { [name]: 'wrong' } } })
+    expect(() => parseGateFile(invalidGate)).toThrow('promoted.dev must map each set to a score')
+  })
+
   it('passes a new set that has no promoted score', () => {
     const lines = gateLines(input({ scores: { dev: table({ main: 0.9, extra: 0.8, fresh: 0.2 }) } }))
     expect(failing(lines)).toEqual([])
