@@ -41,13 +41,19 @@ function invented(random: Random): string {
   return random() < 0.6 ? `${word}s` : word
 }
 
+/** A made-up unit of one to three made-up words, so a unit of several unseen words is tagged whole. */
+function inventedUnit(random: Random): string {
+  const words = random() < 0.5 ? 1 : random() < 0.6 ? 2 : 3
+  return Array.from({ length: words }, () => invented(random)).join(' ')
+}
+
 /**
  * Conversion phrases from `frames` over `units`. The gold tags every token of a slot with the slot's label. With
- * `invent` above 0, each unit and each frame word other than a cue word is replaced by a made-up word with that
+ * `invent` above 0, each unit is replaced by one to three made-up words and each frame word other than a cue word by one made-up word, with that
  * probability; the draws happen only then, so a set generated with 0 is the same as before the option existed.
  */
 function phrases(frames: Frames, units: Units, size: number, invent = 0) {
-  const unit = (random: Random, chosen: string) => (invent > 0 && random() < invent ? invented(random) : chosen)
+  const unit = (random: Random, chosen: string) => (invent > 0 && random() < invent ? inventedUnit(random) : chosen)
   const filler = (random: Random, word: string) =>
     invent > 0 && !cueWords.has(word) && random() < invent ? invented(random) : word
   return (random: Random): Example<Result>[] =>
