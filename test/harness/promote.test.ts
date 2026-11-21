@@ -416,6 +416,8 @@ describe('gpu-engine promote --verify', () => {
     expect(code).toBe(0)
     expect(out).toContain('pass  dev: re-scored, equal to report.json')
     expect(out).toContain('pass  generated files: MODEL_CARD.md, RESULTS.md, src/weights.ts regenerate byte-identical')
+    expect(out).toMatch(/^pass {2}floor dev main: model /mu)
+    expect(out).not.toContain('pass  pass')
     expect(out).toMatch(/^verify: pass$/mu)
     const reads = await jsonLines(join(dir, 'reads.jsonl'))
     expect(reads.filter((row) => row.command === 'promote' && row.kind === 'examples')).toHaveLength(1)

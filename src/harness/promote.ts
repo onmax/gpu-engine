@@ -626,7 +626,7 @@ async function verify(ctx: CommandContext, project: Project): Promise<number> {
       data: { files: 0, changed: [] },
     }).filter((line) => line.name !== 'data')
     for (const line of lines) {
-      if (line.pass || line.code === undefined) passes.push(formatGateLine(line))
+      if (line.pass || line.code === undefined) passes.push(`${line.name}: ${line.detail}`)
       else failures.push(diagnostic(line.code, `${line.name}: ${line.detail}`))
     }
   }
