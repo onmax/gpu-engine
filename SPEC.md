@@ -150,6 +150,8 @@ Every layer MUST ship, in one change:
 
 The contract these five parts follow (data layout, what the backward pass may write, the fixed WGSL bindings) is written at the top of `src/kit/ops.ts`. Each layer's cost and use are in `docs/layers.md`.
 
+`embed(size)` computes `out[t] = bias + sum of table[r]` over the token's slots `r`: an empty slot (`-1`) adds nothing, and a row that appears in several slots adds once per slot. The table and the bias start at zero, so a row that no training token reaches, such as an unseen hash bucket, adds nothing at run time. `conv({ taps })` is depthwise, one kernel per channel: `out[t, i] = tanh(bias[i] + sum over j of kernel[j, i] * x[t + j - (taps - 1) / 2, i])`, where tokens before the first and after the last read as zero. Its centre tap starts at 1.
+
 ### Plan
 
 `plan(definition)` (in `gpu-engine/harness`) turns a definition into the ordered ops (the `net` layers, then the head), each with its input width, output width, tensors and multiply-adds per token, plus the totals: `size` (parameters), `macsPerToken`, `slots`, `rows`, `maxTokens`, `outWidth` and the definition `hash`. All parameters live in one `Float32Array` of `size` values; each tensor is a `{ name, shape, offset, length }` slice of it, placed contiguously in the order of the table below, op after op. The plan owns this table, not the ops, so `defineModel` checks budgets before any layer runs.

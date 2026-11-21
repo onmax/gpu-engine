@@ -4,6 +4,70 @@ The layer catalog is closed: `embed`, `conv`, `biScan`, `dense`. Each section sa
 
 The contract every layer implements (forward, backward, WGSL bindings, numeric rules) is at the top of `src/kit/ops.ts`.
 
+## embed
+
+```ts
+layers.embed(size) // must be the first layer, once
+```
+
+What it does: turns each token's feature rows into one vector. The featurizer gives every token `slots` embedding row indices (`-1` for an empty slot); `embed` adds the matching rows of a `[rows, size]` table to a bias of length `size`: `y[t] = b + sum of table[r]` over the token's filled slots. `in = slots`, `out = size`. A row that fills two slots, or two tokens, is added each time. `rows` and `slots` come from `features.tokens({ rows })` (SPEC.md section 5, Feature rows). It sees one token at a time.
+
+| Cost                    | Formula                                           |
+| ----------------------- | ------------------------------------------------- |
+| Parameters              | `rows * size + size`                              |
+| Bytes (int6, packed)    | `ceil(6 * (rows * size + size) / 8)`, two tensors |
+| Multiply-adds per token | `slots * size` (additions: no multiplies)         |
+
+For example `embed(20)` over `features.shape()` and `features.hash({ buckets: 2048, k: 2 })` (2061 rows, 4 slots): 41,240 parameters, 30,930 bytes, 80 multiply-adds per token. The table is nearly all of a small model's bytes, while its compute is the cheapest of any layer.
+
+Initial values: the table and the bias start at zero. A row that no training token reaches, such as a hash bucket only unseen words land in, stays zero, so it adds nothing at run time and Brotli shrinks it to almost nothing.
+
+When it helps:
+
+- Always: it is the only way in. Every model starts with one `embed`.
+- A wider `size` gives every later layer more channels to work with, and costs `rows` parameters per channel. Raise it when dev scores improve with depth but plateau early.
+
+When it does not:
+
+- Bytes grow with `rows * size`. More hash buckets cut collisions between words but each bucket costs `size` parameters; on a small training set most buckets are never reached, so past a few times the training vocabulary they mostly add rows that stay zero.
+- `k` hash rows per token make collisions rarer for the same bucket count, at `k * size` more additions per token. Two is usually enough.
+- It adds no context and no non-linearity: two words that share no rows look unrelated, and a token's vector ignores its neighbours. Follow it with `conv` or `biScan`.
+
+WGSL: one pass, one invocation per (token, output channel), `ceil(n * size / 64)` workgroups of 64; binding 2 is the featurizer's rows as `array<i32>`. Matches the CPU within 1e-5 on the software adapter (llvmpipe) for `n` = 1, 2 and the maximum token count (`test/gpu/embed.test.ts`). Real GPU: not run. Real browser: not run.
+
+## conv
+
+```ts
+layers.conv({ taps }) // taps: odd, 1, 3, 5, ...
+```
+
+What it does: mixes each token with its neighbours, channel by channel. With `h = (taps - 1) / 2`, `y[t, i] = tanh(b[i] + sum over j of kernel[j, i] * x[t + j - h, i])`: tap `h` is the token itself, taps below it the tokens before, taps above it the tokens after. Tokens past either end read as zero. It is depthwise: channel `i` reads only channel `i` of its neighbours, so it never mixes channels. `out = in`.
+
+| Cost                    | Formula                                       |
+| ----------------------- | --------------------------------------------- |
+| Parameters              | `taps * in + in`                              |
+| Bytes (int6, packed)    | `ceil(6 * (taps * in + in) / 8)`, two tensors |
+| Multiply-adds per token | `taps * in`                                   |
+
+For example `conv({ taps: 3 })` after a 20-wide `embed`: 80 parameters, 60 bytes, 60 multiply-adds per token.
+
+Initial values: the centre tap starts at 1 and the other taps uniform in `±0.1`, the bias at zero, so a new `conv` starts close to `tanh(x)`, passing each token through, and learns how much of its neighbours to mix in.
+
+When it helps:
+
+- When a token's label depends on the words right next to it ("to" before a unit, a number after "in"). Three taps see one word each side for 60 bytes, which a `dense` of any size cannot.
+- Before `biScan`, to give the scan local features (word pairs) it would otherwise have to build up in its state.
+- Cheap context: its cost grows with `taps * in`, not `in * in`, so it is the smallest layer that looks at other tokens.
+
+When it does not:
+
+- Context farther than `h` tokens away. Stacking `conv` layers widens the reach by `h` each time, but a `biScan` sees the whole input in both directions for a similar cost once the reach you need passes a few tokens.
+- It never combines channels, so it cannot build a feature from two different features of the same token. Put a `dense` or a `biScan` after it for that.
+- With `taps: 1` it is a per-channel scale and `tanh`, no context; it rarely earns its bytes.
+- Positions near the ends see zeros for the missing neighbours. On inputs of one or two tokens most taps read nothing, so a wide kernel helps little there.
+
+WGSL: one pass, one invocation per (token, channel), `ceil(n * in / 64)` workgroups of 64; only the first `n` tokens are read, whatever the buffer holds after them. Matches the CPU within 1e-5 on the software adapter (llvmpipe) for 1, 3, 5 and 7 taps with `n` = 1, 2 and the maximum token count (`test/gpu/conv.test.ts`). Real GPU: not run. Real browser: not run.
+
 ## dense
 
 ```ts
