@@ -24,6 +24,27 @@ describe('learning rate schedule', () => {
     expect(scheduledRate(1, 0.25, 3, 7)).toBeLessThan(1)
     expect(scheduledRate(1, 0, 1, 4)).toBeCloseTo((1 + Math.cos(Math.PI / 4)) / 2, 12)
   })
+
+  it('uses the full rate on the only step of a one-step run, with or without warm-up', () => {
+    expect(scheduledRate(0.02, 0, 1, 1)).toBe(0.02)
+    expect(scheduledRate(0.02, 0.5, 1, 1)).toBe(0.02)
+    expect(scheduledRate(0.02, 0.9, 1, 1)).toBe(0.02)
+  })
+
+  it('never returns 0 or NaN before the last step when warm-up covers the whole run', () => {
+    // warmup 0.9 of 2 steps rounds to 2: W = total.
+    expect(scheduledRate(1, 0.9, 1, 2)).toBe(0.5)
+    expect(scheduledRate(1, 0.9, 2, 2)).toBe(1)
+    for (const total of [1, 2, 3, 5]) {
+      for (const warmup of [0, 0.3, 0.5, 0.99]) {
+        for (let step = 1; step <= total; step++) {
+          const rate = scheduledRate(1, warmup, step, total)
+          expect(Number.isFinite(rate), `warmup ${warmup}, step ${step} of ${total}`).toBe(true)
+          if (step < total || total === 1) expect(rate, `warmup ${warmup}, step ${step} of ${total}`).toBeGreaterThan(0)
+        }
+      }
+    }
+  })
 })
 
 describe('Adam', () => {

@@ -16,10 +16,12 @@ export function createAdam(size: number): AdamState {
 
 /**
  * The learning rate of step `step` (1 to `total`): linear warm-up to `rate` over the first `round(warmup * total)`
- * steps, then cosine decay from `rate` to 0 at step `total`.
+ * steps, then cosine decay from `rate` to 0 at step `total`. A one-step run has nothing to decay and uses `rate`.
+ * Warm-up past `total` (only a `warmup` of 1 or more gets there) ends at `total`.
  */
 export function scheduledRate(rate: number, warmup: number, step: number, total: number): number {
-  const warm = Math.round(warmup * total)
+  if (total <= 1) return rate
+  const warm = Math.min(Math.round(warmup * total), total)
   if (step <= warm) return (rate * step) / warm
   return rate * 0.5 * (1 + Math.cos((Math.PI * (step - warm)) / (total - warm)))
 }
