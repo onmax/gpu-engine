@@ -201,11 +201,25 @@ interface PlaintextHistory {
   readonly commits: number
 }
 
-/** The plaintext paths under `folder` (relative to the package) in the history of any ref; none outside git. */
+/**
+ * The plaintext paths under `folder` (relative to the package) in the history of any ref, merged side branches included
+ * (`--full-history`: the default simplification skips a branch whose merge leaves the folder unchanged); none outside
+ * git.
+ */
 async function plaintextHistory(dir: string, folder: string): Promise<PlaintextHistory> {
   let stdout: string
   try {
-    const args = ['log', '--all', '--no-renames', '--relative', '--name-only', '--format=%x00%H', '--', folder]
+    const args = [
+      'log',
+      '--all',
+      '--full-history',
+      '--no-renames',
+      '--relative',
+      '--name-only',
+      '--format=%x00%H',
+      '--',
+      folder,
+    ]
     stdout = (await run('git', ['-c', 'core.quotePath=false', ...args], { cwd: dir, maxBuffer: 64 * 1024 * 1024 }))
       .stdout
   } catch {

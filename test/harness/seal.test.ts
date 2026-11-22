@@ -275,6 +275,30 @@ describe('gpu-engine promote --seal', () => {
     )
   })
 
+  it('SEAL_HISTORY_PLAINTEXT: warns about a plaintext test file on a merged branch whose ref is deleted', async () => {
+    const dir = await copyOf(fixture)
+    git(dir, 'init', '--quiet', '--initial-branch=main')
+    git(dir, 'add', '-A')
+    git(dir, 'rm', '--quiet', '--cached', 'data/test/main.jsonl')
+    git(dir, 'commit', '--quiet', '-m', 'start')
+    git(dir, 'checkout', '--quiet', '-b', 'side')
+    await cp(join(dir, 'data/test/main.jsonl'), join(dir, 'data/test/early.jsonl'))
+    git(dir, 'add', 'data/test/early.jsonl')
+    git(dir, 'commit', '--quiet', '-m', 'test set in plaintext')
+    git(dir, 'rm', '--quiet', 'data/test/early.jsonl')
+    git(dir, 'commit', '--quiet', '-m', 'drop it')
+    git(dir, 'checkout', '--quiet', 'main')
+    git(dir, 'commit', '--quiet', '--allow-empty', '-m', 'move on')
+    git(dir, 'merge', '--quiet', '--no-ff', '-m', 'merge side', 'side')
+    git(dir, 'branch', '--quiet', '-D', 'side')
+    const keyOut = join(await tempDir('gpu-engine-key-'), 'k')
+    const { code, err } = await cli(dir, 'promote', '--seal', '--key-out', keyOut)
+    expect(code).toBe(0)
+    expect(err).toMatch(
+      /^SEAL_HISTORY_PLAINTEXT \(data\/test\/early\.jsonl\): git history holds 1 plaintext test file in 2 commits; the seal stands/u,
+    )
+  })
+
   it('SEAL_GENERATOR_FOUND: refuses while the eval file declares a test generator, and writes nothing', async () => {
     const dir = await copyOf(fixture)
     await addTestGenerator(dir)
