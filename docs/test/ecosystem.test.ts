@@ -164,6 +164,8 @@ test('a homepage must be https, off github.com in any case or subdomain, and saf
     'https:example.org',
     'https:/example.org',
     'HTTPS://example.org',
+    'https://example.org%29.test/',
+    'https://example.org%28.test/',
   ])
     expect(entryProblems({ ...good, homepage }), homepage).not.toEqual([])
   for (const homepage of ['https://user.github.io/app/', 'https://example.com', 'https://example.com/a?b=c#d'])

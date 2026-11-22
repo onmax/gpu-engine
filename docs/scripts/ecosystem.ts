@@ -103,6 +103,8 @@ const isHomepage = (value: unknown): value is string => {
   if (!URL.canParse(value)) return false
   const url = new URL(value)
   const host = url.hostname.replace(/\.$/, '')
+  // The page links url.href, and parsing can decode `%29` in a host to `)`, so the parsed form gets the same check.
+  if (/[\s()<>\\]/.test(url.href)) return false
   return url.protocol === 'https:' && host !== 'github.com' && !host.endsWith('.github.com')
 }
 // npm's rule for new package names: lowercase, URL-safe, at most 214 characters, an optional @scope/.
