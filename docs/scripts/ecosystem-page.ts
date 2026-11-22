@@ -65,9 +65,9 @@ function activity(project: Project): string | null {
   return sentence(parts)
 }
 
-/** The parsed absolute URL, with `&` written as `&amp;` so Markdown never decodes an entity in the query. */
+/** The stored homepage, already its parsed `href`, with `&` as `&amp;` so Markdown never decodes a query entity. */
 function destination(homepage: string): string {
-  return new URL(homepage).href.replaceAll('&', '&amp;')
+  return homepage.replaceAll('&', '&amp;')
 }
 
 function links(project: Project): string | null {

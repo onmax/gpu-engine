@@ -98,14 +98,18 @@ const isDate = (value: unknown): value is string => {
 const isHttps = (value: unknown): value is string => typeof value === 'string' && /^https:\/\/[^\s]+$/.test(value)
 const namesGithub = (value: unknown) => typeof value === 'string' && /github\.com/i.test(value)
 /** An absolute https URL, written with `https://`, off github.com and safe as a Markdown link destination. */
+/** A homepage as written in projects.json: `https://`, an absolute URL, no Markdown or HTML delimiters. */
+const isHomepageInput = (value: unknown): value is string =>
+  typeof value === 'string' && value.startsWith('https://') && !/[\s()<>\\]/.test(value) && URL.canParse(value)
+/**
+ * A homepage as the snapshot stores it: already the parsed `href` the page links, so the banned-name checks of the
+ * sync and of `pnpm leak` see the published URL. Parsing can decode `%29` to `)` or `%6F` to `o`.
+ */
 const isHomepage = (value: unknown): value is string => {
-  if (typeof value !== 'string' || !value.startsWith('https://') || /[\s()<>\\]/.test(value)) return false
-  if (!URL.canParse(value)) return false
+  if (!isHomepageInput(value)) return false
   const url = new URL(value)
   const host = url.hostname.replace(/\.$/, '')
-  // The page links url.href, and parsing can decode `%29` in a host to `)`, so the parsed form gets the same check.
-  if (/[\s()<>\\]/.test(url.href)) return false
-  return url.protocol === 'https:' && host !== 'github.com' && !host.endsWith('.github.com')
+  return url.href === value && url.protocol === 'https:' && host !== 'github.com' && !host.endsWith('.github.com')
 }
 // npm's rule for new package names: lowercase, URL-safe, at most 214 characters, an optional @scope/.
 const npmName = /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/
@@ -233,8 +237,16 @@ export function dropBanned<T>(projects: T[], banned: RegExp): { kept: T[]; dropp
  * the file to write with the indexes of the dropped entries in `projects`. Throws, before anything is written, when
  * the outer shape or a kept entry is wrong.
  */
+/** The entry with a valid homepage input replaced by its parsed `href`, the URL the page publishes. */
+function canonicalHomepage(entry: unknown): unknown {
+  if (!isObject(entry) || !isHomepageInput(entry.homepage)) return entry
+  return { ...entry, homepage: new URL(entry.homepage).href }
+}
+
 export function sync(data: unknown, banned: RegExp): { ecosystem: Ecosystem; dropped: number[] } {
-  const { refreshedAt, projects } = parseShape(data)
+  const parsed = parseShape(data)
+  const refreshedAt = parsed.refreshedAt
+  const projects = parsed.projects.map(canonicalHomepage)
   const named = new Set(dropBanned(projects, banned).dropped)
   const ecosystem = parseEcosystem({ refreshedAt, projects: projects.filter((entry) => !named.has(entry)) })
   const dropped = projects.flatMap((entry, index) => (named.has(entry) ? [index] : []))

@@ -168,7 +168,7 @@ test('a homepage must be https, off github.com in any case or subdomain, and saf
     'https://example.org%28.test/',
   ])
     expect(entryProblems({ ...good, homepage }), homepage).not.toEqual([])
-  for (const homepage of ['https://user.github.io/app/', 'https://example.com', 'https://example.com/a?b=c#d'])
+  for (const homepage of ['https://user.github.io/app/', 'https://example.com/', 'https://example.com/a?b=c#d'])
     expect(entryProblems({ ...good, homepage }), homepage).toEqual([])
 })
 
@@ -321,7 +321,7 @@ test('a homepage renders through the docs Markdown parser as its absolute URL wi
   if (!good) throw new Error('the fixture needs a model with a homepage')
   const base = synced.ecosystem.projects.find((project) => project.kind === 'model')
   if (!base) throw new Error('the fixture needs a model')
-  for (const homepage of ['https://example.org', 'https://example.org/app?a=1&copy=2&lt=3#top']) {
+  for (const homepage of ['https://example.org/', 'https://example.org/app?a=1&copy=2&lt=3#top']) {
     const project: Project = { ...base, homepage, npm: null }
     const html = await renderHtml(renderEcosystem({ refreshedAt: fixture.refreshedAt, projects: [project] }))
     const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map((match) => (match[1] ?? '').replaceAll('&amp;', '&'))
@@ -356,4 +356,15 @@ test('the sync drops a record by any line it takes in docs/ecosystem.json, as pn
 test('the sync writes nothing when the pattern matches a line outside every record', () => {
   for (const pattern of [/^ {4}\},$/, /^\s+"refreshedAt"/, /^\{$/])
     expect(() => sync(fixture, pattern), String(pattern)).toThrow(/outside any dropped record match/)
+})
+
+test('the sync stores each homepage as the URL the page publishes and checks that form for banned names', () => {
+  const base = fixture.projects.find((project) => project.kind === 'model' && project.homepage !== null)
+  if (!base) throw new Error('the fixture needs a model with a homepage')
+  const plain = { ...base, repo: 'example-org/plain', homepage: 'https://Example.com' }
+  const encoded = { ...base, repo: 'example-org/encoded', homepage: 'https://bl%6Frpton.test/' }
+  const result = sync({ ...fixture, projects: [plain, encoded] }, banned)
+  expect(result.dropped).toEqual([1])
+  expect(result.ecosystem.projects.map((project) => project.homepage)).toEqual(['https://example.com/'])
+  expect(entryProblems({ ...base, homepage: 'https://Example.com' })).toEqual([expect.stringMatching(/^homepage: /)])
 })
