@@ -21,6 +21,7 @@ const prefixes: ReadonlyMap<string, string> = new Map([
   ['VERIFY', '`promote --verify`'],
   ['PARITY', 'Parity'],
   ['SHIP', 'Ship checks'],
+  ['NEW', 'Scaffolding, `gpu-engine new`'],
   ['CLI', 'Command line'],
 ])
 
@@ -34,12 +35,13 @@ export function renderDiagnostics(): string {
   const groups = new Map<string, string[]>([...prefixes.keys()].map((prefix) => [prefix, []]))
   for (const [code, { why, fix }] of Object.entries(diagnostics)) {
     const prefix = code.slice(0, code.indexOf('_'))
-    const group = groups.get(prefix) ?? []
+    const group = groups.get(prefix)
+    if (group === undefined) throw new Error(`${code}: the prefix ${prefix} has no heading in scripts/diagnostics.ts`)
     group.push('', `### ${code}`, '', `Why: ${why}`, '', `Fix: ${fix}`)
-    groups.set(prefix, group)
   }
-  for (const [prefix, group] of groups) {
-    if (group.length > 0) lines.push('', `## ${prefixes.get(prefix) ?? prefix}`, ...group)
+  for (const [prefix, heading] of prefixes) {
+    const group = groups.get(prefix) ?? []
+    if (group.length > 0) lines.push('', `## ${heading}`, ...group)
   }
   return `${lines.join('\n')}\n`
 }

@@ -377,6 +377,14 @@ describe('docs/diagnostics.md', () => {
     expect(await readFile(DIAGNOSTICS_DOC, 'utf8')).toBe(renderDiagnostics())
   })
 
+  it('gives every prefix a named heading, never the bare prefix', () => {
+    const headings = renderDiagnostics()
+      .split('\n')
+      .filter((line) => line.startsWith('## '))
+    expect(headings.filter((line) => /^## [A-Z]+$/u.test(line))).toEqual([])
+    expect(headings).toContain('## Scaffolding, `gpu-engine new`')
+  })
+
   it.each(Object.entries(diagnostics))('lists %s with a non-empty why and fix', (code, { why, fix }) => {
     expect(why.trim()).not.toBe('')
     expect(fix.trim()).not.toBe('')
