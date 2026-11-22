@@ -869,6 +869,7 @@ API style rules:
 - `docs/layers.md` and `docs/diagnostics.md` stay the library's references. The site writes its Layers and Diagnostics pages from them at build time, without the sentences written for the library repository: how `docs/diagnostics.md` is generated, and the repository test files a claim names.
 - A page that describes behaviour that is not implemented says so and names its milestone from section 15.
 - The playground runs promoted examples from `examples/` in the browser on the CPU, through `playground/render.ts`, and gets only the runtime entry, never the harness or the CLI. It MUST NOT train or run `promote`, and MUST NOT list, open, export or print anything under `data/test/`. Its copies of the examples hold only the files `example.json` names, never `train.ts` or anything under `data/`.
+- The Ecosystem page at `/ecosystem` lists tiny models that run on WebGPU, the toolkits for building them and the integrations that ship them, one table per category with each project's description, parameters, weight bytes, backends, stars and last activity. It is generated at build time from `docs/ecosystem.json`, which `pnpm ecosystem` in `docs/` syncs from `projects.json` in the private list repository `onmax/awesome-tiny-webgpu-models` (or from a local file given as its argument); the file is never edited by hand. A project links to its homepage and its npm page, never to github.com, and shows its repository slug as text. The page prints when the stats were refreshed. The sync drops, and logs, every entry whose record matches the banned words of `pnpm leak`.
 
 ### New
 
@@ -933,6 +934,8 @@ Rules for agents, written into every scaffolded `AGENTS.md` and the skill:
 - [spaCy projects](https://spacy.io/usage/projects): a project config plus a lock file of checksums. We take data hashes that fail the gate when data changes.
 - [fastText autotune](https://fasttext.cc/docs/en/autotune.html): hyperparameter search inside a model size limit. We take sweeps inside size budgets.
 - [Chrome Decisions API explainer](https://github.com/explainers-by-googlers/decisions-api): on-device classification with an `availability()` check before creating a model. We take `availability()` for backends.
+
+The [Ecosystem page](https://gpu-engine.dev/ecosystem) lists these projects and newer ones with their sizes, backends and stats.
 
 What is different here: each project above ships one model, and some share code between their own models. gpu-engine is a library for building your own, and the tool enforces the evaluation method (sealed test set, floors, data hashes, parity) instead of leaving it to each project's discipline.
 
