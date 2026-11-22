@@ -76,7 +76,7 @@ const orNull =
   <T>(check: (value: unknown) => value is T) =>
   (value: unknown): value is T | null =>
     value === null || check(value)
-const isCount = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0
+const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0
 const isoDateTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/
 /** An ISO 8601 date-time that names a real calendar date and time: `2026-02-30T08:00:00Z` fails. */
 const isDate = (value: unknown): value is string => {
@@ -112,7 +112,7 @@ const isNpmName = (value: unknown): value is string =>
 const isOneOf =
   <T extends string>(values: readonly T[]) =>
   (value: unknown): value is T =>
-    values.includes(value as T)
+    values.some((allowed) => allowed === value)
 
 /** The problems of one entry of projects.json, as `field: problem` lines. An empty list means the entry is valid. */
 export function entryProblems(entry: unknown): string[] {
@@ -189,6 +189,8 @@ export function parseShape(data: unknown): { refreshedAt: string; projects: unkn
   return { refreshedAt: data.refreshedAt, projects: data.projects }
 }
 
+const isProject = (entry: unknown): entry is Project => entryProblems(entry).length === 0
+
 /** Checks the whole file and returns it typed, or throws with every problem it found. */
 export function parseEcosystem(value: unknown): Ecosystem {
   const data = parseShape(value)
@@ -201,7 +203,7 @@ export function parseEcosystem(value: unknown): Ecosystem {
   for (const [index, repo] of repos.entries())
     if (repos.indexOf(repo) !== index) problems.push(`projects[${index}]: repo ${String(repo)} is listed twice`)
   if (problems.length > 0) throw new Error(`projects.json has ${problems.length} problem(s):\n${problems.join('\n')}`)
-  return { refreshedAt: data.refreshedAt, projects: data.projects as Project[] }
+  return { refreshedAt: data.refreshedAt, projects: data.projects.filter(isProject) }
 }
 
 /** Splits the entries into those the site keeps and those whose record matches `banned`, the `pnpm leak` pattern. */
@@ -272,7 +274,7 @@ if (import.meta.main) {
   try {
     result = sync(JSON.parse(text), pattern.banned)
   } catch (error) {
-    console.error(`ecosystem: wrote nothing. ${(error as Error).message}`)
+    console.error(`ecosystem: wrote nothing. ${error instanceof Error ? error.message : String(error)}`)
     process.exit(1)
   }
   const { ecosystem, dropped } = result
