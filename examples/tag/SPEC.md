@@ -16,12 +16,12 @@ The model is a `tag` head: one label per token, `amount`, `from`, `to` or `none`
 
 ## Data
 
-`unit-phrases.eval.ts` generates three sets with a fixed seed the first time `gpu-engine loop` runs: train (2,400 rows), dev (600) and the sealed test set (600). Every row carries `expect`, the result it should decode to.
+`unit-phrases.eval.ts` generates three sets with a fixed seed the first time `gpu-engine loop` runs: train (4,800 rows in 38 frames), dev (600 rows in 13 frames) and the sealed test set (600 rows in 14 frames). Attempt 1 had 1,200, 300 and 300 rows. Every row carries `expect`, the result it should decode to.
 
 - Groups are sentence frames, such as `how many {to} in {amount} {from}`. No frame is shared between sets: dev and test are written in frames the model never trained on.
 - Each set has its own unit words, recorded in the row's `vocab`. Train converts metres, kilograms, litres and the like; dev and test use units the model never saw, so it has to find the units from the words around them: after a number, after `to`, `in` or `into`, after `how many`.
-- Train only: half of its units and frame words (other than `to`, `in`, `into`, `how`, `many`, `much`) are made-up words, a made-up unit is one to three such words, and a quarter of the remaining frame words become a frequent English word from a generic list that holds no unit word of any set. So a unit is found by its place, and a common word next to a unit is not part of it.
-- Amounts are whole numbers, decimals such as `2.5` and thousands such as `1,500`. A fifth of the phrases start with a capital letter and a quarter end with `?`.
+- Train only: half of its units and frame words (other than `to`, `in`, `into`, `how`, `many`, `much`) are made-up words, a made-up unit is one to three such words, and another quarter of those frame words become a frequent English word from a generic list that holds no unit word of any set. So a unit is found by its place, and a common word next to a unit is not part of it.
+- Amounts are whole numbers, decimals such as `2.5` and thousands such as `1,500`. A fifth of the phrases whose frame starts with a word, not a slot, capitalize that word, and a quarter of all phrases end with `?`.
 
 ## Judged by
 

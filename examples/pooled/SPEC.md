@@ -32,3 +32,14 @@ Many families break the surface rule on purpose: questions without a question ma
 ## Ship
 
 `gpu-engine promote` writes `weights/note-kind.bin` and `src/weights.ts`. `npm run build` writes `dist/index.mjs`, which exports `load({ backend, gpu? })`; `run(text)` returns `[error, result]` and never throws.
+
+## Tuning log
+
+`tries.jsonl` and `reads.jsonl` do not line up one to one at the start, and this is why.
+
+- `reads.jsonl` rows 2 to 10 are nine `loop` digests between 17:56:37 and 17:57:57 UTC on 2026-11-21, recorded on commit `f92b758`. That was the first tuning session. Row 1 is a `doctor` digest at 17:56:32, before the first `loop` generated the data, so it lists no test file.
+- At `f92b758`, `loop` set a try's `status` only from `--status`, before its score was known, and `loop --mark` did not exist yet (it came in `0a51a52`). The tries of that session were logged unmarked.
+- The tries log of that session was discarded and restarted. Its eight tries were replayed with `loop --log` and marked with `loop --mark` on commit `e73d5f6` between 18:05:36 and 18:05:55: the eight `tries.jsonl` rows, each after one `loop` digest in `reads.jsonl` rows 11 to 18. Nothing that trains or scores changed between the two commits, so the replayed runs give the scores the first runs gave.
+- So the nine first `loop` runs have no `tries.jsonl` row. Nothing records which of the nine has no counterpart among the eight replayed ideas. Each took only a digest of the test set (hashes, counts and fingerprints); none is an `examples` read.
+
+The one promotion (`reads.jsonl` row 20, the only `examples` row) passed its gate with a seed spread of 0.121 on dev against a gate noise of 0.030: seed 1 scored 0.921, seed 4 0.800 (`report.json`). The promoted dev score is the best of four seeds, so it overstates what a retrain with other seeds would give, and a next promotion can fall below its floors (0.921 minus 0.030 on dev) from seed noise alone. Test was 0.688 against the rule baseline's 0.521.
