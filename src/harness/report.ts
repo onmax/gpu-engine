@@ -92,8 +92,12 @@ const softwareAdapters = /llvmpipe|lavapipe|swiftshader|softpipe|\bwarp\b|softwa
 /** Software rasterizers by name, looked up in this order, so `mesa software llvmpipe` is named `llvmpipe`. */
 const softwareNames = ['llvmpipe', 'lavapipe', 'swiftshader', 'softpipe', 'warp']
 
-/** `software adapter (llvmpipe)` for a known software rasterizer, else `software adapter`. */
-function softwareLabel(adapter: string): string {
+/**
+ * `software adapter (llvmpipe)` for a known software rasterizer, `software adapter` for another adapter whose name
+ * says software, and undefined for any other adapter, which parity counts as a real GPU.
+ */
+export function softwareAdapter(adapter: string): string | undefined {
+  if (!softwareAdapters.test(adapter)) return undefined
   const name = softwareNames.find((candidate) => new RegExp(`\\b${candidate}\\b`, 'iu').test(adapter))
   return name === undefined ? 'software adapter' : `software adapter (${name})`
 }
@@ -104,15 +108,14 @@ function paritySection(report: Report, parity: ParityFile | null): string[] {
       'Parity has not run for these weights. Run `gpu-engine parity` to compare the trainer, the CPU runtime and the WGSL runtime.',
     ]
   }
-  const software = softwareAdapters.test(parity.adapter)
-  const label = softwareLabel(parity.adapter)
-  const adapter = `the WebGPU adapter ${code(parity.adapter)}${software ? `, a ${label}` : ''}`
+  const label = softwareAdapter(parity.adapter)
+  const adapter = `the WebGPU adapter ${code(parity.adapter)}${label === undefined ? '' : `, a ${label}`}`
   return [
     `Measured on ${parity.date} for weights SHA-256 ${code(report.weights.sha256)}.`,
     '',
     `- Trainer and CPU: ${parity.trainerCpu} (one forward pass).`,
     `- CPU and WGSL on ${adapter}: largest logit difference ${parity.maxDifference.toExponential(2)} (tolerance ${parity.tolerance.toExponential(2)}), decoded results differ on ${parity.decodeDiffers} of ${parity.fixtures} fixtures.`,
-    ...(software ? [`- Parity and speed figures here are from a ${label}, not a GPU.`] : []),
+    ...(label === undefined ? [] : [`- Parity and speed figures here are from a ${label}, not a GPU.`]),
     `- Real GPU: ${parity.realGpu}.`,
     `- Real browser: ${parity.realBrowser}.`,
   ]

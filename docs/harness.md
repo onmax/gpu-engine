@@ -156,7 +156,7 @@ Verify cannot re-measure test scores without a read, so it checks that the repor
 1. Trainer and CPU must be bitwise identical.
 2. CPU and WGSL must decode to the same result on every fixture (`PARITY_DECODE_DIFFERS`) and stay within `eval.parity.tolerance` on every logit (`PARITY_TOLERANCE_EXCEEDED`).
 
-WGSL needs the `webgpu` package as a devDependency of the model package and a Vulkan driver (`PARITY_ADAPTER_MISSING` names the install). On a pass it writes `parity.json` with the adapter name, the tolerance, the fixture count and the largest difference, and regenerates `MODEL_CARD.md`. Parity in this repository's CI runs on a software adapter (llvmpipe); `parity.json` records `realGpu: "not run"` and `realBrowser: "not run"`.
+WGSL needs the `webgpu` package as a devDependency of the model package and a Vulkan driver (`PARITY_ADAPTER_MISSING` names the install). On a pass it writes `parity.json` with the adapter name, the tolerance, the fixture count and the largest difference, and regenerates `MODEL_CARD.md`. Parity in this repository's CI runs on a software adapter (llvmpipe), so `parity.json` records `realGpu: "not run"` and `realBrowser: "not run"`. On an adapter whose name is not a software rasterizer's, parity records its CPU and WGSL result as `realGpu` and prints it as the real GPU line.
 
 ## Ship
 

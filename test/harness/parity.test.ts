@@ -14,6 +14,7 @@ import {
   edgeFixtures,
   openWebGpu,
   parityFixtures,
+  runParity,
   type Fixture,
   type ParitySubject,
   type WebGpuEntry,
@@ -167,6 +168,9 @@ describe.skipIf(webgpu === undefined)('parity on the WebGPU adapter', () => {
     const run = await cli(promoted, 'parity')
     expect(run.code, run.err).toBe(0)
     expect(run.out).toContain('trainer and CPU: identical')
+    expect(run.out).toContain(
+      `real GPU: not run (${gpu().adapter} is a software adapter (llvmpipe)), real browser: not run`,
+    )
     const parity = parseParity(await readFile(join(promoted, 'parity.json'), 'utf8'))
     expect(parity).not.toBeNull()
     if (parity === null) return
@@ -187,6 +191,36 @@ describe.skipIf(webgpu === undefined)('parity on the WebGPU adapter', () => {
     expect(card).toContain(gpu().adapter)
     const verify = await cli(promoted, 'promote', '--verify')
     expect(verify.code, verify.err).toBe(0)
+  }, 60_000)
+
+  it('records the result as the real GPU result on an adapter that is not a software one', async () => {
+    const copy = await tempDir()
+    await cp(promoted, copy, { recursive: true, filter: (source) => !source.includes('node_modules') })
+    const adapterName = 'Example Vendor ampere Example GPU 9000'
+    const out: string[] = []
+    const err: string[] = []
+    const code = await runParity(
+      {
+        command: 'parity',
+        dir: copy,
+        positionals: [],
+        flags: {},
+        print: (line) => out.push(line),
+        printError: (line) => err.push(line),
+      },
+      async () => ({ gpu: gpu().gpu, adapter: adapterName }),
+    )
+    expect(code, err.join('\n')).toBe(0)
+    const parity = parseParity(await readFile(join(copy, 'parity.json'), 'utf8'))
+    expect(parity?.adapter).toBe(adapterName)
+    expect(parity?.realGpu).toMatch(
+      /^Example Vendor ampere Example GPU 9000: largest logit difference .+, decoded results differ on 0 of \d+ fixtures$/u,
+    )
+    expect(parity?.realBrowser).toBe('not run')
+    expect(out).toContain(`real GPU: ${parity?.realGpu}, real browser: not run`)
+    const card = await readFile(join(copy, 'MODEL_CARD.md'), 'utf8')
+    expect(card).toContain(`- Real GPU: ${parity?.realGpu}.`)
+    expect(card).not.toContain('software adapter')
   }, 60_000)
 
   it('does not rewrite parity.json when only the date would change', async () => {

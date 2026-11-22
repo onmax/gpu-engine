@@ -35,6 +35,7 @@ import {
   parseReport,
   renderModelCard,
   REPORT_FILE,
+  softwareAdapter,
   weightsPath,
 } from './report.ts'
 
@@ -370,13 +371,20 @@ async function writeIfChanged(path: string, text: string): Promise<void> {
   await writeFile(path, text)
 }
 
-/** Compares backends on the promoted weights and writes `parity.json` and `MODEL_CARD.md`. Exit 1 on any difference. */
-export async function runParity(ctx: CommandContext): Promise<number> {
+/**
+ * Compares backends on the promoted weights and writes `parity.json` and `MODEL_CARD.md`. Exit 1 on any difference.
+ * On an adapter that `softwareAdapter` does not name, the CPU and WGSL result is also the real GPU result. Tests
+ * inject `open` to name the adapter.
+ */
+export async function runParity(
+  ctx: CommandContext,
+  open: (dir: string) => Promise<WebGpuEntry> = openWebGpu,
+): Promise<number> {
   const project = await loadProject(ctx.dir)
   const report = await readReport(project.dir)
   const bytes = await readPromoted(project.dir, report)
   const fixtures = await parityFixtures(project)
-  const webgpu = await openWebGpu(project.dir)
+  const webgpu = await open(project.dir)
   const result = await compareParity(project, bytes, fixtures, webgpu)
   const { tolerance } = project.evaluation.parity
   const edges = edgeFixtures(project.model.input.max).length
@@ -387,10 +395,15 @@ export async function runParity(ctx: CommandContext): Promise<number> {
   ctx.print(
     `trainer and CPU: ${result.trainerCpuDiffers === 0 ? 'identical' : `differ on ${result.trainerCpuDiffers}`} on ${result.fixtures} fixtures`,
   )
+  const wgsl = `largest logit difference ${result.maxDifference.toExponential(2)} (tolerance ${tolerance.toExponential(2)}), decoded results differ on ${result.decodeDiffers} of ${result.fixtures} fixtures`
+  ctx.print(`CPU and WGSL on ${webgpu.adapter}: ${wgsl}`)
+  const software = softwareAdapter(webgpu.adapter)
+  const realGpu = software === undefined ? `${webgpu.adapter}: ${wgsl}` : 'not run'
   ctx.print(
-    `CPU and WGSL on ${webgpu.adapter}: largest logit difference ${result.maxDifference.toExponential(2)} (tolerance ${tolerance.toExponential(2)}), decoded results differ on ${result.decodeDiffers} of ${result.fixtures} fixtures`,
+    software === undefined
+      ? `real GPU: ${realGpu}, real browser: not run`
+      : `real GPU: not run (${webgpu.adapter} is a ${software}), real browser: not run`,
   )
-  ctx.print('real GPU: not run, real browser: not run')
   if (result.diagnostics.length > 0) {
     for (const entry of result.diagnostics) ctx.printError(formatDiagnostic(entry))
     return 1
@@ -405,7 +418,7 @@ export async function runParity(ctx: CommandContext): Promise<number> {
     trainerCpu: 'identical',
     maxDifference: result.maxDifference,
     decodeDiffers: result.decodeDiffers,
-    realGpu: 'not run',
+    realGpu,
     realBrowser: 'not run',
   }
   const previousBytes = await readOptional(join(project.dir, PARITY_FILE))
