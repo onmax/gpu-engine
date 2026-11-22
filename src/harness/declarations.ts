@@ -342,8 +342,8 @@ class Printer {
     return lines
   }
 
-  /** The text of `dist/index.d.mts`. */
-  render(): string {
+  /** The text of `dist/index.d.mts`; `entry` names the entry file in messages. */
+  render(entry: string): string {
     const { ts, checker } = this
     const moduleSymbol = checker.getSymbolAtLocation(this.file)
     if (moduleSymbol === undefined) failed('src/index.ts is not a module')
@@ -352,6 +352,15 @@ class Printer {
     for (const symbol of checker.getExportsOfModule(moduleSymbol)) {
       const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol
       if (this.isGlobal(target)) failed(`\`${symbol.name}\` re-exports a global, which the declarations cannot hold`)
+      if (target.name === 'default' && symbol.name !== 'default') {
+        // The bundle exports it under the new name, and the declarations would export it as `default`.
+        throw engineError(
+          'BUILD_SOURCE_UNSUPPORTED',
+          `${entry} exports \`${symbol.name}\`, an anonymous ` +
+            'default export under another name, which the declarations cannot name; give the default a name where ' +
+            'it is declared',
+        )
+      }
       if (target.name === 'default') anonymous = target
       else {
         this.want(target, target.name)
@@ -404,7 +413,7 @@ export function declarations(entry: string, dir: string): string {
   }
   const file = program.getSourceFile(entry)
   if (file === undefined) failed(`TypeScript did not load ${entry}`)
-  const text = new Printer(ts, program, file).render()
+  const text = new Printer(ts, program, file).render(relative(dir, entry).split(sep).join('/'))
   checkDeclarations(ts, dir, text)
   return text
 }

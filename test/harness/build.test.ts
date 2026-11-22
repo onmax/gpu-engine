@@ -372,6 +372,21 @@ describe('declarations', () => {
     expect(await consumerErrors(pkg, 'both', app, ['es2023'])).toEqual([])
   })
 
+  it('BUILD_SOURCE_UNSUPPORTED for an anonymous default export re-exported under another name', async () => {
+    const pkg = await tempDir()
+    await write(pkg, {
+      'package.json': '{ "type": "module" }\n',
+      'src/model.ts': 'export default { size: 1 }\n',
+      'src/index.ts': "export { default as prediction } from './model.ts'\n",
+      'src/imported.ts': "import model from './model.ts'\nexport { model as prediction }\n",
+    })
+    const message =
+      'BUILD_SOURCE_UNSUPPORTED: src/index.ts exports `prediction`, an anonymous default export under another name, ' +
+      'which the declarations cannot name; give the default a name where it is declared'
+    expect(failureOf(() => declarations(join(pkg, 'src/index.ts'), pkg))).toBe(message)
+    expect(failureOf(() => declarations(join(pkg, 'src/imported.ts'), pkg))).toBe(message.replace('index', 'imported'))
+  })
+
   it('BUILD_SOURCE_UNSUPPORTED when the written file would not typecheck, such as a key that is a local symbol', async () => {
     const pkg = await tempDir()
     await write(pkg, {
