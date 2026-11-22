@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 import { diagnostic } from '../errors.ts'
 import type { Diagnostic, Project } from '../types.ts'
 import { brotliSize } from './gate.ts'
+import { moduleImports } from './module-imports.ts'
 import { weightsPath } from './report.ts'
 
 const run = promisify(execFile)
@@ -23,9 +24,6 @@ const DEPENDENCY_FIELDS = [
   'bundledDependencies',
 ] as const
 
-/** A static `import ... from 'x'`, `import 'x'`, `export ... from 'x'` or a dynamic `import('x')` in a shipped file. */
-const IMPORT =
-  /^[ \t]*import\s*['"]([^'"\n]+)['"]|^[ \t]*(?:import|export)\b[^'"`;=(]*?\bfrom\s*['"]([^'"\n]+)['"]|\bimport\(\s*['"`]([^'"`\n]+)['"`]/gmu
 const SCRIPT = /\.[cm]?js$/u
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -72,18 +70,12 @@ function dependencyFindings(manifest: Record<string, unknown>): Diagnostic[] {
 }
 
 function importFindings(file: string, text: string): Diagnostic[] {
-  const found: Diagnostic[] = []
-  for (const match of text.matchAll(IMPORT)) {
-    const line = text.slice(0, match.index).split('\n').length
-    const specifier = match[1] ?? match[2] ?? match[3] ?? ''
-    found.push(
-      diagnostic('SHIP_DEPENDENCY_FOUND', `${file} imports \`${specifier}\`; the shipped module must import nothing`, {
-        file,
-        line,
-      }),
-    )
-  }
-  return found
+  return moduleImports(text).map(({ specifier, line }) =>
+    diagnostic('SHIP_DEPENDENCY_FOUND', `${file} imports \`${specifier}\`; the shipped module must import nothing`, {
+      file,
+      line,
+    }),
+  )
 }
 
 function invalid(message: string): Diagnostic[] {

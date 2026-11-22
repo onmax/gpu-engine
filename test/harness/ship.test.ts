@@ -157,6 +157,39 @@ describe('checkShip', () => {
     ])
   })
 
+  it('SHIP_DEPENDENCY_FOUND: for imports, re-exports and require calls in a minified bundle', async () => {
+    const module = [
+      `const weightsHex='${hex}';import a from'gpu-engine';import{b as c}from"./chunk.mjs";export*from'./other.mjs';export{d}from"./d.mjs";import"./side.mjs";const e=require('webgpu'),f=await import("./lazy.mjs");`,
+      'export{a,c,e,f}',
+      '',
+    ].join('\n')
+    const found = await shipFindings(await built({ files: { 'dist/index.mjs': module } }))
+    expect(found.map(({ code, message, line }) => [code, message, line])).toEqual(
+      ['gpu-engine', './chunk.mjs', './other.mjs', './d.mjs', './side.mjs', 'webgpu', './lazy.mjs'].map((name) => [
+        'SHIP_DEPENDENCY_FOUND',
+        `dist/index.mjs imports \`${name}\`; the shipped module must import nothing`,
+        1,
+      ]),
+    )
+  })
+
+  it('finds nothing in strings, template literals, regular expressions and comments that look like imports', async () => {
+    const module = [
+      `const weightsHex = '${hex}'`,
+      'const a = "import x from \'gpu-engine\'"',
+      'const b = \'export * from "./other.mjs"\'',
+      "const c = `require('webgpu') ${'import(\"./lazy.mjs\")'}`",
+      "// import y from 'gpu-engine'",
+      "/* export { z } from './z.mjs'; require('fs') */",
+      "const d = /import x from 'p'/u",
+      "const e = { import: 1, require: 2, from: 'x' }",
+      'const f = e.import + e.require',
+      'export { a, b, c, d, e, f }',
+      '',
+    ].join('\n')
+    expect(await shipFindings(await built({ files: { 'dist/index.mjs': module } }))).toEqual([])
+  })
+
   it('SHIP_BUILD_STALE: when the package has promoted weights and no packed file holds them', async () => {
     const stale = await built({ files: { 'dist/index.mjs': "const weightsHex = ''\nexport { weightsHex }\n" } })
     expect(await shipFindings(stale)).toMatchObject([
