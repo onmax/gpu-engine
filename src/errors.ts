@@ -20,7 +20,7 @@ const harnessDiagnostics = {
   },
   PROJECT_EXPORT_INVALID: {
     why: 'The model or eval file does not default-export the result of `defineModel` or `defineEval`.',
-    fix: 'Write `export default defineModel({ ... })` in the model file and `export default defineEval({ ... })` in the eval file.',
+    fix: 'Write `export default defineModel({ ... })` in the model file and `export default defineEval(model, { ... })` in the eval file.',
   },
   PROJECT_IMPORT_FAILED: {
     why: 'The model or eval file threw while it was imported: a syntax error, a missing import, or code at the top level that fails.',

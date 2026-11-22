@@ -134,7 +134,7 @@ Fix: Keep one model file and one eval file per package, or pass `--dir` to the p
 
 Why: The model or eval file does not default-export the result of `defineModel` or `defineEval`.
 
-Fix: Write `export default defineModel({ ... })` in the model file and `export default defineEval({ ... })` in the eval file.
+Fix: Write `export default defineModel({ ... })` in the model file and `export default defineEval(model, { ... })` in the eval file.
 
 ### PROJECT_IMPORT_FAILED
 
