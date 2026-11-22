@@ -1,5 +1,8 @@
 // The page: runs the demo with `navigator.gpu`, renders the result, and exposes it as JSON (`window.result`, the Copy
-// JSON button, and with `?report` a POST to /result that serve.ts writes to a file).
+// JSON button, and with `?report` a POST to /result that serve.ts writes to a file). The two packages resolve to the
+// examples' built `dist/index.mjs`, which `node build.ts` writes with `gpu-engine build` before it bundles this page.
+import * as retrievePackage from 'command-lookup'
+import * as tagPackage from 'unit-phrases'
 import { runDemo } from './demo.ts'
 import type { DemoResult, ModelReport, Timing } from './demo.ts'
 
@@ -132,6 +135,7 @@ async function start(): Promise<void> {
   if (status !== null) status.textContent = 'Running both models on both backends...'
   const gpu = 'gpu' in navigator ? navigator.gpu : undefined
   const result = await runDemo({
+    entries: { tag: tagPackage, retrieve: retrievePackage },
     gpu,
     userAgent: navigator.userAgent,
     now: () => performance.now(),

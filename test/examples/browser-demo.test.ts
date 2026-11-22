@@ -1,16 +1,34 @@
 // examples/browser-demo (SPEC.md section 12): the page's logic, run in Node on the CPU backend. Its inputs are dev
-// inputs only, its tolerances are the examples' parity tolerances, and its CPU results are what each example's shipped
-// entry returns. `pnpm test:gpu` runs it on both backends (test/gpu/browser-demo.test.ts).
+// inputs only, its tolerances are the examples' parity tolerances, and its decoded results come from each example's
+// built package, the same as its source entry returns. `pnpm test:gpu` runs it on both backends
+// (test/gpu/browser-demo.test.ts).
 
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
 import { runDemo } from '../../examples/browser-demo/src/demo.ts'
+import type { ShippedEntry } from '../../examples/browser-demo/src/demo.ts'
 import { retrieveInputs, tagInputs } from '../../examples/browser-demo/src/inputs.ts'
 import * as retrieveEntry from '../../examples/retrieve/src/index.ts'
 import * as tagEntry from '../../examples/tag/src/index.ts'
+import { moduleImports } from '../../src/harness/module-imports.ts'
+import { builtExamples } from '../helpers/built-examples.ts'
 
 const repo = join(import.meta.dirname, '../..')
+
+/** `entry`, counting the inputs its loaded models run. */
+function counted(entry: ShippedEntry, runs: string[]): ShippedEntry {
+  return {
+    async load(options) {
+      const model = await entry.load(options)
+      return {
+        run: (text) => (runs.push(text), model.run(text)),
+        inspect: () => model.inspect(),
+        destroy: () => model.destroy(),
+      }
+    },
+  }
+}
 
 function devInputs(example: string): Set<string> {
   const text = readFileSync(join(repo, example, 'data/dev/main.jsonl'), 'utf8')
@@ -36,8 +54,24 @@ describe('the browser demo', () => {
     },
   )
 
-  it('runs both models on the CPU without WebGPU, as the shipped entries do, and fails the WebGPU side', async () => {
+  it('the page runs the built packages, which resolve to the dist/index.mjs that `gpu-engine build` writes', () => {
+    const page = readFileSync(join(repo, 'examples/browser-demo/src/page.ts'), 'utf8')
+    const specifiers = moduleImports(page).map((found) => found.specifier)
+    expect(specifiers).toEqual(expect.arrayContaining(['unit-phrases', 'command-lookup']))
+    for (const [name, example] of [
+      ['unit-phrases', 'tag'],
+      ['command-lookup', 'retrieve'],
+    ] as const) {
+      const manifest: unknown = JSON.parse(readFileSync(join(repo, 'examples', example, 'package.json'), 'utf8'))
+      expect(manifest).toMatchObject({ name, exports: { '.': { import: './dist/index.mjs' } } })
+    }
+  })
+
+  it('decodes through the built packages on the CPU without WebGPU, and fails the WebGPU side', async () => {
+    const built = await builtExamples()
+    const runs: string[] = []
     const result = await runDemo({
+      entries: { tag: counted(built.tag, runs), retrieve: counted(built.retrieve, runs) },
       gpu: undefined,
       userAgent: 'node',
       now: () => performance.now(),
@@ -57,6 +91,9 @@ describe('the browser demo', () => {
       expect(model?.errors).toEqual(['webgpu: not run, no WebGPU adapter'])
       expect(model?.timings.webgpu).toBeNull()
       expect(model?.timings.cpu?.runs).toBe(set.inputs.length)
+      expect(model?.reasons.webgpu).toBeNull()
+      // The built package decodes every compared input and every timed run.
+      expect(runs.filter((input) => set.inputs.includes(input))).toHaveLength(set.inputs.length * 2)
       const shipped = await entry.load({ backend: 'cpu' })
       for (const [index, input] of set.inputs.entries()) {
         const [error, decoded] = await shipped.run(input)

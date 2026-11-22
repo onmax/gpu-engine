@@ -4,6 +4,7 @@
 import { create } from 'webgpu'
 import { describe, expect, it } from 'vite-plus/test'
 import { runDemo } from '../../examples/browser-demo/src/demo.ts'
+import { builtExamples } from '../helpers/built-examples.ts'
 import { gpuRig } from '../helpers/gpu-rig.ts'
 
 const rig = await gpuRig()
@@ -13,6 +14,7 @@ const gpu = create([])
 describe.skipIf(rig === undefined)('the browser demo on WebGPU', () => {
   it('passes both models: same decoded results, logits within the parity tolerance', async () => {
     const result = await runDemo({
+      entries: await builtExamples(),
       gpu,
       userAgent: 'node',
       now: () => performance.now(),

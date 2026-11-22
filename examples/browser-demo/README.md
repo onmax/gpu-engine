@@ -5,19 +5,19 @@ A static page that runs the promoted [tag](../tag) and [retrieve](../retrieve) m
 It loads each model twice (`backend: 'cpu'` and `backend: 'webgpu'` with `navigator.gpu`), runs 20 fixed inputs from each example's dev set through both ([src/inputs.ts](./src/inputs.ts); never a test row), and shows:
 
 - the adapter (`adapter.info` vendor, architecture and description) and `navigator.userAgent`;
-- each input's decoded result on both backends, side by side;
+- each input's decoded result on both backends, side by side, from each example's built package;
 - the largest logit difference per model (for the retrieve model, the score of every table row) against the example's parity tolerance, and the decoded results that differ;
-- load time, first run, and the median and total of 100 timed runs per backend;
+- load time, first run, and the median and total of 100 timed runs per backend, of the built package;
 - pass or fail per model: every decoded result the same and the largest difference within the tolerance.
 
-The runtime's public `run` returns a tag model's labels, not its logits, so the page imports `runLogits`, the internal function `gpu-engine parity` compares with, from the library source. The decode steps, weights and table come from each example's `src/`, the files its shipped entry bundles.
+The decoded results come from the examples' built packages: the page imports `unit-phrases` and `command-lookup`, workspace links to `examples/tag` and `examples/retrieve`, whose `exports` name the `dist/index.mjs` that `gpu-engine build` writes. That is the module an app imports. Their `run` returns a tag model's labels, not its logits, so the page also loads each model with the library's internal `loadModel` and `runLogits`, the function `gpu-engine parity` compares with, on the weights and table the package bundles, for the logits and the head output.
 
 ## Run it
 
 ```sh
 pnpm build                     # at the repository root: the examples' decode steps import the built gpu-engine
 cd examples/browser-demo
-node build.ts                  # writes dist/page.mjs, one module with no imports
+node build.ts                  # gpu-engine build in examples/tag and examples/retrieve, then dist/page.mjs
 node serve.ts --port 4870      # serves this folder on 127.0.0.1
 ```
 
@@ -37,8 +37,8 @@ The whole result is one JSON object:
 
 ## Tests
 
-`test/examples/browser-demo.test.ts` runs the page's logic in Node on the CPU backend, checks that every input is a dev input and that the CPU results equal what each example's shipped entry returns. `pnpm test:gpu` runs it on both backends with Dawn (`test/gpu/browser-demo.test.ts`).
+`test/examples/browser-demo.test.ts` runs the page's logic in Node on the CPU backend with the examples' entries bundled by the bundler of `gpu-engine build`, checks that every input is a dev input, that every decoded result comes from the built package, and that it equals what the example's source entry returns. `pnpm test:gpu` runs it on both backends with Dawn (`test/gpu/browser-demo.test.ts`).
 
 ## Measured
 
-[docs/measurements/real-gpu-2026-11-22.md](../../docs/measurements/real-gpu-2026-11-22.md): Chrome 155 on an Apple M1 (Metal 3) passed both models, largest difference 1.91e-6 (tag) and 5.72e-6 (retrieve), no decoded result differing. Safari 17.4 has no WebGPU.
+[docs/measurements/real-gpu-2026-11-22.md](../../docs/measurements/real-gpu-2026-11-22.md): Chrome 155 on an Apple M1 (Metal 3) passed both models, largest difference 1.91e-6 (tag) and 5.72e-6 (retrieve), no decoded result differing, both before and after the page decoded through the built packages. Safari 17.4 has no WebGPU.

@@ -208,6 +208,15 @@ importers:
         specifier: ^0.6.2
         version: 0.6.2
 
+  examples/browser-demo:
+    devDependencies:
+      command-lookup:
+        specifier: workspace:*
+        version: link:../retrieve
+      unit-phrases:
+        specifier: workspace:*
+        version: link:../tag
+
   examples/pooled:
     devDependencies:
       gpu-engine:

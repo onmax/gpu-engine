@@ -1,15 +1,15 @@
 // The demo's logic (SPEC.md section 12): loads the promoted tag and retrieve examples on the CPU and on WebGPU, runs
 // each fixed dev input through both, and compares their logits and decoded results within the example's parity
-// tolerance. The public runtime returns a tag model's labels, not its logits, so this imports `runLogits`, the
-// internal function `gpu-engine parity` compares with, from the library source. The page renders the result; a test
-// runs it in Node.
+// tolerance. The decoded results and the timings come from each example's built package (`entries`, the
+// `dist/index.mjs` that `gpu-engine build` writes), the path an app runs. Its `run` returns a tag model's labels, not
+// its logits, so the logits come from a second load with `runLogits`, the internal function `gpu-engine parity`
+// compares with, from the library source and the weights the package bundles. The page renders the result; a test runs
+// it in Node.
 import { loadModel, runLogits } from '../../../src/runtime/load.ts'
-import type { BackendRequest, GpuEntryPoint, Model, RunResult } from '../../../src/types.ts'
+import type { BackendRequest, GpuEntryPoint, Inspection, Model, RunResult } from '../../../src/types.ts'
 import type retrieveModel from '../../retrieve/command-lookup.model.ts'
-import { decode as decodeRetrieve } from '../../retrieve/src/decode.ts'
 import { table } from '../../retrieve/src/table.ts'
 import { weightsHex as retrieveWeights } from '../../retrieve/src/weights.ts'
-import { decode as decodeTag } from '../../tag/src/decode.ts'
 import { weightsHex as tagWeights } from '../../tag/src/weights.ts'
 import type tagModel from '../../tag/unit-phrases.model.ts'
 import { retrieveInputs, tagInputs } from './inputs.ts'
@@ -17,7 +17,20 @@ import type { DemoInputs } from './inputs.ts'
 
 export type DemoBackend = 'cpu' | 'webgpu'
 
+/** A built model package: what `gpu-engine build` writes to `dist/index.mjs`. */
+export interface ShippedEntry {
+  load(options: { readonly backend: BackendRequest; readonly gpu?: GpuEntryPoint }): Promise<ShippedModel>
+}
+
+export interface ShippedModel {
+  run(text: string): Promise<RunResult<unknown>>
+  inspect(): Inspection
+  destroy(): Promise<void>
+}
+
 export interface DemoOptions {
+  /** The built packages of examples/tag and examples/retrieve. */
+  readonly entries: { readonly tag: ShippedEntry; readonly retrieve: ShippedEntry }
   /** `navigator.gpu` in a browser, `create([])` from the `webgpu` package in Node, or undefined. */
   readonly gpu: GpuEntryPoint | undefined
   readonly userAgent: string
@@ -52,10 +65,10 @@ export interface Timing {
 
 export interface RowReport {
   readonly input: string
-  /** The decoded result on each backend: what the example's shipped entry returns. */
+  /** The decoded result on each backend: what the example's built package returns. */
   readonly cpu: unknown
   readonly webgpu: unknown
-  /** The head output, compared too: the labels per token (tag) or the three best row ids (retrieve). */
+  /** The head output of the runtime model, compared too: the labels per token (tag) or the three best row ids (retrieve). */
   readonly cpuHead: unknown
   readonly webgpuHead: unknown
   readonly sameDecoded: boolean
@@ -74,7 +87,7 @@ export interface ModelReport {
   readonly worstInput: string | null
   readonly decodeDiffers: number
   readonly headDiffers: number
-  /** `inspect().reason` of each loaded model: the backend that ran and why. */
+  /** `inspect().reason` of each loaded package: the backend that ran and why. */
   readonly reasons: { readonly cpu: string; readonly webgpu: string | null }
   readonly timings: { readonly cpu: Timing | null; readonly webgpu: Timing | null }
   readonly errors: readonly string[]
@@ -96,22 +109,20 @@ export interface DemoResult {
   readonly models: readonly ModelReport[]
 }
 
-interface Output {
-  readonly head: unknown
-  readonly decoded: unknown
-}
-
-/** One loaded model: the runtime model for logits, `inspect` and `destroy`, and a run that decodes. */
+/** One example on one backend: its built package, and the runtime model for its logits and head output. */
 interface Loaded {
+  readonly shipped: ShippedModel
   readonly model: Model
-  run(input: string): Promise<RunResult<Output>>
+  /** The head output of `model`: the labels per token (tag) or the three best row ids (retrieve). */
+  head(input: string): Promise<RunResult<unknown>>
 }
 
 interface Subject {
   readonly head: 'tag' | 'retrieve'
   readonly compared: string
   readonly set: DemoInputs
-  load(backend: BackendRequest, gpu: GpuEntryPoint | undefined): Promise<Loaded>
+  entry(options: DemoOptions): ShippedEntry
+  load(backend: BackendRequest, gpu: GpuEntryPoint | undefined): Promise<Omit<Loaded, 'shipped'>>
 }
 
 function bytes(hex: string): Uint8Array {
@@ -125,34 +136,42 @@ const subjects: readonly Subject[] = [
     head: 'tag',
     compared: 'logits per token and label, the labels, and the decoded result',
     set: tagInputs,
+    entry: (options) => options.entries.tag,
     async load(backend, gpu) {
       const model = await loadModel<typeof tagModel>(bytes(tagWeights), { backend, gpu })
-      return {
-        model,
-        async run(input) {
-          const [error, tags] = await model.run(input)
-          return error === undefined ? [undefined, { head: tags, decoded: decodeTag(tags, input) }] : [error, undefined]
-        },
-      }
+      return { model, head: (input) => model.run(input) }
     },
   },
   {
     head: 'retrieve',
     compared: 'the score of every table row, the three best rows, and the decoded result',
     set: retrieveInputs,
+    entry: (options) => options.entries.retrieve,
     async load(backend, gpu) {
       const model = await loadModel<typeof retrieveModel>(bytes(retrieveWeights), { backend, gpu, table })
       return {
         model,
-        async run(input) {
+        async head(input) {
           const [error, ranking] = await model.run(input)
-          if (error !== undefined) return [error, undefined]
-          return [undefined, { head: ranking.slice(0, 3).map((match) => match.id), decoded: decodeRetrieve(ranking) }]
+          return error === undefined ? [undefined, ranking.slice(0, 3).map((match) => match.id)] : [error, undefined]
         },
       }
     },
   },
 ]
+
+/** Loads the built package and the runtime model; `loadMs` times the package's `load` alone. */
+async function loadBoth(
+  subject: Subject,
+  options: DemoOptions,
+  backend: DemoBackend,
+): Promise<{ readonly loaded: Loaded; readonly loadMs: number }> {
+  const gpu = backend === 'webgpu' ? options.gpu : undefined
+  const start = options.now()
+  const shipped = await subject.entry(options).load({ backend, gpu })
+  const loadMs = options.now() - start
+  return { loaded: { shipped, ...(await subject.load(backend, gpu)) }, loadMs }
+}
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -221,7 +240,7 @@ async function timeRuns(loaded: Loaded, inputs: readonly string[], options: Demo
   for (let round = 0; round < options.rounds; round++) {
     for (const input of inputs) {
       const start = options.now()
-      await loaded.run(input)
+      await loaded.shipped.run(input)
       times.push(options.now() - start)
     }
   }
@@ -244,15 +263,13 @@ async function runSubject(subject: Subject, options: DemoOptions, webgpu: boolea
   const fail = (backend: DemoBackend, error: { readonly code: string; readonly message: string }) =>
     errors.add(`${backend}: ${error.code}: ${error.message}`)
 
-  let start = options.now()
-  const cpu = await subject.load('cpu', undefined)
-  const cpuLoadMs = options.now() - start
+  const { loaded: cpu, loadMs: cpuLoadMs } = await loadBoth(subject, options, 'cpu')
   let gpu: Loaded | undefined
   let gpuLoadMs = 0
   if (webgpu) {
-    start = options.now()
-    gpu = await subject.load('webgpu', options.gpu)
-    gpuLoadMs = options.now() - start
+    const both = await loadBoth(subject, options, 'webgpu')
+    gpu = both.loaded
+    gpuLoadMs = both.loadMs
   } else {
     errors.add('webgpu: not run, no WebGPU adapter')
   }
@@ -264,18 +281,25 @@ async function runSubject(subject: Subject, options: DemoOptions, webgpu: boolea
   let headDiffers = 0
   let cpuFirst = 0
   let gpuFirst = 0
+  let start = 0
   for (const [index, input] of inputs.entries()) {
     start = options.now()
-    const [cpuError, cpuOut] = await cpu.run(input)
+    const [cpuError, cpuOut] = await cpu.shipped.run(input)
     if (index === 0) cpuFirst = options.now() - start
     if (cpuError) fail('cpu', cpuError)
-    let gpuOut: Output | undefined
+    const [cpuHeadError, cpuHead] = await cpu.head(input)
+    if (cpuHeadError) fail('cpu', cpuHeadError)
+    let gpuOut: unknown
+    let gpuHead: unknown
     if (gpu !== undefined) {
       start = options.now()
-      const [gpuError, out] = await gpu.run(input)
+      const [gpuError, out] = await gpu.shipped.run(input)
       if (index === 0) gpuFirst = options.now() - start
       if (gpuError) fail('webgpu', gpuError)
       gpuOut = out
+      const [gpuHeadError, head] = await gpu.head(input)
+      if (gpuHeadError) fail('webgpu', gpuHeadError)
+      gpuHead = head
     }
 
     let rowDifference: number | null = null
@@ -300,16 +324,16 @@ async function runSubject(subject: Subject, options: DemoOptions, webgpu: boolea
       }
     }
 
-    const sameDecoded = gpuOut !== undefined && cpuOut !== undefined && same(cpuOut.decoded, gpuOut.decoded)
-    const sameHead = gpuOut !== undefined && cpuOut !== undefined && same(cpuOut.head, gpuOut.head)
+    const sameDecoded = gpuOut !== undefined && cpuOut !== undefined && same(cpuOut, gpuOut)
+    const sameHead = gpuHead !== undefined && cpuHead !== undefined && same(cpuHead, gpuHead)
     if (gpu !== undefined && !sameDecoded) decodeDiffers++
     if (gpu !== undefined && !sameHead) headDiffers++
     rows.push({
       input,
-      cpu: cpuOut?.decoded ?? null,
-      webgpu: gpuOut?.decoded ?? null,
-      cpuHead: cpuOut?.head ?? null,
-      webgpuHead: gpuOut?.head ?? null,
+      cpu: cpuOut ?? null,
+      webgpu: gpuOut ?? null,
+      cpuHead: cpuHead ?? null,
+      webgpuHead: gpuHead ?? null,
       sameDecoded,
       sameHead,
       maxDifference: rowDifference,
@@ -318,9 +342,11 @@ async function runSubject(subject: Subject, options: DemoOptions, webgpu: boolea
 
   const cpuTimes = await timeRuns(cpu, inputs, options)
   const gpuTimes = gpu === undefined ? [] : await timeRuns(gpu, inputs, options)
-  const reasons = { cpu: cpu.model.inspect().reason, webgpu: gpu?.model.inspect().reason ?? null }
-  await cpu.model.destroy()
-  await gpu?.model.destroy()
+  const reasons = { cpu: cpu.shipped.inspect().reason, webgpu: gpu?.shipped.inspect().reason ?? null }
+  for (const loaded of [cpu, gpu]) {
+    await loaded?.shipped.destroy()
+    await loaded?.model.destroy()
+  }
 
   const pass =
     gpu !== undefined &&
