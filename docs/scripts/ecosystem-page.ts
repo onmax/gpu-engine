@@ -1,6 +1,8 @@
 // Writes the Ecosystem page, content/ecosystem.md at /ecosystem, from docs/ecosystem.json, which `pnpm ecosystem`
 // syncs from the list repository. The page is gitignored. It links each project to its homepage and its npm page and
-// shows the repository slug as text: the site links to no github.com page (AGENTS.md).
+// shows the repository slug as text: the site links to no github.com page (AGENTS.md). The shape check refuses a
+// homepage or npm name that is unsafe in a link and any printed field that names github.com, and every other string
+// is escaped, so a record can add no Markdown, HTML or component of its own.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { categories, dropBanned, type Ecosystem, parseEcosystem, type Project } from './ecosystem.ts'
@@ -25,6 +27,12 @@ const backendLabels: Record<Project['backends'][number], string> = {
   webgl: 'WebGL',
 }
 
+// Every ASCII punctuation mark that starts Markdown, HTML or component syntax (`:name`, `{attrs}`, `[span]`). A
+// backslash escape prints each one as itself, and an escaped `:` also stops a bare URL from becoming a link.
+const specials = /[\\`*_{}[\]()<>#+!|~&$^=:]/g
+/** A string from ecosystem.json as literal Markdown text on one line. */
+export const escapeText = (text: string) => text.replace(/\r\n?|\n/g, ' ').replace(specials, '\\$&')
+
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 const day = (iso: string) => new Date(iso).toISOString().slice(0, 10)
 const joinList = (items: string[]) =>
@@ -33,9 +41,15 @@ const sentence = (parts: string[]) => (parts.length > 0 ? `${parts.join(', ')}.`
 
 function facts(project: Project, names: Map<string, string>): string | null {
   const parts: string[] = []
-  if (project.integrates) parts.push(`Integrates ${names.get(project.integrates) ?? `\`${project.integrates}\``}`)
+  if (project.integrates) {
+    const name = names.get(project.integrates)
+    parts.push(`Integrates ${name === undefined ? `\`${project.integrates}\`` : escapeText(name)}`)
+  }
   if (project.params !== null) parts.push(`${formatCount(project.params)} params`)
-  const weights = [project.weightsBytes === null ? null : formatBytes(project.weightsBytes), project.precision]
+  const weights = [
+    project.weightsBytes === null ? null : formatBytes(project.weightsBytes),
+    project.precision === null ? null : escapeText(project.precision),
+  ]
   const weightText = weights.filter((part) => part !== null).join(' ')
   if (weightText) parts.push(weightText)
   parts.push(joinList(project.backends.map((backend) => backendLabels[backend])))
@@ -60,7 +74,7 @@ function links(project: Project): string | null {
 
 /** One list item on two lines: name, slug and description, then facts, activity and links. */
 function entry(project: Project, names: Map<string, string>): string {
-  const first = `- **${project.name}** \`${project.repo}\`: ${project.description.replaceAll('\n', ' ')}`
+  const first = `- **${escapeText(project.name)}** \`${project.repo}\`: ${escapeText(project.description)}`
   const second = [facts(project, names), activity(project), links(project)].filter((part) => part !== null)
   return second.length > 0 ? `${first}\\\n  ${second.join(' ')}` : first
 }

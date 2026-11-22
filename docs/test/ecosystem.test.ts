@@ -1,11 +1,15 @@
-import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from 'vitest'
 import { banned } from '../../scripts/banned.ts'
-import { renderEcosystem } from '../scripts/ecosystem-page.ts'
-import { entryProblems, parseEcosystem, type Project, serialize, sync } from '../scripts/ecosystem.ts'
+import { escapeText, renderEcosystem } from '../scripts/ecosystem-page.ts'
+import { droppedMessage, entryProblems, parseEcosystem, type Project, serialize, sync } from '../scripts/ecosystem.ts'
 
 const site = fileURLToPath(new URL('../', import.meta.url))
+const root = fileURLToPath(new URL('../../', import.meta.url))
 const fixture = JSON.parse(readFileSync(`${site}test/fixtures/projects.json`, 'utf8')) as {
   refreshedAt: string
   projects: Project[]
@@ -20,8 +24,8 @@ test('the fixture holds a banned entry, an integration and an entry with no home
   expect(fixture.projects.some((project) => project.homepage === null && project.npm === null)).toBe(true)
 })
 
-test('the sync drops the banned entry, keeps the rest in order and logs the dropped slug', () => {
-  expect(synced.dropped).toEqual(bannedEntries.map((project) => project.repo))
+test('the sync drops the banned entry, keeps the rest in order and reports its index', () => {
+  expect(synced.dropped).toEqual(bannedEntries.map((project) => fixture.projects.indexOf(project)))
   expect(synced.ecosystem.projects).toEqual(fixture.projects.filter((project) => !bannedEntries.includes(project)))
   expect(synced.ecosystem.refreshedAt).toBe(fixture.refreshedAt)
 })
@@ -40,6 +44,63 @@ test('the committed ecosystem.json passes the shape check and names no banned wo
   expect(parseEcosystem(JSON.parse(text)).projects.length).toBeGreaterThan(0)
 })
 
+test('the committed ecosystem.json is exactly what a sync of its own data writes', () => {
+  const text = readFileSync(`${site}ecosystem.json`, 'utf8')
+  expect(serialize(parseEcosystem(JSON.parse(text)))).toBe(text)
+})
+
+// The docs CI job installs only docs/, so the root formatter is there only in a full checkout; the root `vp check`
+// formats the committed file in CI either way.
+const vp = join(root, 'node_modules/.bin/vp')
+test.skipIf(!existsSync(vp))('the written file passes the formatter check', () => {
+  const dir = mkdtempSync(join(root, 'docs/.ecosystem-fmt-'))
+  try {
+    const file = join(dir, 'ecosystem.json')
+    writeFileSync(file, serialize(synced.ecosystem))
+    const check = spawnSync(vp, ['fmt', '--check', file], { cwd: root, encoding: 'utf8' })
+    expect(check.status, check.stdout + check.stderr).toBe(0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the sync rejects a file whose projects is missing or not a list', () => {
+  for (const data of [
+    { refreshedAt: fixture.refreshedAt },
+    { refreshedAt: fixture.refreshedAt, projects: {} },
+    { refreshedAt: fixture.refreshedAt, projects: 'none' },
+    { refreshedAt: '1', projects: fixture.projects },
+    null,
+    [],
+  ])
+    expect(() => sync(data)).toThrow(/expected \{ refreshedAt: <ISO 8601 date-time>, projects: \[\.\.\.\] \}/)
+})
+
+test('the sync command exits 1 on a malformed file and leaves ecosystem.json alone', () => {
+  const before = readFileSync(`${site}ecosystem.json`, 'utf8')
+  const dir = mkdtempSync(join(tmpdir(), 'ecosystem-'))
+  try {
+    const file = join(dir, 'projects.json')
+    writeFileSync(file, JSON.stringify({ refreshedAt: fixture.refreshedAt, projects: null }))
+    const run = spawnSync(process.execPath, [`${site}scripts/ecosystem.ts`, file], { encoding: 'utf8' })
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain('ecosystem: wrote nothing.')
+    expect(readFileSync(`${site}ecosystem.json`, 'utf8')).toBe(before)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the sync log names how many entries it dropped and their indexes, never their text', () => {
+  const message = droppedMessage(synced.dropped)
+  expect(message).toBe(
+    `ecosystem: dropped 1 entry (projects[${synced.dropped[0]}]) whose record names a word pnpm leak bans`,
+  )
+  expect(banned.test(message)).toBe(false)
+  for (const project of bannedEntries) expect(message).not.toContain(project.repo)
+  expect(droppedMessage([0, 3])).toContain('dropped 2 entries (projects[0], projects[3])')
+})
+
 test('the shape check names each bad field', () => {
   const good = fixture.projects.find((project) => project.kind === 'model' && project.homepage !== null)
   if (!good) throw new Error('the fixture needs a model with a homepage')
@@ -54,10 +115,106 @@ test('the shape check names each bad field', () => {
   )
 })
 
+test('a homepage must be https, off github.com in any case or subdomain, and safe as a link destination', () => {
+  const good = fixture.projects.find((project) => project.kind === 'model' && project.homepage !== null)
+  if (!good) throw new Error('the fixture needs a model with a homepage')
+  for (const homepage of [
+    'https://github.com/a/b',
+    'https://github.com',
+    'https://GitHub.COM/a/b',
+    'https://www.github.com/a',
+    'https://gist.github.com/a/1',
+    'https://user@github.com/a',
+    'https://github.com./a',
+    'https://example.com/?from=GitHub.com',
+    'http://example.com',
+    'javascript:alert(1)',
+    'https://example.com/a)b',
+    'https://example.com/(a',
+    'https://example.com/a b',
+    'https://example.com/a\tb',
+    'https://example.com/<a>',
+    'https://example.com/a\\b',
+    'https://',
+  ])
+    expect(entryProblems({ ...good, homepage }), homepage).not.toEqual([])
+  for (const homepage of ['https://user.github.io/app/', 'https://example.com', 'https://example.com/a?b=c#d'])
+    expect(entryProblems({ ...good, homepage }), homepage).toEqual([])
+})
+
+test('an npm name must follow the npm package-name rule and not name github.com', () => {
+  const good = fixture.projects.find((project) => project.npm !== null)
+  if (!good) throw new Error('the fixture needs an entry with an npm name')
+  for (const npm of [
+    'Upper',
+    'a b',
+    'x)[evil](https://evil.dev',
+    'x"y',
+    '.dot',
+    '_under',
+    '@scope',
+    '@scope/a/b',
+    'a/b',
+    'github.com',
+    'a'.repeat(215),
+  ])
+    expect(entryProblems({ ...good, npm }), npm).toEqual([expect.stringMatching(/^npm: /)])
+  for (const npm of ['gpu-time', '@scope/pkg.js', 'a_b~c']) expect(entryProblems({ ...good, npm }), npm).toEqual([])
+})
+
+test('no printed field may name github.com, in any case', () => {
+  const good = fixture.projects.find((project) => project.kind === 'model')
+  if (!good) throw new Error('the fixture needs a model')
+  for (const field of ['name', 'description', 'precision'] as const)
+    expect(entryProblems({ ...good, [field]: 'see GitHub.com/a/b' })).toEqual([
+      `${field}: names github.com, which the site never shows`,
+    ])
+  expect(entryProblems({ ...good, repo: 'a/github.com' })).toEqual([
+    'repo: names github.com, which the site never shows',
+  ])
+})
+
+test('a stats date must be an ISO 8601 date-time', () => {
+  const good = fixture.projects.find((project) => project.stats.pushedAt !== null)
+  if (!good) throw new Error('the fixture needs a pushed date')
+  for (const pushedAt of ['1', '2026', '2026-11-22', 'Nov 22 2026', '2026-11-22T10:00', '2026-13-40T10:00:00Z'])
+    expect(entryProblems({ ...good, stats: { ...good.stats, pushedAt } }), pushedAt).toEqual([
+      expect.stringMatching(/^stats: /),
+    ])
+  for (const pushedAt of ['2026-11-22T10:00:00Z', '2026-11-22T10:00:00.123Z', '2026-11-22T10:00:00+02:00'])
+    expect(entryProblems({ ...good, stats: { ...good.stats, pushedAt } }), pushedAt).toEqual([])
+})
+
+test('the page escapes Markdown, HTML and component syntax and folds every line break', () => {
+  const time = synced.ecosystem.projects.find((project) => project.repo === 'arikchakma/gpu-time')
+  if (!time) throw new Error('the fixture needs gpu-time')
+  const hostile = {
+    ...time,
+    name: '**bold** <b>x</b> [a](https://evil.dev)',
+    description:
+      'one\r\ntwo\rthree\nfour :badge[x]{color=red} <script>alert(1)</script> `c` &amp; # h | t | https://evil.dev',
+    precision: '<img src=x onerror=alert(1)>',
+    homepage: null,
+    npm: null,
+  }
+  expect(entryProblems(hostile)).toEqual([])
+  const out = renderEcosystem({ refreshedAt: fixture.refreshedAt, projects: [hostile] })
+  const item = out.slice(out.indexOf('\n- **'))
+  expect(item).toContain(`- **${escapeText(hostile.name)}**`)
+  expect(item).toContain('one two three four \\:badge\\[x\\]\\{color\\=red\\} \\<script\\>')
+  expect(item).toContain('\\`c\\` \\&amp; \\# h \\| t \\| https\\://evil.dev')
+  expect(item).toContain('\\<img src\\=x onerror\\=alert\\(1\\)\\>')
+  expect(item).not.toMatch(/\r/)
+  expect(item.split('\n').filter((line) => line !== '')).toHaveLength(2)
+  // Outside the escapes, the item has only the page's own syntax: one strong name, one code slug.
+  const bare = item.replaceAll(/\\[\s\S]/g, '')
+  expect(bare.match(/[<>[\]()`*{}:]/g)).toEqual(['*', '*', '*', '*', '`', '`', ':'])
+})
+
 test('the page renders every kept entry with its repository slug as text', () => {
   for (const project of synced.ecosystem.projects) {
-    expect(page).toContain(`**${project.name}** \`${project.repo}\``)
-    expect(page).toContain(project.description)
+    expect(page).toContain(`**${escapeText(project.name)}** \`${project.repo}\``)
+    expect(page).toContain(escapeText(project.description))
   }
 })
 
@@ -65,7 +222,7 @@ test('the page has no github.com link and no banned entry, even when given one',
   expect(page).not.toContain('github.com')
   const unfiltered = renderEcosystem({ refreshedAt: fixture.refreshedAt, projects: fixture.projects })
   expect(banned.test(unfiltered)).toBe(false)
-  for (const project of bannedEntries) expect(unfiltered).not.toContain(project.description)
+  for (const project of bannedEntries) expect(unfiltered).not.toContain(escapeText(project.description))
 })
 
 test('an entry with no homepage and no npm renders with no links', () => {

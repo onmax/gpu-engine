@@ -66,6 +66,8 @@ const recordKeys = [
   'stats',
 ]
 
+const renderedFields = ['name', 'repo', 'description', 'homepage', 'npm', 'precision', 'integrates']
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 const isString = (value: unknown): value is string => typeof value === 'string' && value !== ''
@@ -74,8 +76,22 @@ const orNull =
   (value: unknown): value is T | null =>
     value === null || check(value)
 const isCount = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0
-const isDate = (value: unknown): value is string => typeof value === 'string' && !Number.isNaN(Date.parse(value))
+const isoDateTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/
+const isDate = (value: unknown): value is string =>
+  typeof value === 'string' && isoDateTime.test(value) && !Number.isNaN(Date.parse(value))
 const isHttps = (value: unknown): value is string => typeof value === 'string' && /^https:\/\/[^\s]+$/.test(value)
+const namesGithub = (value: unknown) => typeof value === 'string' && /github\.com/i.test(value)
+/** An https URL off github.com that is safe as a Markdown link destination. */
+const isHomepage = (value: unknown): value is string => {
+  if (typeof value !== 'string' || /[\s()<>\\]/.test(value) || !URL.canParse(value)) return false
+  const url = new URL(value)
+  const host = url.hostname.replace(/\.$/, '')
+  return url.protocol === 'https:' && host !== 'github.com' && !host.endsWith('.github.com')
+}
+// npm's rule for new package names: lowercase, URL-safe, at most 214 characters, an optional @scope/.
+const npmName = /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/
+const isNpmName = (value: unknown): value is string =>
+  typeof value === 'string' && value.length <= 214 && npmName.test(value)
 const isOneOf =
   <T extends string>(values: readonly T[]) =>
   (value: unknown): value is T =>
@@ -101,10 +117,10 @@ export function entryProblems(entry: unknown): string[] {
   check('description', isString(entry.description), 'a non-empty string')
   check(
     'homepage',
-    entry.homepage === null || (isHttps(entry.homepage) && !/^https:\/\/(www\.)?github\.com\//.test(entry.homepage)),
-    'an https URL that is not on github.com, or null',
+    orNull(isHomepage)(entry.homepage),
+    'an https URL off github.com, without whitespace, parentheses, angle brackets or backslashes, or null',
   )
-  check('npm', orNull(isString)(entry.npm), 'an npm package name or null')
+  check('npm', orNull(isNpmName)(entry.npm), 'an npm package name or null')
   check('params', entry.params === null || (isCount(entry.params) && entry.params > 0), 'a positive integer or null')
   check(
     'weightsBytes',
@@ -142,13 +158,23 @@ export function entryProblems(entry: unknown): string[] {
       orNull(isCount)(stats.npmWeeklyDownloads),
     '{ stars, createdAt, pushedAt, archived, license, npmWeeklyDownloads }',
   )
+  // The page prints these fields; none may name github.com, so the site shows no github.com text or link.
+  for (const field of renderedFields)
+    if (namesGithub(entry[field]) && !problems.some((problem) => problem.startsWith(`${field}: `)))
+      problems.push(`${field}: names github.com, which the site never shows`)
   return problems
 }
 
-/** Checks the whole file and returns it typed, or throws with every problem it found. */
-export function parseEcosystem(data: unknown): Ecosystem {
+/** Checks the outer shape, `{ refreshedAt, projects: [...] }`, without looking inside the entries. */
+export function parseShape(data: unknown): { refreshedAt: string; projects: unknown[] } {
   if (!isObject(data) || !isDate(data.refreshedAt) || !Array.isArray(data.projects))
-    throw new Error('projects.json: expected { refreshedAt: <ISO date>, projects: [...] }')
+    throw new Error('projects.json: expected { refreshedAt: <ISO 8601 date-time>, projects: [...] }')
+  return { refreshedAt: data.refreshedAt, projects: data.projects }
+}
+
+/** Checks the whole file and returns it typed, or throws with every problem it found. */
+export function parseEcosystem(value: unknown): Ecosystem {
+  const data = parseShape(value)
   const problems = data.projects.flatMap((entry, index) =>
     entryProblems(entry).map(
       (problem) => `projects[${index}]${isObject(entry) ? ` (${String(entry.repo)})` : ''}: ${problem}`,
@@ -169,19 +195,40 @@ export function dropBanned<T>(projects: T[]): { kept: T[]; dropped: T[] } {
   return { kept, dropped }
 }
 
-/** Reads projects.json (a parsed value), drops the banned entries, checks the shape and returns the file to write. */
-export function sync(data: unknown): { ecosystem: Ecosystem; dropped: string[] } {
-  const raw = isObject(data) && Array.isArray(data.projects) ? data.projects : []
-  const { kept, dropped } = dropBanned(raw)
-  const ecosystem = parseEcosystem({ ...(isObject(data) ? data : {}), projects: kept })
-  return {
-    ecosystem,
-    dropped: dropped.map((entry) => (isObject(entry) ? String(entry.repo ?? entry.name) : JSON.stringify(entry))),
-  }
+/**
+ * Reads projects.json (a parsed value), checks its outer shape, drops the banned entries, checks the rest and returns
+ * the file to write with the indexes of the dropped entries in `projects`. Throws, before anything is written, when
+ * the outer shape or a kept entry is wrong.
+ */
+export function sync(data: unknown): { ecosystem: Ecosystem; dropped: number[] } {
+  const { refreshedAt, projects } = parseShape(data)
+  const named = new Set(dropBanned(projects).dropped)
+  const ecosystem = parseEcosystem({ refreshedAt, projects: projects.filter((entry) => !named.has(entry)) })
+  const dropped = projects.flatMap((entry, index) => (named.has(entry) ? [index] : []))
+  return { ecosystem, dropped }
 }
 
+/** The log line for the dropped entries. It names only their count and indexes, so it never prints a banned word. */
+export function droppedMessage(dropped: number[]): string {
+  const where = dropped.map((index) => `projects[${index}]`).join(', ')
+  return `ecosystem: dropped ${dropped.length} ${dropped.length === 1 ? 'entry' : 'entries'} (${where}) whose record names a word pnpm leak bans`
+}
+
+// `vp fmt` (printWidth 120) prints an array of plain values on one line when it fits there.
+const printWidth = 120
+const valueArray = /^( *)("[^"\n]*": )?\[\n((?: *(?:"(?:[^"\\\n]|\\.)*"|-?[\d.eE+-]+|true|false|null),?\n)+) *\](,?)$/gm
+
+/** The file as `vp fmt` leaves it, so a sync of unchanged data changes nothing and `vp check` passes. */
 export function serialize(ecosystem: Ecosystem): string {
-  return `${JSON.stringify(ecosystem, null, 2)}\n`
+  const json = JSON.stringify(ecosystem, null, 2).replace(
+    valueArray,
+    (block, indent: string, key = '', items: string, comma: string) => {
+      const values = items.split('\n').flatMap((line) => (line.trim() ? [line.trim().replace(/,$/, '')] : []))
+      const line = `${indent}${key}[${values.join(', ')}]${comma}`
+      return line.length <= printWidth ? line : block
+    },
+  )
+  return `${json}\n`
 }
 
 if (import.meta.main) {
@@ -193,9 +240,15 @@ if (import.meta.main) {
         ['api', `repos/${listRepo}/contents/projects.json`, '-H', 'Accept: application/vnd.github.raw'],
         { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
       )
-  const { ecosystem, dropped } = sync(JSON.parse(text))
-  // A dropped entry is logged by its slug only, so the banned word itself is not printed.
-  for (const repo of dropped) console.log(`ecosystem: dropped ${repo}, its record names a word pnpm leak bans`)
+  let result: ReturnType<typeof sync>
+  try {
+    result = sync(JSON.parse(text))
+  } catch (error) {
+    console.error(`ecosystem: wrote nothing. ${(error as Error).message}`)
+    process.exit(1)
+  }
+  const { ecosystem, dropped } = result
+  if (dropped.length > 0) console.log(droppedMessage(dropped))
   writeFileSync(fileURLToPath(new URL('../ecosystem.json', import.meta.url)), serialize(ecosystem))
   console.log(
     `ecosystem: wrote ecosystem.json with ${ecosystem.projects.length} project(s) from ${path ?? listRepo}, refreshed ${ecosystem.refreshedAt}`,

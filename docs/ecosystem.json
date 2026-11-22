@@ -12,10 +12,7 @@
       "params": 12547,
       "weightsBytes": 50244,
       "precision": null,
-      "backends": [
-        "webgpu",
-        "wasm"
-      ],
+      "backends": ["webgpu", "wasm"],
       "training": "ggml",
       "integrates": null,
       "sources": {
@@ -45,9 +42,7 @@
       "params": 50681,
       "weightsBytes": 38011,
       "precision": "int6",
-      "backends": [
-        "webgpu"
-      ],
+      "backends": ["webgpu"],
       "training": "PyTorch",
       "integrates": null,
       "sources": {
@@ -78,9 +73,7 @@
       "params": null,
       "weightsBytes": null,
       "precision": null,
-      "backends": [
-        "webgpu"
-      ],
+      "backends": ["webgpu"],
       "training": null,
       "integrates": "vercel-labs/gpu-lexer",
       "sources": {
@@ -107,10 +100,7 @@
       "params": 6539,
       "weightsBytes": null,
       "precision": "int8",
-      "backends": [
-        "webgpu",
-        "cpu"
-      ],
+      "backends": ["webgpu", "cpu"],
       "training": "PyTorch",
       "integrates": null,
       "sources": {
@@ -140,9 +130,7 @@
       "params": null,
       "weightsBytes": null,
       "precision": null,
-      "backends": [
-        "webgpu"
-      ],
+      "backends": ["webgpu"],
       "training": null,
       "integrates": "vercel-labs/gpu-lexer",
       "sources": {
@@ -169,10 +157,7 @@
       "params": 12871,
       "weightsBytes": null,
       "precision": "int4",
-      "backends": [
-        "webgpu",
-        "wasm"
-      ],
+      "backends": ["webgpu", "wasm"],
       "training": "Burn",
       "integrates": null,
       "sources": {
@@ -202,9 +187,7 @@
       "params": null,
       "weightsBytes": null,
       "precision": null,
-      "backends": [
-        "webgpu"
-      ],
+      "backends": ["webgpu"],
       "training": null,
       "integrates": "vercel-labs/gpu-lexer",
       "sources": {
@@ -231,9 +214,7 @@
       "params": null,
       "weightsBytes": null,
       "precision": null,
-      "backends": [
-        "webgpu"
-      ],
+      "backends": ["webgpu"],
       "training": null,
       "integrates": "vercel-labs/gpu-lexer",
       "sources": {
@@ -260,9 +241,7 @@
       "params": 45376,
       "weightsBytes": null,
       "precision": "int8",
-      "backends": [
-        "webgpu"
-      ],
+      "backends": ["webgpu"],
       "training": "PyTorch",
       "integrates": null,
       "sources": {
@@ -292,9 +271,7 @@
       "params": 35783,
       "weightsBytes": 26838,
       "precision": "int6",
-      "backends": [
-        "webgpu"
-      ],
+      "backends": ["webgpu"],
       "training": "MLX",
       "integrates": null,
       "sources": {
@@ -325,9 +302,7 @@
       "params": 154446,
       "weightsBytes": null,
       "precision": "int5",
-      "backends": [
-        "webgpu"
-      ],
+      "backends": ["webgpu"],
       "training": "PyTorch",
       "integrates": null,
       "sources": {
@@ -357,10 +332,7 @@
       "params": 40503,
       "weightsBytes": null,
       "precision": "int8",
-      "backends": [
-        "webgpu",
-        "cpu"
-      ],
+      "backends": ["webgpu", "cpu"],
       "training": "PyTorch",
       "integrates": null,
       "sources": {
@@ -390,10 +362,7 @@
       "params": 38745,
       "weightsBytes": 29059,
       "precision": "int6",
-      "backends": [
-        "webgpu",
-        "cpu"
-      ],
+      "backends": ["webgpu", "cpu"],
       "training": "PyTorch",
       "integrates": null,
       "sources": {
@@ -424,10 +393,7 @@
       "params": null,
       "weightsBytes": null,
       "precision": "int6",
-      "backends": [
-        "webgpu",
-        "cpu"
-      ],
+      "backends": ["webgpu", "cpu"],
       "training": "PyTorch",
       "integrates": null,
       "sources": {
@@ -456,10 +422,7 @@
       "params": 245063,
       "weightsBytes": 245144,
       "precision": "int8",
-      "backends": [
-        "webgpu",
-        "cpu"
-      ],
+      "backends": ["webgpu", "cpu"],
       "training": "PyTorch",
       "integrates": null,
       "sources": {
@@ -490,9 +453,7 @@
       "params": 1033378,
       "weightsBytes": 960672,
       "precision": "int6",
-      "backends": [
-        "webgpu"
-      ],
+      "backends": ["webgpu"],
       "training": "PyTorch",
       "integrates": null,
       "sources": {
@@ -523,10 +484,7 @@
       "params": 29597,
       "weightsBytes": null,
       "precision": "int6",
-      "backends": [
-        "webgpu",
-        "cpu"
-      ],
+      "backends": ["webgpu", "cpu"],
       "training": "PyTorch",
       "integrates": null,
       "sources": {
@@ -556,9 +514,7 @@
       "params": null,
       "weightsBytes": 32768,
       "precision": "int8",
-      "backends": [
-        "cpu"
-      ],
+      "backends": ["cpu"],
       "training": "MLX",
       "integrates": null,
       "sources": {
@@ -588,10 +544,7 @@
       "params": 32292,
       "weightsBytes": 24219,
       "precision": "int6",
-      "backends": [
-        "webgpu",
-        "cpu"
-      ],
+      "backends": ["webgpu", "cpu"],
       "training": "PyTorch",
       "integrates": null,
       "sources": {
@@ -622,10 +575,7 @@
       "params": null,
       "weightsBytes": null,
       "precision": "int6",
-      "backends": [
-        "webgpu",
-        "cpu"
-      ],
+      "backends": ["webgpu", "cpu"],
       "training": "PyTorch",
       "integrates": null,
       "sources": {
@@ -654,10 +604,7 @@
       "params": null,
       "weightsBytes": 42499,
       "precision": "int8",
-      "backends": [
-        "webgpu",
-        "cpu"
-      ],
+      "backends": ["webgpu", "cpu"],
       "training": "PyTorch",
       "integrates": null,
       "sources": {
@@ -687,9 +634,7 @@
       "params": 36354,
       "weightsBytes": 39840,
       "precision": "int8",
-      "backends": [
-        "cpu"
-      ],
+      "backends": ["cpu"],
       "training": "PyTorch",
       "integrates": null,
       "sources": {
