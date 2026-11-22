@@ -19,8 +19,13 @@ export interface WebGpuBackend {
   readonly adapter: string
   /** The entry point, kept referenced while the model lives: Dawn in Node crashes when its instance is collected. */
   readonly gpu: GPU
-  /** Raw logits for featurized rows. Never throws: device loss and validation errors are `RUN_GPU_FAILED`. */
+  /**
+   * Raw logits for featurized rows. Never throws: device loss and validation errors are `RUN_GPU_FAILED`. Runs go
+   * one at a time, in call order.
+   */
   run(rows: FeatureRows): Promise<RunResult<Float32Array>>
+  /** Frees the buffers and destroys the device once the runs already called have finished. Never rejects. */
+  destroy(): Promise<void>
 }
 
 function messageOf(error: unknown): string {
@@ -99,7 +104,7 @@ async function compileModel(
   const scoped = validation ?? memory
   if (failure !== undefined) throw failure
   if (program === undefined || scoped) {
-    program?.destroy()
+    await program?.destroy()
     throw new Error(`the model pipeline failed validation: ${scoped?.message ?? 'no program'}`)
   }
   return program
@@ -138,6 +143,8 @@ export async function createWebGpuBackend(
     }
     void watchLoss()
     const program = await compileModel(device, plan, weights, ops, tail)
+    const opened = device
+    let destroyed: Promise<void> | undefined
     const backend: WebGpuBackend = {
       adapter: name,
       gpu,
@@ -149,6 +156,10 @@ export async function createWebGpuBackend(
         } catch (error) {
           return [lost ?? diagnostic('RUN_GPU_FAILED', `on ${name}: ${messageOf(error)}`), undefined]
         }
+      },
+      destroy() {
+        destroyed ??= program.destroy().then(() => opened.destroy())
+        return destroyed
       },
     }
     return [undefined, backend]

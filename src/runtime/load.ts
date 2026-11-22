@@ -63,6 +63,11 @@ interface Failed {
 type LoadState = Ready | Failed
 
 const states = new WeakMap<object, LoadState>()
+/** Models whose `destroy()` was called. */
+const destroyed = new WeakSet<object>()
+
+const destroyedError = (): RunError =>
+  diagnostic('RUN_MODEL_DESTROYED', '`destroy()` was called on this model; load the weights again to run it')
 
 function describe(value: unknown): string {
   if (value === null) return 'null'
@@ -270,10 +275,13 @@ async function logitsOf(state: LoadState, input: ModelInput): Promise<RunResult<
   try {
     const rows = featurize(state.plan.definition.input, input)
     const { runner } = state
-    if (runner.gpu !== undefined && runner.auto === true) {
-      runner.chosen = chooseBackend(state.plan.macsPerToken, rows.count, AUTO_WEBGPU_MIN_MACS)
-    }
-    if (runner.gpu === undefined || runner.chosen.backend === 'cpu') {
+    // This run's choice stays local; `inspect()` reads the choice of the latest run started.
+    const choice =
+      runner.gpu !== undefined && runner.auto === true
+        ? chooseBackend(state.plan.macsPerToken, rows.count, AUTO_WEBGPU_MIN_MACS)
+        : runner.chosen
+    runner.chosen = choice
+    if (runner.gpu === undefined || choice.backend === 'cpu') {
       const { table } = state
       const out = runCpu(state.plan, state.weights, rows)
       const logits = table === undefined ? out : scoreRows(out, table.vectors, table.rows, table.size)
@@ -343,6 +351,7 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
     state.ok && matchesHead(output, state.plan.definition.head)
   const model: Model<D, Id> = {
     async run(input) {
+      if (destroyed.has(model)) return [destroyedError(), undefined]
       if (!state.ok) return [state.error, undefined]
       const [error, raw] = await logitsOf(state, input)
       if (error) return [error, undefined]
@@ -356,6 +365,10 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
       }
     },
     inspect: () => inspectionOf(state),
+    async destroy() {
+      destroyed.add(model)
+      if (state.ok) await state.runner.gpu?.destroy()
+    },
   }
   states.set(model, state)
   return model
@@ -379,5 +392,6 @@ export async function runLogits(model: Model, input: ModelInput): Promise<RunRes
   if (state === undefined) {
     return [diagnostic('RUN_FAILED', 'runLogits was given an object that loadModel did not return'), undefined]
   }
+  if (destroyed.has(model)) return [destroyedError(), undefined]
   return logitsOf(state, input)
 }

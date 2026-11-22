@@ -65,7 +65,7 @@ async function open(): Promise<GpuRig | undefined> {
       try {
         return await program.run(input, n, n * op.outWidth)
       } finally {
-        program.destroy()
+        await program.destroy()
       }
     },
   }

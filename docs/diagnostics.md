@@ -86,6 +86,12 @@ Why: The model loaded, but running it failed for a reason no other run code cove
 
 Fix: Run `gpu-engine inspect "<text>"` on the same input to see which step fails, and report it with the weights file.
 
+### RUN_MODEL_DESTROYED
+
+Why: The model was destroyed with `model.destroy()`, which freed its GPU buffers and device, so it cannot run again.
+
+Fix: Call `destroy()` only when the model is no longer needed, or load the weights again with `loadModel`.
+
 ### RUN_TABLE_MISSING
 
 Why: A retrieve model needs a table of rows to score the input against.

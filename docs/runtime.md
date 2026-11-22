@@ -14,6 +14,7 @@ const model = await loadModel(weights, { backend: 'auto', definition })
 const [error, tags] = await model.run('12 kg to pounds')
 if (error) console.error(error.code, error.message, error.fix)
 model.inspect() // { backend, reason, bytes, macs }
+await model.destroy() // when the model is no longer needed
 ```
 
 `loadModel(weights, options)` never rejects, and `run` never throws. Both report failures as data.
@@ -36,6 +37,7 @@ A model that fails to load still resolves: every `run` returns the load error an
 - `input` is a string or `{ text, flags }`, where `flags` maps each declared `features.flag(name)` to one boolean per token of `tokenize(text)`. An input of any other shape, an undeclared flag or a flag list of the wrong length is `RUN_INPUT_INVALID`.
 - Empty text runs and gives an empty result. Text longer than `input.max` tokens runs on its first `max` tokens; the tokens after them get no output.
 - `tag` head: one label per kept token. `pooled` head: the label (class form) or the numbers (values form). `retrieve` head: one `{ id, score }` per table row, the highest score first, table order on a tie.
+- Runs may overlap: `Promise.all(inputs.map((input) => model.run(input)))` gives each input the result it gets alone. On WebGPU the runs share the model's buffers, so they go one at a time, in call order.
 - The decode step is yours: turn this output into your result in plain code. A model package's `src/decode.ts` holds it, and its `src/index.ts` wraps `loadModel` and the decode into `load({ backend, gpu? })` with `run(text)`.
 
 An error is a diagnostic: `{ code, message, why, fix }`. Run-time codes:
@@ -49,9 +51,14 @@ An error is a diagnostic: `{ code, message, why, fix }`. Run-time codes:
 | `RUN_GPU_FAILED`              | A device or pipeline failed at load, a validation error, a lost device      |
 | `RUN_INPUT_INVALID`           | The input or its flags have the wrong shape                                 |
 | `RUN_TABLE_MISSING`           | A `retrieve` model without a valid `table`                                  |
+| `RUN_MODEL_DESTROYED`         | A `run` called after `destroy()`                                            |
 | `RUN_FAILED`                  | Any other failure inside a backend                                          |
 
 [diagnostics.md](./diagnostics.md) has the why and fix of each.
+
+## Destroy
+
+`await model.destroy()` frees the model's WebGPU buffers and destroys its device once the runs already called have finished. It never rejects, and a second call does nothing more. Every `run` called after it returns `RUN_MODEL_DESTROYED`; load the weights again to run the model. A CPU model holds no GPU resources, so `destroy()` only ends its runs.
 
 ## Backends
 

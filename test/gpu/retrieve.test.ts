@@ -45,7 +45,7 @@ describe.skipIf(!rig)(`retrieve WGSL on ${rig?.adapter ?? 'no adapter'}`, () => 
       const gpuScores = await program.run(query, 1, rows)
       expect(maxDifference(gpuScores, scoreRows(query, table, rows, size))).toBeLessThanOrEqual(1e-5)
     } finally {
-      program.destroy()
+      await program.destroy()
     }
   })
 

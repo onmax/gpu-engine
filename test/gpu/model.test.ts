@@ -124,6 +124,58 @@ describe.skipIf(!rig)(`whole tag model on WebGPU, ${rig?.adapter ?? 'no adapter'
     }
   })
 
+  it('runs a pooled values model on WebGPU with the CPU numbers within 1e-3', async () => {
+    const valuesDefinition = defineModel({
+      ...definition,
+      name: 'gpu-pooled-values',
+      head: { kind: 'pooled', outputs: 3 },
+    })
+    const valuesBytes = seededWeights(valuesDefinition, 6).bytes
+    const cpu = await loadModel(valuesBytes, { backend: 'cpu', definition: valuesDefinition })
+    const webgpu = await loadModel(valuesBytes, { backend: 'webgpu', definition: valuesDefinition, gpu })
+    expect(webgpu.inspect().backend).toBe('webgpu')
+    for (const input of randomInputs(20, 19)) {
+      const [cpuError, cpuValues] = await cpu.run(input)
+      const [gpuError, gpuValues] = await webgpu.run(input)
+      expect(cpuError).toBeUndefined()
+      expect(gpuError).toBeUndefined()
+      expect(gpuValues).toHaveLength(3)
+      expect(maxDifference(Float32Array.from(gpuValues ?? []), Float32Array.from(cpuValues ?? []))).toBeLessThanOrEqual(
+        1e-3,
+      )
+    }
+  })
+
+  it('gives every concurrent run the result it gives when the runs go one at a time', async () => {
+    const inputs = randomInputs(24, 23)
+    for (const backend of ['webgpu', 'auto'] as const) {
+      const model = await loadModel(bytes, { backend, definition, gpu })
+      const sequential = []
+      for (const input of inputs) sequential.push(await runLogits(model, input))
+      const concurrent = await Promise.all(inputs.map((input) => runLogits(model, input)))
+      expect(concurrent).toEqual(sequential)
+      const tags = await Promise.all(inputs.map((input) => model.run(input)))
+      const cpu = await loadModel(bytes, { backend: 'cpu', definition })
+      expect(tags).toEqual(await Promise.all(inputs.map((input) => cpu.run(input))))
+      await model.destroy()
+    }
+  })
+
+  it('destroy frees the model: every later run returns RUN_MODEL_DESTROYED, runs already started finish', async () => {
+    for (const backend of ['webgpu', 'auto', 'cpu'] as const) {
+      const model = await loadModel(bytes, { backend, definition, gpu })
+      const started = model.run('12 kg to pounds')
+      const destroyed = model.destroy()
+      const [error, data] = await model.run('12 kg to pounds')
+      expect(data).toBeUndefined()
+      expect(error).toMatchObject({ code: 'RUN_MODEL_DESTROYED' })
+      expect((await started)[0]).toBeUndefined()
+      await destroyed
+      await model.destroy()
+      expect((await model.run(''))[0]).toMatchObject({ code: 'RUN_MODEL_DESTROYED' })
+    }
+  })
+
   it('auto picks per run by the injected threshold and gives the CPU result on both backends', async () => {
     expect(AUTO_WEBGPU_MIN_MACS).toBe(30_000)
     expect(modelPlan.macsPerToken).toBeLessThan(AUTO_WEBGPU_MIN_MACS)

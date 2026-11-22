@@ -31,11 +31,12 @@ export interface ProgramOptions {
 export interface Program {
   /**
    * Uploads the input and the token count, runs every pass in one command encoder and reads back the first
-   * `outputLength` floats of the last op's output. Rejects on a validation error.
+   * `outputLength` floats of the last op's output. Rejects on a validation error, and after `destroy`. Runs share
+   * the input, params and scratch buffers, so they go one at a time, in call order.
    */
   run(input: Int32Array | Float32Array, n: number, outputLength: number): Promise<Float32Array>
-  /** Frees the buffers. The device stays usable. */
-  destroy(): void
+  /** Frees the buffers once the runs already called have finished. The device stays usable. */
+  destroy(): Promise<void>
 }
 
 /** Storage buffers must be non-empty and a multiple of 4 bytes; 16 also covers the uniform. */
@@ -86,7 +87,7 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
   const scratchB = buffer('scratch b', scratchLength, STORAGE | COPY_SRC)
   const temp = buffer('temp', scratchLength, STORAGE)
   const all = [weightBuffer, params, input, scratchA, scratchB, temp]
-  const destroy = () => {
+  const free = () => {
     for (const item of all) item.destroy()
   }
   if (weights.length > 0)
@@ -109,45 +110,57 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
       for (const pass of passes) steps.push({ pass, pipeline: await compile(device, layout, pass), bindGroup })
     }
   } catch (error) {
-    destroy()
+    free()
     throw error
   }
   const output = outputOf(ops.length - 1)
 
-  return {
-    async run(data, n, outputLength) {
-      if (data.length > inputLength)
-        throw new Error(`input has ${data.length} elements, the buffer holds ${inputLength}`)
-      if (outputLength > scratchLength) {
-        throw new Error(`output of ${outputLength} floats exceeds the scratch buffer of ${scratchLength}`)
-      }
-      device.pushErrorScope('validation')
-      device.queue.writeBuffer(params, 0, new Uint32Array([n]))
-      if (data.length > 0) device.queue.writeBuffer(input, 0, data.buffer, data.byteOffset, data.byteLength)
-      const staging = buffer('readback', outputLength, MAP_READ | COPY_DST)
-      const encoder = device.createCommandEncoder()
-      const compute = encoder.beginComputePass()
-      for (const step of steps) {
-        const [x, y, z] = step.pass.dispatch(n)
-        if (x * y * z === 0) continue
-        compute.setPipeline(step.pipeline)
-        compute.setBindGroup(0, step.bindGroup)
-        compute.dispatchWorkgroups(x, y, z)
-      }
-      compute.end()
-      if (outputLength > 0) encoder.copyBufferToBuffer(output, 0, staging, 0, outputLength * 4)
-      device.queue.submit([encoder.finish()])
-      const error = await device.popErrorScope()
-      if (error) {
-        staging.destroy()
-        throw new Error(`run failed validation: ${error.message}`)
-      }
-      await staging.mapAsync(MAP_MODE_READ)
-      const result = new Float32Array(staging.getMappedRange().slice(0, outputLength * 4))
-      staging.unmap()
+  async function runOnce(data: Int32Array | Float32Array, n: number, outputLength: number): Promise<Float32Array> {
+    if (data.length > inputLength) throw new Error(`input has ${data.length} elements, the buffer holds ${inputLength}`)
+    if (outputLength > scratchLength) {
+      throw new Error(`output of ${outputLength} floats exceeds the scratch buffer of ${scratchLength}`)
+    }
+    device.pushErrorScope('validation')
+    device.queue.writeBuffer(params, 0, new Uint32Array([n]))
+    if (data.length > 0) device.queue.writeBuffer(input, 0, data.buffer, data.byteOffset, data.byteLength)
+    const staging = buffer('readback', outputLength, MAP_READ | COPY_DST)
+    const encoder = device.createCommandEncoder()
+    const compute = encoder.beginComputePass()
+    for (const step of steps) {
+      const [x, y, z] = step.pass.dispatch(n)
+      if (x * y * z === 0) continue
+      compute.setPipeline(step.pipeline)
+      compute.setBindGroup(0, step.bindGroup)
+      compute.dispatchWorkgroups(x, y, z)
+    }
+    compute.end()
+    if (outputLength > 0) encoder.copyBufferToBuffer(output, 0, staging, 0, outputLength * 4)
+    device.queue.submit([encoder.finish()])
+    const error = await device.popErrorScope()
+    if (error) {
       staging.destroy()
+      throw new Error(`run failed validation: ${error.message}`)
+    }
+    await staging.mapAsync(MAP_MODE_READ)
+    const result = new Float32Array(staging.getMappedRange().slice(0, outputLength * 4))
+    staging.unmap()
+    staging.destroy()
+    return result
+  }
+
+  // Each run starts when the previous one has settled; `destroy` frees the buffers after the last run called.
+  let queue: Promise<unknown> = Promise.resolve()
+  let destroyed: Promise<void> | undefined
+  return {
+    run(data, n, outputLength) {
+      if (destroyed !== undefined) return Promise.reject(new Error('the program was destroyed'))
+      const result = queue.then(() => runOnce(data, n, outputLength))
+      queue = result.catch(() => undefined)
       return result
     },
-    destroy,
+    destroy() {
+      destroyed ??= queue.then(() => free())
+      return destroyed
+    },
   }
 }

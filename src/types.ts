@@ -443,8 +443,14 @@ export interface AvailabilityOptions {
 }
 
 export interface Model<D extends ModelDefinition = ModelDefinition, Id extends string = string> {
+  /** Runs may overlap: on WebGPU they go one at a time, in call order, and each gets its own result. */
   run(input: ModelInput): Promise<RunResult<ModelOutput<D, Id>>>
   inspect(): Inspection
+  /**
+   * Frees the WebGPU buffers and device once the runs already called have finished. Every later `run` returns
+   * `RUN_MODEL_DESTROYED`. Never rejects; calling it again does nothing more.
+   */
+  destroy(): Promise<void>
 }
 
 // ---------------------------------------------------------------------------

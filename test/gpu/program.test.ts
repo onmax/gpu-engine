@@ -40,7 +40,7 @@ describe.skipIf(!rig)('program', () => {
       const again = await program.run(input, 1, 3)
       expect([...again]).toEqual([...gpu.subarray(0, 3)])
     } finally {
-      program.destroy()
+      await program.destroy()
     }
   })
 })

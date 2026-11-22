@@ -625,6 +625,7 @@ Why: an agent that iterates against a check will fit it, so a test set it can se
 const model = await loadModel(weights, { backend: 'auto' }) // 'auto' | 'webgpu' | 'cpu'
 const [error, out] = await model.run(input)
 model.inspect() // { backend, reason, bytes, macs }
+await model.destroy() // frees the GPU buffers and device
 ```
 
 - Results are `[error, data]`. `run` never throws.
@@ -645,6 +646,8 @@ model.inspect() // { backend, reason, bytes, macs }
 - `inspect()` returns `{ backend, reason, bytes, macs, inputMax? }`: the backend that runs, the rule that chose it, the byte length of the weights file, the multiply-adds per token from the plan (`macsPerToken`), and the loaded definition's token limit (`input.max`). `inputMax` is absent if loading failed.
 - A `retrieve` model needs `table`: a non-empty array of `{ id, text }` rows, each `id` a non-empty string no other row uses and each `text` a string. Without it, or with a row that breaks this, the model does not load and every `run` returns `RUN_TABLE_MISSING`, naming the row. At load the CPU encodes every row once with the one forward pass, so the row vectors are bitwise those the harness scored on dev, and the WebGPU backend uploads them after the weights. `run(input)` returns the ranking: one `{ id, score }` per table row, the highest score first, table order on a tie. The table types `id`: a table written inline or `as const` gives the union of its ids, any other table `string`. `runLogits` returns the scores in table order. Other heads ignore `table`.
 - `availability({ gpu? })` returns the `{ backend, reason }` that `auto` would choose, without loading anything.
+- Runs on one model MAY overlap. Each returns the result it returns when the runs go one at a time; on WebGPU they share the model's buffers, so they run one at a time, in call order. Each run makes its own `auto` choice, and `inspect()` reports the choice of the latest run started.
+- `destroy()` frees the model's WebGPU buffers and destroys its device once the runs already called have finished, and resolves then. It never rejects, and calling it again does nothing more. Every `run` called after it returns `RUN_MODEL_DESTROYED`. On the CPU it frees nothing and only ends the model's runs.
 
 ### Backend rules
 
@@ -671,7 +674,7 @@ A WebGPU entry point is the `gpu` option, else `navigator.gpu`. In Node, `gpu` i
 - The pipeline asks the op registries for each planned op's template and names no op itself, so a layer or head that ships a `wgsl` template runs on WebGPU without changes to the runtime.
 - Weights upload once at load, as the same dequantized float32 array the CPU uses. Pipelines compile at load.
 - A device or pipeline that fails at load, a validation error during a run, and a lost device are `RUN_GPU_FAILED`. After a device is lost every run on WebGPU returns `RUN_GPU_FAILED` (an `auto` run below the threshold still runs on the CPU); nothing throws.
-- WebGPU logits MUST match the CPU logits within the model's parity tolerance and decode the same. The test suite checks a whole tag model on 50 inputs within 1e-3, and a whole retrieve model's scores against 100 rows on 30 inputs within 1e-3 with the same top score, on a software adapter (llvmpipe); real GPU: not run, real browser: not run.
+- WebGPU logits MUST match the CPU logits within the model's parity tolerance and decode the same. The test suite checks a whole tag model on 50 inputs within 1e-3, a whole pooled model of each form (class labels, and values compared number by number) on 20 inputs within 1e-3, 24 concurrent runs against the same runs one at a time, and a whole retrieve model's scores against 100 rows on 30 inputs within 1e-3 with the same top score, on a software adapter (llvmpipe); real GPU: not run, real browser: not run.
 - A `retrieve` model's pipeline appends the score step after the tower, with the row vectors after the weights in binding 0, and reads back one score per row.
 
 ## 10. Parity
@@ -699,7 +702,7 @@ Each layer and head is also checked on its own: its WGSL output equals its CPU f
 
 ## 11. API
 
-This is the API as built. The reference for each part is in `docs/`: `docs/runtime.md` (`loadModel`, `run`, `inspect`, `availability`), `docs/harness.md` (the model package and every command), `docs/cli.md` (every command and flag), `docs/layers.md` (the catalog), `docs/weights-format.md` and `docs/diagnostics.md`. `llms.txt` indexes them.
+This is the API as built. The reference for each part is in `docs/`: `docs/runtime.md` (`loadModel`, `run`, `inspect`, `destroy`, `availability`), `docs/harness.md` (the model package and every command), `docs/cli.md` (every command and flag), `docs/layers.md` (the catalog), `docs/weights-format.md` and `docs/diagnostics.md`. `llms.txt` indexes them.
 
 The package has two entry points:
 
@@ -747,6 +750,7 @@ export default defineEval({
 const model = await loadModel(weights, { backend: 'auto', definition }) // also: gpu, table
 const [error, out] = await model.run(input)
 model.inspect() // { backend, reason, bytes, macs }
+await model.destroy() // frees the GPU buffers and device; later runs return RUN_MODEL_DESTROYED
 ```
 
 Nothing in `defineEval` is defaulted: training, the gate and parity are always written out.
