@@ -26,7 +26,8 @@
     "skills",
     "templates",
     "llms.txt",
-    "SPEC.md"
+    "SPEC.md",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "type": "module",
   "sideEffects": false,
