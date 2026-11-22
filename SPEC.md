@@ -799,7 +799,7 @@ API style rules:
 - It is published at `https://gpu-engine.dev` on every push to `main`. Canonical links, the sitemap, `llms.txt` and the raw Markdown pages use that origin.
 - `docs/layers.md` and `docs/diagnostics.md` stay the library's references. The site writes its Layers and Diagnostics pages from them at build time.
 - A page that describes behaviour that is not implemented says so and names its milestone from section 15.
-- The playground MUST NOT run `promote`, and MUST NOT list, open, export or print anything under `data/test/`. The site's examples MUST NOT contain files under `data/test/`.
+- The playground runs promoted examples from `examples/` in the browser on the CPU, through `playground/render.ts`, and gets only the runtime entry, never the harness or the CLI. It MUST NOT train or run `promote`, and MUST NOT list, open, export or print anything under `data/test/`. Its copies of the examples hold only the files `example.json` names, never `train.ts` or anything under `data/`.
 
 ### New
 

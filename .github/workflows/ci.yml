@@ -111,7 +111,7 @@ jobs:
       - run: pnpm test
       # The site's examples against the library source
       - run: pnpm typecheck
-      # Builds the library, writes the reference pages and the playground snapshot (declarations only), then the site
+      # Writes the reference pages and the playground's example copies, then the site
       - run: pnpm build
 
   gate:

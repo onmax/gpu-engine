@@ -6,7 +6,7 @@ dist
 .vitehub
 .DS_Store
 *.log
-public/_playground/
+/playground/
 # Generated from layers.md and diagnostics.md by scripts/reference.ts
 content/docs/reference/layers.md
 content/docs/reference/diagnostics.md

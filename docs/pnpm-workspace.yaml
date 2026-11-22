@@ -13,23 +13,18 @@ allowBuilds:
   # its postinstall picks a Vue 2 or 3 entry, and Vue 3 works without it
   vue-demi: false
 
-# nuxt: @vite-hub/docs 0.4.1 needs Nuxt 5, which is only on the nightly channel. package.json pins the same build
-# as @vite-hub/docs uses.
-# @vite-hub/docs 0.4.1 and the ViteHub packages it installs were published on 2026-11-20
-minimumReleaseAgeExclude:
-  - '@vite-hub/auth@0.4.1'
-  - '@vite-hub/blob@0.4.1'
-  - '@vite-hub/comments@0.4.1'
-  - '@vite-hub/content@0.4.1'
-  - '@vite-hub/docs@0.4.1'
-  - '@vite-hub/env@0.4.1'
-  - '@vite-hub/forge@0.4.1'
-  - '@vite-hub/markdown-template@0.4.1'
-  - '@vite-hub/rate-limit@0.4.1'
-  - '@vite-hub/realtime@0.4.1'
-  - '@vite-hub/runtime@0.4.1'
-  - '@vite-hub/sandbox@0.4.1'
-  - '@vite-hub/source@0.4.1'
-  - '@vite-hub/ui@0.4.1'
-  - '@vite-hub/web-container@0.4.1'
-  - '@vite-hub/workspace@0.4.1'
+# The ViteHub packages come from pkg.pr.new builds of one vitehub commit, and each one depends on the others by
+# pkg.pr.new URL.
+blockExoticSubdeps: false
+
+# The ViteHub packages take each other as peers with "0.4.0 || 0.0.0-preview-4c9da1e". Without these, pnpm installs
+# the npm 0.4.0 peers it can't find, and a second @vite-hub/content copy fails the build.
+overrides:
+  '@vite-hub/blob': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/blob@4c9da1e
+  '@vite-hub/database': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/database@4c9da1e
+  '@vite-hub/markdown-template': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/markdown-template@4c9da1e
+  '@vite-hub/runtime': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/runtime@4c9da1e
+  '@vite-hub/sandbox': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/sandbox@4c9da1e
+  '@vite-hub/source': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/source@4c9da1e
+  '@vite-hub/web-container': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/web-container@4c9da1e
+  '@vite-hub/workspace': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/workspace@4c9da1e

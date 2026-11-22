@@ -13,9 +13,8 @@
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
     "paths": {
-      "gpu-engine": ["../../src/index.ts"],
-      "gpu-engine/harness": ["../../src/harness/index.ts"]
+      "gpu-engine": ["../../src/index.ts"]
     }
   },
-  "include": ["."]
+  "include": [".", "../app/playground", "../scripts"]
 }

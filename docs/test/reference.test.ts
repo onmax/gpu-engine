@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from 'vitest'
 import { diagnostics } from '../../src/errors.ts'
@@ -59,12 +59,4 @@ test('body turns links into the repository into their text and keeps site links'
       '# T\n\nSee [the spec](../SPEC.md), [ops](https://github.com/x/y/blob/main/src/kit/ops.ts) and [Status](/docs/start/status).',
     ),
   ).toBe('See the spec, ops and [Status](/docs/start/status).')
-})
-
-test('each example has the model and eval files loadProject looks for', () => {
-  for (const name of ['color', 'intent', 'time-tags']) {
-    expect(readdirSync(`${root}examples/${name}`).toSorted()).toEqual(
-      [`${name}.eval.ts`, `${name}.model.ts`, 'decode.ts'].toSorted(),
-    )
-  }
 })

@@ -28,10 +28,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The library's dependencies: the site build packs the library first
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
-      # Builds the library, the reference pages and the playground snapshot, then the Worker and its wrangler.json
+      # Writes the reference pages and the playground's example copies, then builds the Worker and its wrangler.json
       - run: pnpm build
       # The CMS editor sessions table, from docs/server/databases/default/migrations, which the build copies next to the
       # Worker's config
