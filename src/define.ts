@@ -26,6 +26,20 @@ export function defineModel<const D extends ModelDefinition>(definition: D): D {
   return definition
 }
 
+/**
+ * A relative path in POSIX normal form: `.` and empty segments dropped, `..` folded into its parent. A `..` that
+ * leaves the start is kept. The runtime imports no `node:` module, so this is `path.posix.normalize` without it.
+ */
+function normalize(path: string): string {
+  const segments: string[] = []
+  for (const segment of path.split('/')) {
+    if (segment === '' || segment === '.') continue
+    if (segment === '..' && segments.length > 0 && segments.at(-1) !== '..') segments.pop()
+    else segments.push(segment)
+  }
+  return segments.join('/')
+}
+
 /** Types an evaluation definition and checks its set folders. Returns its argument unchanged. */
 export function defineEval<Output, Input = string, Raw = unknown>(
   definition: EvalDefinition<Output, Input, Raw>,
@@ -37,14 +51,29 @@ export function defineEval<Output, Input = string, Raw = unknown>(
     ['test', sets.test.path, 'data/test/'],
   ] as const
   for (const [set, path, folder] of folders) {
-    if (!path.startsWith(folder)) {
-      throw engineError('DEFINE_SET_FOLDER', `sets.${set} is '${path}', expected a path inside '${folder}'`)
+    // A set path must already be in normal form, so the folder its text names is the folder it reads.
+    if (typeof path !== 'string' || !path.startsWith(folder) || normalize(path) !== path) {
+      throw engineError(
+        'DEFINE_SET_FOLDER',
+        `sets.${set} is '${path}', expected a path inside '${folder}' without '.', '..' or empty segments`,
+      )
     }
   }
-  // A retrieve table is an input, not a split, so it lives outside the three set folders.
+  // A retrieve table is an input, not a split, so it lives inside the package and outside the three set folders.
   const { table } = definition
-  if (table !== undefined && folders.some(([, , folder]) => table.startsWith(folder))) {
-    throw engineError('DEFINE_SET_FOLDER', `table is '${table}', expected a path outside the set folders`)
+  if (table !== undefined) {
+    const normal = normalize(table)
+    if (
+      table.startsWith('/') ||
+      normal === '..' ||
+      normal.startsWith('../') ||
+      folders.some(([, , folder]) => `${normal}/`.startsWith(folder))
+    ) {
+      throw engineError(
+        'DEFINE_SET_FOLDER',
+        `table is '${table}', expected a relative path inside the package and outside the set folders`,
+      )
+    }
   }
   return definition
 }

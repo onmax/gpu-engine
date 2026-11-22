@@ -115,6 +115,48 @@ describe('defineModel', () => {
     expectCode(define, 'DEFINE_FEATURE_ROW', /max is 0/, '`features.tokens`')
   })
 
+  it.each([
+    ['another input kind', { kind: 'chars', max: 8, rows: base.input.rows }, /input.kind is 'chars'/],
+    ['no input', null, /input.kind is 'undefined'/],
+  ])('throws DEFINE_FEATURE_ROW for %s', (_name, input, message) => {
+    expectCode(defineWith({ input }), 'DEFINE_FEATURE_ROW', message, '`features.tokens`')
+  })
+
+  it.each([
+    ['another kind', { kind: 'int8', qatFrom: 0.5 }, /quant.kind is 'int8'/],
+    ['null', null, /quant is null/],
+    ['qatFrom NaN', { kind: 'int6', qatFrom: Number.NaN }, /qatFrom is NaN/],
+    ['qatFrom below 0', { kind: 'int6', qatFrom: -0.1 }, /qatFrom is -0.1/],
+    ['qatFrom above 1', { kind: 'int6', qatFrom: 1.5 }, /qatFrom is 1.5/],
+    ['qatFrom as text', { kind: 'int6', qatFrom: '0.5' }, /qatFrom is 0.5/],
+  ])('throws DEFINE_QUANT_INVALID for %s', (_name, quant, message) => {
+    // Object.assign keeps values JSON cannot carry, such as NaN, and the types allow any field value.
+    expectCode(() => defineModel(Object.assign({ ...base }, { quant })), 'DEFINE_QUANT_INVALID', message, 'int6(')
+  })
+
+  it('accepts qatFrom 0 and 1', () => {
+    for (const qatFrom of [0, 1]) expect(defineModel({ ...base, quant: { kind: 'int6', qatFrom } }).name).toBe('checks')
+  })
+
+  it.each([
+    ['NaN', Number.NaN],
+    ['Infinity', Number.POSITIVE_INFINITY],
+    ['0', 0],
+    ['a fraction', 1.5],
+    ['a negative number', -100],
+    ['text', '1000'],
+  ])('throws DEFINE_BUDGET_INVALID for a budget that is %s', (_name, value) => {
+    for (const key of ['brotliBytes', 'macsPerToken']) {
+      const budgets = { ...base.budgets, [key]: value }
+      expectCode(
+        () => defineModel({ ...base, budgets }),
+        'DEFINE_BUDGET_INVALID',
+        new RegExp(`budgets.${key} is `),
+        'positive integer',
+      )
+    }
+  })
+
   it('throws DEFINE_BUDGET_EXCEEDED one multiply-add over the budget', () => {
     const define = defineWith({ budgets: { brotliBytes: 1000, macsPerToken: 27 } })
     expectCode(
@@ -144,9 +186,11 @@ describe('defineModel', () => {
   })
 })
 
-function defineEvalOutsideFolder(): unknown {
+function defineEvalWith(paths: { train?: string; dev?: string; test?: string; table?: string } = {}) {
+  const { train = 'data/train/*.jsonl', dev = 'data/dev/*.jsonl', test = 'data/test/*.jsonl', table } = paths
   return defineEval({
-    sets: { train: 'train.jsonl', dev: 'data/dev/*.jsonl', test: { kind: 'sealed', path: 'data/test/*.jsonl' } },
+    sets: { train, dev, test: { kind: 'sealed', path: test } },
+    ...(table === undefined ? {} : { table }),
     data: { seed: 1, minSize: { train: 1, dev: 1, test: 1 } },
     train: { seeds: [1], epochs: 1, batch: 1, learningRate: 0.1, warmup: 0, budgetSeconds: 1 },
     metric: () => 1,
@@ -159,10 +203,35 @@ function defineEvalOutsideFolder(): unknown {
 describe('defineEval', () => {
   it('throws DEFINE_SET_FOLDER with its fix', () => {
     expectCode(
-      defineEvalOutsideFolder,
+      () => defineEvalWith({ train: 'train.jsonl' }),
       'DEFINE_SET_FOLDER',
       /sets.train is 'train.jsonl'/,
       "sealed('data/test/*.jsonl')",
     )
   })
+
+  it('accepts set paths inside their folders and a table outside them', () => {
+    expect(defineEvalWith({ table: 'data/table.jsonl' }).table).toBe('data/table.jsonl')
+    expect(defineEvalWith({ table: './table.jsonl' }).table).toBe('./table.jsonl')
+  })
+
+  it.each([
+    ['train', { train: 'data/train/../test/*.jsonl' }, /sets.train is 'data\/train\/..\/test\/\*.jsonl'/],
+    ['dev', { dev: './data/dev/*.jsonl' }, /sets.dev is '.\/data\/dev\/\*.jsonl'/],
+    ['test', { test: 'data/test/./main.jsonl' }, /sets.test is 'data\/test\/.\/main.jsonl'/],
+    ['dev', { dev: 'data//dev/*.jsonl' }, /sets.dev is 'data\/\/dev\/\*.jsonl'/],
+    ['dev', { dev: 'data/dev/../../data/test/*.jsonl' }, /sets.dev is /],
+  ])(
+    'throws DEFINE_SET_FOLDER for a %s path that leaves or does not name its folder plainly',
+    (_set, paths, message) => {
+      expectCode(() => defineEvalWith(paths), 'DEFINE_SET_FOLDER', message, "sealed('data/test/*.jsonl')")
+    },
+  )
+
+  it.each(['./data/test/main.jsonl', 'data/dev/../test/main.jsonl', 'other/../data/train/table.jsonl'])(
+    'throws DEFINE_SET_FOLDER for a table at %s, inside a set folder once normalized',
+    (table) => {
+      expectCode(() => defineEvalWith({ table }), 'DEFINE_SET_FOLDER', /table is /, "sealed('data/test/*.jsonl')")
+    },
+  )
 })

@@ -58,6 +58,9 @@ function blockSize(feature: FeatureRow, index: number): { rows: number; slots: n
 }
 
 function buildLayout(input: TokensInput): RowLayout {
+  const kind: unknown = typeof input === 'object' && input !== null ? input.kind : undefined
+  if (kind !== 'tokens') throw featureError(`input.kind is '${String(kind)}', expected 'tokens'`)
+  if (!Array.isArray(input.rows)) throw featureError('rows is not an array')
   if (!isPositiveInteger(input.max)) throw featureError(`max is ${String(input.max)}, expected a positive integer`)
   if (input.rows.length === 0) throw featureError('rows is empty')
   const flags = new Set<string>()

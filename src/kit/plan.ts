@@ -140,8 +140,25 @@ function checkHead(head: Head): void {
   }
 }
 
-/** Throws `DEFINE_NET_ORDER`, `DEFINE_LAYER_SHAPE` or `DEFINE_HEAD_LABELS` for a layout that cannot be planned. */
+function checkQuant(definition: CanonicalDefinition): void {
+  if (!Object.hasOwn(definition, 'quant') || definition.quant === undefined) return
+  const quant: unknown = definition.quant
+  if (typeof quant !== 'object' || quant === null)
+    throw engineError('DEFINE_QUANT_INVALID', `quant is ${String(quant)}`)
+  const kind = field(quant, 'kind')
+  if (kind !== 'int6') throw engineError('DEFINE_QUANT_INVALID', `quant.kind is '${String(kind)}', expected 'int6'`)
+  const qatFrom = field(quant, 'qatFrom')
+  if (typeof qatFrom !== 'number' || !Number.isFinite(qatFrom) || qatFrom < 0 || qatFrom > 1) {
+    throw engineError('DEFINE_QUANT_INVALID', `quant.qatFrom is ${String(qatFrom)}, expected a number from 0 to 1`)
+  }
+}
+
+/**
+ * Throws `DEFINE_NET_ORDER`, `DEFINE_LAYER_SHAPE`, `DEFINE_HEAD_LABELS` or `DEFINE_QUANT_INVALID` for a layout that
+ * cannot be planned.
+ */
 export function checkDefinition(definition: CanonicalDefinition): void {
+  checkQuant(definition)
   const { net, head } = definition
   if (!Array.isArray(net) || net.length === 0) throw engineError('DEFINE_NET_ORDER', '`net` is empty')
   for (const [index, layer] of net.entries()) {
@@ -283,8 +300,18 @@ export function budgetFloorBytes(modelPlan: ModelPlan): number {
     .reduce((total, tensor) => total + Math.ceil((tensor.length * 6) / 8), 0)
 }
 
-/** Throws `DEFINE_BUDGET_EXCEEDED` when the plan already exceeds a budget before any training. */
+/**
+ * Throws `DEFINE_BUDGET_INVALID` when a budget is not a positive integer, then `DEFINE_BUDGET_EXCEEDED` when the plan
+ * already exceeds a budget before any training.
+ */
 export function checkBudgets(modelPlan: ModelPlan, budgets: Budgets): void {
+  for (const key of ['brotliBytes', 'macsPerToken'] as const) {
+    const value = field(budgets, key)
+    if (!isPositiveInteger(value)) {
+      const text = typeof value === 'string' ? `'${value}'` : String(value)
+      throw engineError('DEFINE_BUDGET_INVALID', `budgets.${key} is ${text}, expected a positive integer`)
+    }
+  }
   if (modelPlan.macsPerToken > budgets.macsPerToken) {
     throw engineError(
       'DEFINE_BUDGET_EXCEEDED',

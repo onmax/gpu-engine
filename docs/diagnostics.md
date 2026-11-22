@@ -18,7 +18,7 @@ Fix: Use positive integer sizes, an odd `taps` of at least 1, and an activation 
 
 ### DEFINE_FEATURE_ROW
 
-Why: The token input cannot be featurized: `max` or `buckets` is not a positive integer, `k` is outside 1 to `buckets`, `rows` is empty or has an unknown kind, a flag name is empty, or a shape row or a flag name repeats.
+Why: The token input cannot be featurized: it is not `features.tokens(...)`, `max` or `buckets` is not a positive integer, `k` is outside 1 to `buckets`, `rows` is empty or has an unknown kind, a flag name is empty, or a shape row or a flag name repeats.
 
 Fix: Give `features.tokens` a positive integer `max` and at least one row, keep `k` between 1 and `buckets`, use one `features.shape()` and distinct non-empty flag names.
 
@@ -34,9 +34,21 @@ Why: The layers already exceed a budget before any training: multiply-adds per t
 
 Fix: Shrink a layer (embed size, scan size, dense size, hash buckets) or raise the budget in `budgets`.
 
+### DEFINE_QUANT_INVALID
+
+Why: `quant` is not int6 quantization with `qatFrom` a finite share of the run from 0 to 1.
+
+Fix: Write `quant: int6({ qatFrom })` with `qatFrom` from 0 to 1, such as 0.7, or leave `quant` out for float32 weights.
+
+### DEFINE_BUDGET_INVALID
+
+Why: A budget is not a positive integer, so no size or multiply-add count can be compared against it.
+
+Fix: Give `budgets.brotliBytes` and `budgets.macsPerToken` positive integers, such as `{ brotliBytes: 5_000, macsPerToken: 3_200 }`.
+
 ### DEFINE_SET_FOLDER
 
-Why: Each set must live in its own folder: train in `data/train/`, dev in `data/dev/`, test in `data/test/`.
+Why: Each set must live in its own folder: train in `data/train/`, dev in `data/dev/`, test in `data/test/`, each path written plainly, without `.` or `..` segments. The retrieve table lives inside the package, outside those folders.
 
 Fix: Move the files and point `sets` at `data/train/*.jsonl`, `data/dev/*.jsonl` and `sealed('data/test/*.jsonl')`.
 

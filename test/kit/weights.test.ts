@@ -216,8 +216,24 @@ describe('reader errors', () => {
     ],
     ['a negative scale', edited((_, view) => view.setFloat32(firstRecord + 16 + 4 + 8, -1, true)), /scale -1/],
     ['int6 code 0', edited((bytes) => bytes.fill(0, good.length - 4)), /code 0/],
+    ['a scale of -0', edited((_, view) => view.setFloat32(firstRecord + 16 + 4 + 8, -0, true)), /scale -0/],
   ])('WEIGHTS_FORMAT_INVALID for %s', (_name, run, message) => {
     expectCode(run, 'WEIGHTS_FORMAT_INVALID', message)
+  })
+
+  it.each([
+    ['2', 2],
+    ['0', 0],
+    ['-0', -0],
+    ['0.5', 0.5],
+  ])('WEIGHTS_FORMAT_INVALID for a float32 tensor with scale %s, not 1', (name, scale) => {
+    const floatPlan = plan(floatModel)
+    const bytes = encode(toWeightsFile(floatPlan, randomWeights(floatPlan.size, 10)))
+    const length = new DataView(bytes.buffer).getUint32(16, true)
+    const record = 24 + ((length + 3) & ~3)
+    // The first record: name '0.embed.table' (2 + 13 bytes, padded to 16), the type word, two dimensions, the scale.
+    new DataView(bytes.buffer).setFloat32(record + 16 + 4 + 8, scale, true)
+    expectCode(() => decode(bytes), 'WEIGHTS_FORMAT_INVALID', new RegExp(`scale ${name}\\b`))
   })
 
   it('WEIGHTS_FORMAT_INVALID for JSON that is valid but not canonical', () => {
@@ -288,5 +304,15 @@ describe('writer checks', () => {
     expect(() => encode({ ...file, tensors: [{ ...first, values: first.values.map(() => 40) }] })).toThrow('bit width')
     expect(() => encode({ ...file, hash: 'xyz' })).toThrow('16 hex characters')
     expect(() => toWeightsFile(modelPlan, new Float32Array(3))).toThrow(`expected ${modelPlan.size} weights`)
+  })
+
+  it('refuses a scale of -0 and a float32 scale other than 1, which the reader would reject', () => {
+    const [first] = file.tensors
+    if (first === undefined) throw new Error('no tensor')
+    expect(() => encode({ ...file, tensors: [{ ...first, scale: -0 }] })).toThrow('scale -0')
+    const float = toWeightsFile(plan(floatModel), randomWeights(plan(floatModel).size, 11))
+    const [floatFirst] = float.tensors
+    if (floatFirst === undefined) throw new Error('no tensor')
+    expect(() => encode({ ...float, tensors: [{ ...floatFirst, scale: 2 }] })).toThrow('expected 1')
   })
 })

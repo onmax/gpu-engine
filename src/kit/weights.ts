@@ -88,15 +88,22 @@ export function dequantize(file: WeightsFile, modelPlan: ModelPlan): Float32Arra
   return weights
 }
 
+/** Why a tensor's scale cannot be stored: non-finite, negative or `-0`, or not `1` on a float32 tensor. */
+function scaleProblem(bitWidth: number, scale: number): string | undefined {
+  const text = Object.is(scale, -0) ? '-0' : String(scale)
+  if (!Number.isFinite(scale) || scale < 0 || Object.is(scale, -0)) return `has scale ${text}`
+  if (bitWidth === 32 && scale !== 1) return `is a float32 tensor with scale ${text}, expected 1`
+  return undefined
+}
+
 function checkTensor(tensor: EncodedTensor): void {
   if (tensor.values.length !== countOf(tensor.shape)) {
     throw new RangeError(
       `tensor '${tensor.name}' has ${tensor.values.length} values for shape [${tensor.shape.join(', ')}]`,
     )
   }
-  if (!Number.isFinite(tensor.scale) || tensor.scale < 0) {
-    throw new RangeError(`tensor '${tensor.name}' has scale ${tensor.scale}`)
-  }
+  const problem = scaleProblem(tensor.bitWidth, tensor.scale)
+  if (problem !== undefined) throw new RangeError(`tensor '${tensor.name}' ${problem}`)
   const fits =
     tensor.bitWidth === 6
       ? (value: number) => Number.isInteger(value) && Math.abs(value) <= INT6_LEVELS
@@ -277,7 +284,8 @@ function readTensorRecord(reader: Reader, index: number): { tensor: Omit<Encoded
   reader.zeros(2, `${what} reserved field`)
   const shape = Array.from({ length: rank }, () => reader.u32(what))
   const scale = reader.f32(what)
-  if (!Number.isFinite(scale) || scale < 0) throw invalid(`${what} has scale ${scale}`)
+  const problem = scaleProblem(bitWidth, scale)
+  if (problem !== undefined) throw invalid(`${what} ${problem}`)
   const bytes = reader.u32(what)
   const expected = payloadBytes(bitWidth, countOf(shape))
   if (bytes !== expected) throw invalid(`${what} declares ${bytes} payload bytes, its shape needs ${expected}`)
