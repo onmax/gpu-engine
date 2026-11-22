@@ -188,7 +188,7 @@ describe('defineModel', () => {
 
 function defineEvalWith(paths: { train?: string; dev?: string; test?: string; table?: string } = {}) {
   const { train = 'data/train/*.jsonl', dev = 'data/dev/*.jsonl', test = 'data/test/*.jsonl', table } = paths
-  return defineEval({
+  return defineEval(base, {
     sets: { train, dev, test: { kind: 'sealed', path: test } },
     ...(table === undefined ? {} : { table }),
     data: { seed: 1, minSize: { train: 1, dev: 1, test: 1 } },

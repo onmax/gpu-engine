@@ -7,7 +7,7 @@ import { runInspect } from '../harness/inspect.ts'
 import { runLoop } from '../harness/loop.ts'
 import { runParity } from '../harness/parity.ts'
 import { runPromote } from '../harness/promote.ts'
-import { runNew } from '../harness/scaffold.ts'
+import { engineVersion, runNew } from '../harness/scaffold.ts'
 import type { Command, CommandContext, CommandName } from '../types.ts'
 
 interface FlagSpec {
@@ -37,7 +37,7 @@ const commands: Readonly<Record<CommandName, CommandSpec>> = {
   new: {
     run: runNew,
     usage: 'new <name> --head tag|pooled|retrieve [--dir <path>]',
-    summary: 'scaffold a model package: model and eval files, data folders, AGENTS.md, SPEC.md, skill, CI',
+    summary: 'scaffold a model package: model and eval files, decode, shipped entry, AGENTS.md, SPEC.md, skill, CI',
     positionals: ['name'],
     flags: {
       head: { value: 'kind', values: ['tag', 'pooled', 'retrieve'], required: true, help: 'head kind of the model' },
@@ -124,7 +124,8 @@ function mainHelp(): string {
     'Commands:',
     ...lines,
     '',
-    'Run `gpu-engine <command> --help` for its flags.',
+    'Run `gpu-engine <command> --help` for its flags, and `gpu-engine --version` for the version.',
+    'After a lone `--`, every argument is text, even one starting with `--`.',
   ].join('\n')
 }
 
@@ -135,6 +136,11 @@ function commandHelp(name: CommandName): string {
     return `  ${left.padEnd(22)}  ${help}`
   })
   return [`Usage: gpu-engine ${spec.usage}`, '', spec.summary, '', 'Flags:', ...flags].join('\n')
+}
+
+/** An argument the parser reads as a flag: `--` and anything after it, or `-h`. */
+function looksLikeFlag(arg: string): boolean {
+  return arg.startsWith('--') || arg === '-h'
 }
 
 interface Parsed {
@@ -148,8 +154,17 @@ function parseArguments(name: CommandName, args: readonly string[]): Parsed {
   const positionals: string[] = []
   const flags: Record<string, string | boolean> = {}
   let help = false
+  let rest = false
   for (let index = 0; index < args.length; index++) {
     const arg = args[index] ?? ''
+    if (rest) {
+      positionals.push(arg)
+      continue
+    }
+    if (arg === '--') {
+      rest = true
+      continue
+    }
     if (arg === '--help' || arg === '-h') {
       help = true
       continue
@@ -172,6 +187,13 @@ function parseArguments(name: CommandName, args: readonly string[]): Parsed {
     if (equals === -1) {
       index++
       value = args[index]
+      // `--log --fail` is two flags, not the idea `--fail`; `--log=--fail` names that value on purpose.
+      if (value !== undefined && looksLikeFlag(value)) {
+        throw engineError(
+          'CLI_FLAG_INVALID',
+          `--${flag} needs a value <${flagSpec.value}>, got the flag ${value}; write --${flag}=${value} for that text`,
+        )
+      }
     } else {
       value = arg.slice(equals + 1)
     }
@@ -227,6 +249,10 @@ export async function main(argv: readonly string[], io: CliIo = processIo): Prom
   }
   if (first === '--help' || first === '-h') {
     io.print(mainHelp())
+    return 0
+  }
+  if (first === '--version' || first === '-v') {
+    io.print(await engineVersion())
     return 0
   }
   try {

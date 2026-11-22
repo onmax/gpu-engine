@@ -43,6 +43,10 @@ export const runtimeDiagnostics = {
     why: 'Each set must live in its own folder: train in `data/train/`, dev in `data/dev/`, test in `data/test/`, each path written plainly, without `.` or `..` segments. The retrieve table lives inside the package, outside those folders.',
     fix: "Move the files and point `sets` at `data/train/*.jsonl`, `data/dev/*.jsonl` and `sealed('data/test/*.jsonl')`.",
   },
+  DEFINE_EVAL_MODEL: {
+    why: '`defineEval` takes the model definition first, so it can type the decode, the baselines and the metric from the head, and the eval definition second.',
+    fix: "Import the model file's default export in the eval file and write `export default defineEval(model, { ... })`.",
+  },
   WEIGHTS_FORMAT_INVALID: {
     why: 'The bytes are not a gpu-engine weights file: the magic, a length or a tensor record is wrong.',
     fix: 'Load the `weights/<name>.bin` file written by `gpu-engine promote`, or re-export it with the byte layout in SPEC.md section 5.',
@@ -92,6 +96,26 @@ export const runtimeDiagnostics = {
 /** A code that code reachable from `src/index.ts` may report. */
 export type RuntimeCode = keyof typeof runtimeDiagnostics
 
+/** The codes a load or a run returns (SPEC.md section 9): the weights file codes and every `RUN_*` code. */
+export const runCodes = [
+  'WEIGHTS_FORMAT_INVALID',
+  'WEIGHTS_VERSION_UNSUPPORTED',
+  'WEIGHTS_DEFINITION_MISMATCH',
+  'RUN_BACKEND_UNAVAILABLE',
+  'RUN_GPU_FAILED',
+  'RUN_INPUT_INVALID',
+  'RUN_FAILED',
+  'RUN_MODEL_DESTROYED',
+  'RUN_TABLE_MISSING',
+] as const satisfies readonly RuntimeCode[]
+
+/** A code `loadModel` and `run` return. */
+export type RunCode = (typeof runCodes)[number]
+
+export function isRunCode(code: string): code is RunCode {
+  return runCodes.some((run) => run === code)
+}
+
 /** Where a diagnostic points, when it points at a file. */
 export interface DiagnosticLocation {
   readonly file?: string
@@ -99,8 +123,13 @@ export interface DiagnosticLocation {
 }
 
 /** Builds a run-time diagnostic for `code` with its registered why and fix. `message` names files and counts, never examples. */
-export function diagnostic(code: RuntimeCode, message: string, location: DiagnosticLocation = {}): Diagnostic {
-  const { why, fix } = runtimeDiagnostics[code]
+export function diagnostic<C extends RuntimeCode>(
+  code: C,
+  message: string,
+  location: DiagnosticLocation = {},
+): Diagnostic & { readonly code: C } {
+  const registered: RuntimeCode = code
+  const { why, fix } = runtimeDiagnostics[registered]
   return { code, message, why, fix, ...location }
 }
 

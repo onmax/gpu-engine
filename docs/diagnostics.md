@@ -52,6 +52,12 @@ Why: Each set must live in its own folder: train in `data/train/`, dev in `data/
 
 Fix: Move the files and point `sets` at `data/train/*.jsonl`, `data/dev/*.jsonl` and `sealed('data/test/*.jsonl')`.
 
+### DEFINE_EVAL_MODEL
+
+Why: `defineEval` takes the model definition first, so it can type the decode, the baselines and the metric from the head, and the eval definition second.
+
+Fix: Import the model file's default export in the eval file and write `export default defineEval(model, { ... })`.
+
 ## Weights file
 
 ### WEIGHTS_FORMAT_INVALID

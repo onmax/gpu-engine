@@ -1,8 +1,8 @@
 # CLI
 
-`gpu-engine <command> [arguments]`. Six commands. Every command but `new` runs in a model package: the working directory, or the folder `--dir` names. `gpu-engine --help` lists the commands and `gpu-engine <command> --help` the flags of one.
+`gpu-engine <command> [arguments]`. Six commands. Every command but `new` runs in a model package: the working directory, or the folder `--dir` names. `gpu-engine --help` lists the commands, `gpu-engine <command> --help` the flags of one, and `gpu-engine --version` (or `-v`) prints the version.
 
-Exit codes: 0 when the command did what it says, 1 on any finding or failure. Every failure prints its diagnostic code with a why and a fix ([diagnostics.md](./diagnostics.md)). An unknown command is `CLI_COMMAND_UNKNOWN`; an unknown flag, a missing value, a missing argument, a flag given twice, or a flag the command would ignore or cannot combine is `CLI_FLAG_INVALID`, and nothing runs. Flags take their value as the next argument or after `=`, such as `--head=tag`.
+Exit codes: 0 when the command did what it says, 1 on any finding or failure. Every failure prints its diagnostic code with a why and a fix ([diagnostics.md](./diagnostics.md)). An unknown command is `CLI_COMMAND_UNKNOWN`; an unknown flag, a missing value, a missing argument, a flag given twice, or a flag the command would ignore or cannot combine is `CLI_FLAG_INVALID`, and nothing runs. Flags take their value as the next argument or after `=`, such as `--head=tag`. A next argument that is itself a flag (it starts with `--`, or is `-h`) is `CLI_FLAG_INVALID`, so `loop --log --fail` stops instead of logging `--fail` as the idea; write `--log=--fail` for that text. Every argument after a lone `--` is a positional, so `gpu-engine inspect -- "--help me"` inspects that text.
 
 | Command            | Reads the test set | Writes                                                                                                                                                                                                      |
 | ------------------ | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -26,7 +26,9 @@ A digest returns hashes, counts and fingerprints of the test set, never its text
 gpu-engine new <name> --head tag|pooled|retrieve [--dir <path>]
 ```
 
-Writes a model package into `<dir>/<name>` from the starter of the head kind: the model and eval files with a seeded generator per set and a rule baseline, `src/decode.ts`, `src/index.ts`, `src/weights.ts`, the build script, `AGENTS.md`, `SPEC.md`, the skill, a CI workflow, `package.json` with `gpu-engine` as its only devDependency. It writes no data: the generators run on the first `loop`.
+Writes a model package into `<dir>/<name>` from the starter of the head kind: the model and eval files with a seeded generator per set and a rule baseline, `src/decode.ts`, `src/index.ts`, `src/weights.ts`, the build script, `AGENTS.md`, `SPEC.md`, the skill, a CI workflow, `package.json` with `gpu-engine` as its only devDependency. It writes no data and no data folder: the generators run on the first `loop`, which writes `data/train/`, `data/dev/` and `data/test/`.
+
+It then prints the next steps: `cd` into the package, install gpu-engine, `npx gpu-engine doctor` and `npx gpu-engine loop --log "starter"`. Until gpu-engine is on npm, the install step is `npm install --save-dev <path>/gpu-engine-<version>.tgz`, the file `npm pack` writes in a gpu-engine checkout, since a plain `npm install` would fetch the placeholder published under the name.
 
 | Flag     | Value                         | What it does                                       |
 | -------- | ----------------------------- | -------------------------------------------------- |
@@ -43,7 +45,7 @@ gpu-engine loop --fail [--set <name>] [--dir <path>]
 gpu-engine loop --mark kept|dropped [--dir <path>]
 ```
 
-One try: level 1 scan, data step, training, dev table with baselines and oracle, gate lines, candidate in `.gpu-engine/`, one row in `tries.jsonl`. Exit 1 when a check or a gate line fails.
+One try: level 1 scan, data step, training, dev table with baselines and oracle, gate lines, candidate in `.gpu-engine/`, one row in `tries.jsonl`. Exit 1 when a check or a gate line fails. While it trains it prints one line per finished seed: `train: seed 2 done (2/3), best dev 0.917 at epoch 9, 420 steps, 3.1 s, stopped by epochs`.
 
 | Flag           | Value                         | What it does                                                                                                          |
 | -------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------- |

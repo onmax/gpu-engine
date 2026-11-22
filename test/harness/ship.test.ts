@@ -81,9 +81,11 @@ describe('checkShip', () => {
     expect(first).toMatchObject({ code: 'SHIP_PACKAGE_INVALID', message: 'package.json is missing' })
     expect(first?.why).toBe(diagnostics.SHIP_PACKAGE_INVALID.why)
 
+    // Node cannot import the model file under a package.json that does not parse, so the project loads first.
     const broken = await built()
+    const loaded = await loadProject(broken)
     await writeFile(join(broken, 'package.json'), '{\n')
-    expect(await shipFindings(broken)).toMatchObject([
+    expect(await checkShip(loaded)).toMatchObject([
       { code: 'SHIP_PACKAGE_INVALID', message: 'package.json does not parse as JSON' },
     ])
 

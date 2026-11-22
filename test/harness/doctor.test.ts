@@ -229,7 +229,8 @@ const cases: [DiagnosticCode, Base, (dir: string) => Promise<void>][] = [
   ],
   ['VERIFY_READS_MISSING', 'promoted', (dir) => writeFile(join(dir, 'reads.jsonl'), '')],
   ['VERIFY_FILE_STALE', 'promoted', (dir) => appendFile(join(dir, 'MODEL_CARD.md'), '\nEdited by hand.\n')],
-  ['SHIP_PACKAGE_INVALID', 'shipped', (dir) => writeFile(join(dir, 'package.json'), '{\n')],
+  // A package.json that does not parse stops Node before doctor runs: it cannot import the model file.
+  ['SHIP_PACKAGE_INVALID', 'shipped', (dir) => rm(join(dir, 'package.json'))],
   [
     'SHIP_DEPENDENCY_FOUND',
     'shipped',

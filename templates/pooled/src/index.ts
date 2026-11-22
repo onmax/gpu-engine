@@ -1,7 +1,7 @@
 // The shipped entry: the promoted weights, the runtime and the decode step. `npm run build` bundles it into
 // dist/index.mjs, one module with no imports, that runs in browsers and in Node.
 import { loadModel } from 'gpu-engine'
-import type { BackendRequest, Inspection, RunResult } from 'gpu-engine'
+import type { BackendRequest, GpuEntryPoint, Inspection, RunResult } from 'gpu-engine'
 import type model from '../NEW_MODEL_NAME.model.ts'
 import { decode } from './decode.ts'
 import type { Result } from './decode.ts'
@@ -13,7 +13,7 @@ export interface LoadOptions {
   /** `auto` picks WebGPU or the CPU per run; `inspect()` says which and why. */
   readonly backend: BackendRequest
   /** A WebGPU entry point where `navigator.gpu` is missing, such as Node with the `webgpu` package. */
-  readonly gpu?: GPU
+  readonly gpu?: GpuEntryPoint
 }
 
 export interface Loaded {

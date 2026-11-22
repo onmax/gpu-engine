@@ -7,6 +7,7 @@ import { defineDataset, defineEval, sealed, tokenize } from 'gpu-engine'
 import type { Example, Random } from 'gpu-engine'
 import { decode } from './src/decode.ts'
 import type { Label, Result } from './src/decode.ts'
+import model from './note-kind.model.ts'
 
 /** One template family: its label, its words with `{slots}`, and how often it ends in a question mark. */
 interface Frame {
@@ -111,7 +112,7 @@ function rules(input: string): Result {
   return 'statement'
 }
 
-export default defineEval<Result, string, Label>({
+export default defineEval(model, {
   sets: { train: 'data/train/*.jsonl', dev: 'data/dev/*.jsonl', test: sealed('data/test/*.jsonl') },
   data: defineDataset<Result>({
     seed: 7,

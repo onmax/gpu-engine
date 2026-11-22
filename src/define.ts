@@ -10,13 +10,18 @@ import type {
   DenseLayer,
   EmbedLayer,
   EvalDefinition,
+  EvalInput,
   FeatureRow,
+  FlagRow,
+  HashRow,
   Int6Quantization,
   ModelDefinition,
+  ModelOutput,
   PooledClassHead,
   PooledValuesHead,
   RetrieveHead,
   SealedSet,
+  ShapeRow,
   TagHead,
   TokensInput,
 } from './types.ts'
@@ -44,10 +49,22 @@ function normalize(path: string): string {
   return segments.join('/')
 }
 
-/** Types an evaluation definition and checks its set folders. Returns its argument unchanged. */
-export function defineEval<Output, Input = string, Raw = unknown>(
-  definition: EvalDefinition<Output, Input, Raw>,
-): EvalDefinition<Output, Input, Raw> {
+/**
+ * Types an evaluation definition from its model and checks its set folders. `model` is the model file's default
+ * export: it types `decode`'s head output and the input of `decode` and the baselines, and `decode`'s return type
+ * (the head output without `decode`) types `metric` and the baselines. Returns `definition` unchanged.
+ */
+export function defineEval<const D extends ModelDefinition, Output = ModelOutput<D>>(
+  model: D,
+  definition: EvalDefinition<Output, EvalInput<D>, ModelOutput<D>>,
+): EvalDefinition<Output, EvalInput<D>, ModelOutput<D>> {
+  // The form before the model came first, `defineEval({ ... })`, passes the eval as `model` and nothing after it.
+  if (typeof model !== 'object' || model === null || !('head' in model) || !('input' in model)) {
+    throw engineError('DEFINE_EVAL_MODEL', 'the first argument of defineEval is not a model definition')
+  }
+  if (typeof definition !== 'object' || definition === null) {
+    throw engineError('DEFINE_EVAL_MODEL', 'defineEval has no eval definition after the model')
+  }
   const { sets } = definition
   const folders = [
     ['train', sets.train, 'data/train/'],
@@ -92,20 +109,23 @@ export function defineDataset<Output>(definition: DatasetDefinition<Output>): Da
 
 /** Feature row builders. `rowLayout` checks what they return (`DEFINE_FEATURE_ROW`). */
 export const features = {
-  /** Token input: at most `max` tokens, each with the given feature rows. */
-  tokens(options: { readonly max: number; readonly rows: readonly FeatureRow[] }): TokensInput {
+  /** Token input: at most `max` tokens, each with the given feature rows. Keeps the rows' types, flag names included. */
+  tokens<const Rows extends readonly FeatureRow[]>(options: {
+    readonly max: number
+    readonly rows: Rows
+  }): TokensInput<Rows> {
     return { kind: 'tokens', max: options.max, rows: options.rows }
   },
   /** Character class and length bucket: 2 slots over 13 embedding rows. */
-  shape(): FeatureRow {
+  shape(): ShapeRow {
     return { kind: 'shape' }
   },
   /** `k` distinct FNV-1a rows of the lowercased token among `buckets` embedding rows. */
-  hash(options: { readonly buckets: number; readonly k: number }): FeatureRow {
+  hash(options: { readonly buckets: number; readonly k: number }): HashRow {
     return { kind: 'hash', buckets: options.buckets, k: options.k }
   },
   /** One embedding row, on for a token when the caller's flag `name` is true for it. */
-  flag(options: { readonly name: string }): FeatureRow {
+  flag<const Name extends string>(options: { readonly name: Name }): FlagRow<Name> {
     return { kind: 'flag', name: options.name }
   },
 }

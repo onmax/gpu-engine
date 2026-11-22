@@ -16,6 +16,7 @@ import type {
   Gold,
   Head,
   HeadOutput,
+  ModelDefinition,
   ModelInput,
   ModelPlan,
   Project,
@@ -25,8 +26,8 @@ import type {
 /** What scoring reads from the package: the eval definition and, for a retrieve head, the table rows. */
 type Scored = Pick<Project, 'evaluation'> & Partial<Pick<Project, 'table'>>
 
-/** The eval definition as the harness calls it: inputs are whatever the data rows hold. */
-type Evaluation = EvalDefinition<unknown, ModelInput>
+/** The eval definition as the harness calls it. */
+type Evaluation = EvalDefinition
 
 /** One example scored by every method, with the values the model and the reference decoded to. */
 export interface ExampleScore {
@@ -38,16 +39,17 @@ export interface ExampleScore {
 }
 
 /**
- * A user's baselines and decode are typed for their own input, and the harness hands them each data row's input as
- * the row holds it: text, or `{ text, flags }` for a model with flag rows.
+ * The input `decode` and the baselines receive for a data row's input (SPEC.md section 11): the text for a model
+ * without flag rows, so a `{ text }` row reaches them as a string, else the input as the row holds it.
  */
-function takesRowInputs(evaluation: EvalDefinition): evaluation is Evaluation {
-  return typeof evaluation.metric === 'function'
+export function evalInput(definition: Pick<ModelDefinition, 'input'>): (input: ModelInput) => ModelInput {
+  const flags = definition.input.rows.some((row) => row.kind === 'flag')
+  return flags ? (input) => input : (input) => (typeof input === 'string' ? input : input.text)
 }
 
 function evaluationOf(project: Scored): Evaluation {
   const { evaluation } = project
-  if (!takesRowInputs(evaluation)) throw new TypeError('the eval definition has no metric function')
+  if (typeof evaluation.metric !== 'function') throw new TypeError('the eval definition has no metric function')
   return evaluation
 }
 
@@ -99,6 +101,8 @@ function checked(value: unknown, method: string, set: string, index: number): nu
 interface Scorer {
   readonly evaluation: Evaluation
   readonly decode: (raw: unknown, input: ModelInput) => unknown
+  /** The input the baselines and `decode` receive for a row's input. */
+  readonly input: (input: ModelInput) => ModelInput
   readonly table: EncodedTable | undefined
   /** Gold in the shape of the head's output: a retrieve head's ids as a ranking, any other gold as it is. */
   readonly gold: (gold: Gold) => unknown
@@ -109,11 +113,16 @@ interface Scorer {
 function scorer(project: Scored, modelPlan: ModelPlan, weights: Float32Array): Scorer {
   const evaluation = evaluationOf(project)
   const { decode: userDecode } = evaluation
-  const decode = userDecode === undefined ? (raw: unknown) => raw : userDecode
+  const toEvalInput = evalInput(modelPlan.definition)
+  const decode =
+    userDecode === undefined
+      ? (raw: unknown) => raw
+      : (raw: unknown, row: ModelInput) => userDecode(raw, toEvalInput(row))
   const table = scoringTable(project, modelPlan, weights)
   return {
     evaluation,
     decode,
+    input: toEvalInput,
     table,
     gold: (gold) => (table === undefined ? gold : goldRanking(gold, table.ids)),
     predict: (input) => decode(headOutput(modelPlan, weights, input, table), input),
@@ -139,7 +148,7 @@ export function scoreExamples(
     const predicted = context.predict(example.input)
     const byBaseline: Record<string, number> = {}
     for (const [name, baseline] of Object.entries(baselines)) {
-      byBaseline[name] = checked(metric(baseline(example.input), expected), name, set, index)
+      byBaseline[name] = checked(metric(baseline(context.input(example.input)), expected), name, set, index)
     }
     const oracle = checked(
       metric(context.decode(context.gold(example.gold), example.input), expected),

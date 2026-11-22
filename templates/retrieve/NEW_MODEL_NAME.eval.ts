@@ -4,9 +4,10 @@
 // never trained on. Gold is the id of the row asked for.
 import { readFileSync } from 'node:fs'
 import { defineDataset, defineEval, sealed, tokenize } from 'gpu-engine'
-import type { Example, Random, RetrieveMatch, TableRow } from 'gpu-engine'
+import type { Example, Random, TableRow } from 'gpu-engine'
 import { decode } from './src/decode.ts'
 import type { Result } from './src/decode.ts'
+import model from './NEW_MODEL_NAME.model.ts'
 
 type Frames = Readonly<Record<string, readonly string[]>>
 
@@ -66,7 +67,7 @@ function overlap(input: string): Result {
   return best
 }
 
-export default defineEval<Result, string, readonly RetrieveMatch[]>({
+export default defineEval(model, {
   sets: { train: 'data/train/*.jsonl', dev: 'data/dev/*.jsonl', test: sealed('data/test/*.jsonl') },
   data: defineDataset<Result>({
     seed: 1,
@@ -100,8 +101,8 @@ export default defineEval<Result, string, readonly RetrieveMatch[]>({
     },
   }),
   train: { seeds: [1], epochs: 15, batch: 16, learningRate: 0.02, warmup: 0.1, budgetSeconds: 30, negatives: 6 },
-  metric: (pred, gold) => (pred === gold ? 1 : 0),
   decode,
+  metric: (pred, gold) => (pred === gold ? 1 : 0),
   baselines: { overlap },
   gate: { floors: 'promoted', noise: 0.03 },
   parity: { tolerance: 1e-3 },

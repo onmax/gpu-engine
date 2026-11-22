@@ -1,21 +1,37 @@
 // Every public and shared type. SPEC.md is the source of truth; units append here when they add a shared shape.
 
 import type { DiagnosticCode } from './errors.ts'
+import type { RunCode } from './runtime-errors.ts'
 
 // ---------------------------------------------------------------------------
 // Model definition (SPEC.md sections 4, 5, 11)
 
+/** Character class and length bucket of a token. */
+export interface ShapeRow {
+  readonly kind: 'shape'
+}
+
+/** `k` distinct hashed rows of the lowercased token among `buckets` embedding rows. */
+export interface HashRow {
+  readonly kind: 'hash'
+  readonly buckets: number
+  readonly k: number
+}
+
+/** One embedding row, on for a token when the caller's flag `name` is true for it. */
+export interface FlagRow<Name extends string = string> {
+  readonly kind: 'flag'
+  readonly name: Name
+}
+
 /** One feature row computed for every token by the shared featurizer. */
-export type FeatureRow =
-  | { readonly kind: 'shape' }
-  | { readonly kind: 'hash'; readonly buckets: number; readonly k: number }
-  | { readonly kind: 'flag'; readonly name: string }
+export type FeatureRow = ShapeRow | HashRow | FlagRow
 
 /** Token input: the text is split into at most `max` tokens, each with the given feature rows. */
-export interface TokensInput {
+export interface TokensInput<Rows extends readonly FeatureRow[] = readonly FeatureRow[]> {
   readonly kind: 'tokens'
   readonly max: number
-  readonly rows: readonly FeatureRow[]
+  readonly rows: Rows
 }
 
 /** The closed layer catalog of the first version. */
@@ -125,6 +141,20 @@ export type ModelOutput<D extends ModelDefinition, Id extends string = string> =
 export type ModelInput =
   | string
   | { readonly text: string; readonly flags?: Readonly<Record<string, readonly boolean[]>> }
+
+/** The names of the flag rows a definition declares; `never` when it declares none. */
+export type FlagNames<D extends ModelDefinition> = Extract<D['input']['rows'][number], FlagRow>['name']
+
+/**
+ * The input an eval's `decode` and baselines receive for model `D`: the text for a model without flag rows, else the
+ * input as the data row holds it, text or `{ text, flags? }` with the declared flag names (SPEC.md section 11). A
+ * definition whose flag names are not known (`string`) gets `ModelInput`.
+ */
+export type EvalInput<D extends ModelDefinition = ModelDefinition> = [FlagNames<D>] extends [never]
+  ? string
+  : string extends FlagNames<D>
+    ? ModelInput
+    : string | { readonly text: string; readonly flags?: Readonly<Partial<Record<FlagNames<D>, readonly boolean[]>>> }
 
 export interface Token {
   readonly text: string
@@ -296,7 +326,11 @@ export interface ShipOptions {
   readonly files: readonly string[]
 }
 
-export interface EvalDefinition<Output = unknown, Input = string, Raw = unknown> {
+/**
+ * An eval definition. `defineEval(model, ...)` fills the type parameters from the model: `Output` is the result type,
+ * `Input` is `EvalInput<typeof model>`, `Raw` is `ModelOutput<typeof model>`.
+ */
+export interface EvalDefinition<Output = unknown, Input = ModelInput, Raw = unknown> {
   readonly sets: EvalSets
   readonly data: DatasetDefinition<Output>
   readonly train: TrainOptions
@@ -396,8 +430,10 @@ export interface Diagnostic {
   readonly line?: number
 }
 
-/** A run-time failure. */
-export type RunError = Diagnostic
+/** A run-time failure: a load error or a run error, always with a run code (`WEIGHTS_*` or `RUN_*`). */
+export interface RunError extends Diagnostic {
+  readonly code: RunCode
+}
 
 /** Run-time results never throw: `[error, undefined]` or `[undefined, data]`. */
 export type RunResult<Data> = readonly [error: RunError, data: undefined] | readonly [error: undefined, data: Data]
@@ -425,6 +461,14 @@ export interface TableRow<Id extends string = string> {
   readonly text: string
 }
 
+/**
+ * A WebGPU entry point: `navigator.gpu`, or `create([])` from the `webgpu` package in Node. Typed by the one method
+ * the runtime calls, so these declarations need no WebGPU or DOM types.
+ */
+export interface GpuEntryPoint {
+  requestAdapter(): Promise<object | null>
+}
+
 export interface LoadOptions<D extends ModelDefinition = ModelDefinition, Id extends string = string> {
   readonly backend: BackendRequest
   /**
@@ -433,7 +477,7 @@ export interface LoadOptions<D extends ModelDefinition = ModelDefinition, Id ext
    */
   readonly definition?: D
   /** A WebGPU entry point for hosts without `navigator.gpu`, such as Node with the `webgpu` package. */
-  readonly gpu?: GPU
+  readonly gpu?: GpuEntryPoint
   /**
    * Rows a retrieve head scores the input against, encoded once at load. Required for a retrieve head
    * (`RUN_TABLE_MISSING`), ignored by other heads. Its ids type the ranking `run` returns.
@@ -442,7 +486,7 @@ export interface LoadOptions<D extends ModelDefinition = ModelDefinition, Id ext
 }
 
 export interface AvailabilityOptions {
-  readonly gpu?: GPU
+  readonly gpu?: GpuEntryPoint
 }
 
 export interface Model<D extends ModelDefinition = ModelDefinition, Id extends string = string> {

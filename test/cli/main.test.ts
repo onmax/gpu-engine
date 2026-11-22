@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vite-plus/test'
 import { main } from '../../src/cli/main.ts'
 
@@ -30,6 +31,32 @@ describe('gpu-engine --help', () => {
   })
 })
 
+describe('gpu-engine --version', () => {
+  it.each(['--version', '-v'])('%s prints the package version and exits 0', async (flag) => {
+    const manifest: { readonly version: string } = JSON.parse(
+      readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+    )
+    const { code, out } = await cli(flag)
+    expect(code).toBe(0)
+    expect(out).toBe(manifest.version)
+  })
+})
+
+describe('--', () => {
+  it('ends the flags, so inspect takes text that starts with --', async () => {
+    const { code, out, err } = await cli('inspect', '--', '--help me')
+    expect(out).toBe('')
+    expect(code).toBe(1)
+    expect(err).toMatch(/^PROJECT_FILE_MISSING: /)
+  })
+
+  it('still counts the positionals after it', async () => {
+    const { code, err } = await cli('inspect', '--', 'a', '--b')
+    expect(code).toBe(1)
+    expect(err).toContain('CLI_FLAG_INVALID: `inspect` takes 1 argument(s), got 2')
+  })
+})
+
 describe('dispatch', () => {
   it.each([
     ['loop', '--log', 'hidden 12'],
@@ -38,6 +65,8 @@ describe('dispatch', () => {
     ['parity'],
     ['inspect', 'some input'],
     ['doctor', '--dir=models/demo'],
+    ['loop', '--log=--fail'],
+    ['inspect', '-3 pens'],
   ])('runs %j in the package folder, which reports PROJECT_FILE_MISSING without a model file', async (...argv) => {
     const { code, err } = await cli(...argv)
     expect(code).toBe(1)
@@ -67,6 +96,9 @@ describe('dispatch', () => {
     [['loop', '--fail', '--status', 'kept'], '--fail cannot be combined with --status'],
     [['loop', '--log', 'a', '--log', 'b'], '--log is given twice'],
     [['promote', '--verify', '--verify'], '--verify is given twice'],
+    [['loop', '--log', '--fail'], '--log needs a value <idea>, got the flag --fail'],
+    [['loop', '--log', '-h'], '--log needs a value <idea>, got the flag -h'],
+    [['new', 'demo', '--head', '--dir'], '--head needs a value <kind>, got the flag --dir'],
   ])('%j reports CLI_FLAG_INVALID', async (argv, message) => {
     const { code, err } = await cli(...argv)
     expect(code).toBe(1)

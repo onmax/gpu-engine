@@ -23,7 +23,7 @@ await model.destroy() // when the model is no longer needed
 | ------------ | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `backend`    | yes                  | `'auto'`, `'webgpu'` or `'cpu'`. There is no default; anything else is `RUN_BACKEND_UNAVAILABLE`                                                                                            |
 | `definition` | no                   | The model definition the weights were trained from. It types the result (the head's labels type the tags or the class) and must hash to the file's hash, else `WEIGHTS_DEFINITION_MISMATCH` |
-| `gpu`        | no                   | A WebGPU entry point for hosts without `navigator.gpu`. In Node it is `create([])` from the `webgpu` package; keep it referenced while the model lives                                      |
+| `gpu`        | no                   | A WebGPU entry point for hosts without `navigator.gpu`. In Node it is `create([])` from the `webgpu` package; keep it referenced while the model lives. Typed `GpuEntryPoint`               |
 | `table`      | for `retrieve` heads | The `{ id, text }` rows the model scores against, encoded once at load. Without it every `run` is `RUN_TABLE_MISSING`. Other heads ignore it                                                |
 
 `weights` is a `Uint8Array` or an `ArrayBuffer` in the [weights format](./weights-format.md). The file carries the definition, so nothing else is needed to run it.
@@ -40,7 +40,7 @@ A model that fails to load still resolves: every `run` returns the load error an
 - Runs may overlap: `Promise.all(inputs.map((input) => model.run(input)))` gives each input the result it gets alone. On WebGPU the runs share the model's buffers, so they go one at a time, in call order.
 - The decode step is yours: turn this output into your result in plain code. A model package's `src/decode.ts` holds it, and its `src/index.ts` wraps `loadModel` and the decode into `load({ backend, gpu? })` with `run(text)`.
 
-An error is a diagnostic: `{ code, message, why, fix }`. Run-time codes:
+An error is a diagnostic: `{ code, message, why, fix }`. Its type is `RunError`, whose `code` is a `RunCode`, one of the codes below; any other failure inside a run is `RUN_FAILED`, its message starting with the original code. Run-time codes:
 
 | Code                          | When                                                                        |
 | ----------------------------- | --------------------------------------------------------------------------- |
@@ -55,6 +55,12 @@ An error is a diagnostic: `{ code, message, why, fix }`. Run-time codes:
 | `RUN_FAILED`                  | Any other failure inside a backend                                          |
 
 [diagnostics.md](./diagnostics.md) has the why and fix of each.
+
+## Types
+
+`gpu-engine` exports the types a model file, an eval file and an app use, by name: the definition and builder types, the eval types (`EvalDefinition`, `EvalInput`, `Example`, `TrainOptions`, ...) and the runtime types (`LoadOptions`, `Model`, `ModelInput`, `ModelOutput`, `RunResult`, `RunError`, `RunCode`, `Inspection`, `GpuEntryPoint`, ...). The plan, weights file, training and harness file types (`ModelPlan`, `WeightsFile`, `Project`, `TriesRow`, `Report`, `ParityFile`, ...) come from `gpu-engine/harness`.
+
+`GpuEntryPoint` is `{ requestAdapter(): Promise<object | null> }`, the one method the runtime calls on `navigator.gpu` or the `webgpu` package's `create([])`. The declarations name no WebGPU or DOM type, so an app compiled with `lib: ["es2023"]`, no `@webgpu/types` and `skipLibCheck: false` typechecks against them.
 
 ## Destroy
 

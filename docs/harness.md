@@ -8,7 +8,7 @@ The harness takes a model from definition to release: data, training, the dev lo
 
 ```
 <name>.model.ts     defineModel: input, net, head, quant, budgets
-<name>.eval.ts      defineEval: sets, data, train, metric, decode, baselines, gate, parity, ship
+<name>.eval.ts      defineEval(model, ...): sets, data, train, decode, metric, baselines, gate, parity, ship
 src/decode.ts       your decode step, shared by the eval and the shipped entry
 src/index.ts        the shipped entry: load({ backend, gpu? }), then run(text), inspect() and destroy()
 src/weights.ts      the promoted weights as lowercase hex, written by promote
@@ -31,12 +31,18 @@ The CLI loads the two files with Node's own type stripping, so they use erasable
 Nothing in `defineEval` has a default: the data, the training run, the gate and parity are always written out.
 
 ```ts
-export default defineEval({
+import model from './my-model.model.ts'
+
+export default defineEval(model, {
   sets: { train: 'data/train/*.jsonl', dev: 'data/dev/*.jsonl', test: sealed('data/test/*.jsonl') },
-  data: defineDataset({ seed: 1, minSize: { train: 600, dev: 120, test: 120 }, generate: { train, dev, test } }),
+  data: defineDataset<Result>({
+    seed: 1,
+    minSize: { train: 600, dev: 120, test: 120 },
+    generate: { train, dev, test },
+  }),
   train: { seeds: [1, 2], epochs: 12, batch: 16, learningRate: 0.02, warmup: 0.1, budgetSeconds: 30 },
-  metric: (pred, gold) => (pred.count === gold.count && pred.item === gold.item ? 1 : 0),
   decode,
+  metric: (pred, gold) => (pred.count === gold.count && pred.item === gold.item ? 1 : 0),
   baselines: { rules },
   gate: { floors: 'promoted', noise: 0.03 },
   parity: { tolerance: 1e-3 },
@@ -44,6 +50,7 @@ export default defineEval({
 })
 ```
 
+- The model comes first, so the eval needs no type arguments: `decode` gets the head output the model's head gives (`ModelOutput<typeof model>`) and the input (`EvalInput<typeof model>`, the text for a model without flag rows), and what it returns types `metric` and the baselines. Without `decode` the result is the head output. Write `decode` before `metric`: TypeScript infers the result from the first of them it reads. `defineEval({ ... })` without the model is `DEFINE_EVAL_MODEL`.
 - `sets` must point inside `data/train/`, `data/dev/` and `data/test/` (`DEFINE_SET_FOLDER`). The test set is wrapped in `sealed(...)`, the only place code may name its folder.
 - `train.seeds` run one after another; the budget `budgetSeconds` is split across them. A `retrieve` head also needs `train.negatives`.
 - `baselines` are plain functions from input to result, scored beside the model. Write at least one rule baseline: a model that does not beat it is not worth its bytes.

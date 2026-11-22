@@ -125,7 +125,7 @@ Flags. A model input is `string | { text, flags? }`. `flags` maps a declared fla
 
 Truncation. `featurize(input, value)` returns `{ count, slots, rows }` with `count = min(token count, max)` and `rows` an `Int32Array` of `count * slots`, where `rows[t * slots + s]` is slot `s` of token `t`. Tokens after the first `max` get no rows and no output. Empty text gives `count = 0`.
 
-Definition checks. `rowLayout` throws `DEFINE_FEATURE_ROW` when the input is not an object of kind `tokens`, `max` is not a positive integer, `rows` is empty, a row has an unknown kind, `buckets` is not a positive integer, `k` is not an integer from 1 to `buckets`, a flag name is empty, there is more than one shape row, or two flag rows share a name. The builders return plain objects; the check runs wherever a layout is built, which includes `defineModel`.
+Definition checks. `rowLayout` throws `DEFINE_FEATURE_ROW` when the input is not an object of kind `tokens`, `max` is not a positive integer, `rows` is empty, a row has an unknown kind, `buckets` is not a positive integer, `k` is not an integer from 1 to `buckets`, a flag name is empty, there is more than one shape row, or two flag rows share a name. The builders return plain objects; the check runs wherever a layout is built, which includes `defineModel`. Their types keep what the arguments say: `features.flag(name)` keeps `name` as a literal type and `features.tokens` keeps its list of rows, so `defineEval` can tell whether a model declares flag rows (section 11).
 
 #### Seeded random numbers
 
@@ -356,7 +356,7 @@ A score table has one column per named set (one file is one set, named after the
 
 1. The level 1 scan (section 7). Any finding is printed and the loop exits 1.
 2. The data step (Datasets), after `--regenerate` rewrote its sets. Any diagnostic, `DATA_GENERATOR_CHANGED` included, is printed and the loop exits 1 before training.
-3. Training on every train set together, with the dev score as the trainer's dev scorer, so each seed's `best` checkpoint is the one with the best dev score.
+3. Training on every train set together, with the dev score as the trainer's dev scorer, so each seed's `best` checkpoint is the one with the best dev score. When a seed finishes, the loop prints one progress line for it: `train: seed <seed> done (<i>/<n>), best dev <score> at epoch <epoch>, <steps> steps, <seconds> s, stopped by epochs|budget`.
 4. The candidate is written to `.gpu-engine/`, replacing the last one: `candidate.bin` (the weights file of the chosen checkpoint, the best checkpoint of the best seed), `candidate.json`, and `checkpoints/seed-<seed>-best.bin` and `checkpoints/seed-<seed>-last.bin` for every seed. `candidate.json` holds `{ at, commit, dirty, definition, data, seeds, seed, checkpoint, steps, trainSeconds, stoppedBy, devBySeed, dev, devScore, devSpread, brotliBytes, macsPerToken }`, with `data` the SHA-256 of every train, dev and test file from `data.lock.json`, plus a `table` entry with the table's SHA-256 for a `retrieve` head, and `dev` the dev score table. `promote` refuses a candidate whose definition hash or data hashes, the table's included, no longer match (`PROMOTE_CANDIDATE_STALE`); the hashes are compared file by file, so the order of the keys in `candidate.json` does not matter. A `candidate.json` that does not parse or lacks a field is `PROJECT_STATE_INVALID`, and running `loop` again replaces it.
 5. The dev table and the gate lines are printed.
 6. One row is appended to `tries.jsonl`.
@@ -660,6 +660,8 @@ await model.destroy() // frees the GPU buffers and device
 
 - `loadModel(weights, { backend, definition?, gpu?, table? })` never rejects. `weights` is a `Uint8Array` or an `ArrayBuffer`; anything else is `WEIGHTS_FORMAT_INVALID`. The file carries its definition, so nothing else is needed to run it. A file the reader rejects returns `WEIGHTS_FORMAT_INVALID`, `WEIGHTS_VERSION_UNSUPPORTED` or `WEIGHTS_DEFINITION_MISMATCH`.
 - `definition` types the result: a tag head's labels type the tags, a pooled class head's labels type the class. Its hash MUST equal the hash in the file, else `WEIGHTS_DEFINITION_MISMATCH`. Budgets are not part of the hash.
+- `gpu` is a WebGPU entry point: `navigator.gpu`, or `create([])` from the `webgpu` package in Node. The public types declare it as `GpuEntryPoint`, a structural interface with only `requestAdapter`, so the declarations of `gpu-engine` name no WebGPU or DOM type, and a project compiled with `lib: ["es2023"]`, no `@webgpu/types` and `skipLibCheck: false` typechecks against them.
+- Every error `run` returns, and every load error, has a run code: `WEIGHTS_FORMAT_INVALID`, `WEIGHTS_VERSION_UNSUPPORTED`, `WEIGHTS_DEFINITION_MISMATCH` or a `RUN_*` code. `RunError['code']` is that union, `RunCode`. A weights file whose own definition fails a definition check (`DEFINE_*`) does not load and returns `WEIGHTS_FORMAT_INVALID`; any other code thrown inside a run becomes `RUN_FAILED`, its message starting with the original code.
 - There is no default backend. A missing or unknown `backend` is `RUN_BACKEND_UNAVAILABLE`.
 - A model that failed to load still resolves. Every `run` returns the load error, and `inspect()` names it in `reason`.
 - `run(input)` returns `[error, undefined]` or `[undefined, data]` and never throws. An input that is not a string or a `{ text, flags }` object, an undeclared flag, or a flag list without one boolean per token is `RUN_INPUT_INVALID`. Empty text runs and gives an empty result. Text longer than `input.max` tokens runs on its first `max` tokens; the tokens after them get no output. Any other failure inside the backend is `RUN_FAILED`.
@@ -728,10 +730,12 @@ This is the API as built. The reference for each part is in `docs/`: `docs/runti
 
 The package has two entry points:
 
-| Entry                | Where it runs   | What it holds                                                                                                                                                                                                                                                                           |
-| -------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `gpu-engine`         | Browser or Node | `defineModel`, `defineEval`, `defineDataset`, the builders, `tokenize`, `loadModel`, `availability`, `GpuEngineError`, the types                                                                                                                                                        |
-| `gpu-engine/harness` | Node only       | The commands (`runNew`, `runLoop`, `runPromote`, `runParity`, `runInspect`, `runDoctor`), `loadProject`, `train`, `plan`, `forward`, the weights format (`encode`, `decode`, `dequantize`, `toWeightsFile`), the diagnostic registry and the `MODEL_CARD.md` and `RESULTS.md` renderers |
+| Entry                | Where it runs   | What it holds                                                                                                                                                                                                                                                                                               |
+| -------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gpu-engine`         | Browser or Node | `defineModel`, `defineEval`, `defineDataset`, the builders, `tokenize`, `loadModel`, `availability`, `GpuEngineError`, and the types a model file, an eval file and an app use (below)                                                                                                                      |
+| `gpu-engine/harness` | Node only       | The commands (`runNew`, `runLoop`, `runPromote`, `runParity`, `runInspect`, `runDoctor`), `loadProject`, `train`, `plan`, `forward`, the weights format (`encode`, `decode`, `dequantize`, `toWeightsFile`), the diagnostic registry, the `MODEL_CARD.md` and `RESULTS.md` renderers, and the harness types |
+
+`gpu-engine` exports a fixed list of types, written out in `src/index.ts`: the definition (`ModelDefinition`, `TokensInput`, `FeatureRow`, `ShapeRow`, `HashRow`, `FlagRow`, `Layer`, `LayerKind`, `EmbedLayer`, `ConvLayer`, `BiScanLayer`, `DenseLayer`, `Activation`, `Head`, `HeadKind`, `TagHead`, `PooledClassHead`, `PooledValuesHead`, `RetrieveHead`, `Int6Quantization`, `Budgets`), the eval (`EvalDefinition`, `EvalInput`, `EvalSets`, `SealedSet`, `SetKind`, `DatasetDefinition`, `DatasetGenerator`, `Example`, `Gold`, `Random`, `TrainOptions`, `EvalGate`, `ParityOptions`, `ShipOptions`) and the runtime (`ModelInput`, `ModelOutput`, `HeadOutput`, `RetrieveMatch`, `TableRow`, `Token`, `LoadOptions`, `AvailabilityOptions`, `GpuEntryPoint`, `Model`, `RunResult`, `RunError`, `RunCode`, `Diagnostic`, `DiagnosticCode`, `Inspection`, `Availability`, `Backend`, `BackendRequest`). The types of the plan, the weights file, training and the harness files (`ModelPlan`, `CanonicalDefinition`, `WeightsFile`, `TrainResult`, `Project`, `CommandContext`, `TriesRow`, `ReadsRow`, `Report`, `ParityFile` and the rest) come from `gpu-engine/harness` only.
 
 Nothing reachable from `gpu-engine` (`src/index.ts`) imports a `node:` module or another package: every runtime import uses a literal relative path inside `src/`, and `test/dependencies.test.ts` walks the graph to check it. That code is bundled into every shipped model and counts toward its `ship.brotliBytes`. The harness, the trainer and the CLI run only in Node, on the machine that trains, and MAY import the packages listed in `dependencies`. The package needs Node 24 or later (`engines.node`), and a Node built-in, such as `fs.glob`, comes before a package. The `gpu-engine` executable is the CLI below.
 
@@ -750,8 +754,9 @@ export default defineModel({
 
 // my-model.eval.ts
 import { defineDataset, defineEval, sealed } from 'gpu-engine'
+import model from './my-model.model.ts'
 
-export default defineEval({
+export default defineEval(model, {
   sets: { train: 'data/train/*.jsonl', dev: 'data/dev/*.jsonl', test: sealed('data/test/*.jsonl') },
   data: defineDataset({
     seed: 1,
@@ -759,8 +764,8 @@ export default defineEval({
     generate: { train, dev, test }, // optional: seeded generators, each (random) => examples
   }),
   train: { seeds: [1, 2, 3], epochs: 20, batch: 32, learningRate: 0.01, warmup: 0.1, budgetSeconds: 40 }, // retrieve: also negatives
-  metric: (pred, gold) => exactMatch(pred, gold),
   decode: (raw, input) => toResult(raw, input), // optional: head output to your typed result
+  metric: (pred, gold) => exactMatch(pred, gold),
   baselines: { rules },
   gate: { floors: 'promoted', noise: 0.05 },
   parity: { tolerance: 1e-3 },
@@ -777,6 +782,8 @@ await model.destroy() // frees the GPU buffers and device; later runs return RUN
 
 Nothing in `defineEval` is defaulted: training, the gate and parity are always written out.
 
+- `defineEval(model, definition)` takes the model definition first, the model file's default export, and types the eval from it, so an eval file writes no type arguments. `decode` receives `ModelOutput<typeof model>`, the head output: the tag labels per token, one pooled label, the pooled values or a retrieve ranking. The input that `decode` and each baseline receive is `EvalInput<typeof model>`: `string` for a model without flag rows, else `string | { text, flags? }` with the declared flag names. The result type is what `decode` returns, or the head output without `decode`, and it types `metric` and each baseline; TypeScript reads an inline `decode` before an inline `metric` only when it comes first, so `decode` is written before `metric`. It returns `definition` unchanged after its checks; a first argument that is not a model definition, or a missing second one (the form without the model), is `DEFINE_EVAL_MODEL`. `loadProject` calls it again with the model file's default export.
+- For a model without flag rows the harness hands `decode` and the baselines the row's text, so a row written as `{ "input": { "text": ... } }` reaches them as a string; for a model with flag rows they get the input as the row holds it.
 - `sets` MUST point inside `data/train/`, `data/dev/` and `data/test/`; any other folder throws `DEFINE_SET_FOLDER` at define time. A set path is written in normal form: no `.` or `..` segment, no empty segment and no leading `./`, so `data/train/../test/*.jsonl` is `DEFINE_SET_FOLDER`. One file is one named set. `table` MUST be a relative path inside the package that points outside those three folders once normalised (POSIX `normalize`, so `./data/test/main.jsonl` and `data/dev/../test/main.jsonl` count as `data/test/`), also `DEFINE_SET_FOLDER`. Set patterns support only `*` and `?` as wildcards; all other filename characters are literal. Wildcards MAY appear in the file name only, a wildcard in the folder is `DEFINE_SET_FOLDER`, and a wildcard does not match a leading `.`. Listing a folder reads names only and opens no file, so it is allowed on the test folder. A folder that holds any file, a dotfile included, counts as written for the data step.
 - A data row is one JSON object per line: `{ "input": text | { text, flags }, "gold": tags[] | label | number[] | rowId[], "expect"?: result, "group"?: string, "vocab"?: string[] }`. `rowId[]` is the ids of the table rows that answer a `retrieve` input. `flags` holds one boolean per token for each declared flag row. `group` and `vocab` feed the group and vocabulary checks (section 7).
 - Scores sit in one table per set: the model is `metric(decode(model(input)), expect ?? decode(gold))`, each baseline is `metric(baseline(input), ...)`, and the oracle is `metric(decode(gold), ...)`, the ceiling the decode step allows.
@@ -796,6 +803,8 @@ gpu-engine parity                      # trainer = CPU = WGSL
 gpu-engine inspect "some input text"   # tokens, features, tags, decoded result, backend
 gpu-engine doctor                      # diagnostic codes, each with a fix
 ```
+
+`gpu-engine --version` (or `-v`) prints the package version and exits 0. An argument that starts with `--`, and `-h`, is a flag; every argument after a lone `--` is a positional, so `gpu-engine inspect -- "--help me"` inspects that text. A flag that takes a value takes the next argument or the text after `=`; a next argument that would itself be a flag (`--...` or `-h`) is `CLI_FLAG_INVALID`, so `loop --log --fail` never logs `--fail` as the idea, and `--log=--fail` does.
 
 Every command takes `--dir <path>`; `docs/cli.md` lists every flag. A flag the command would ignore or cannot combine is `CLI_FLAG_INVALID`, and nothing runs: `promote --verify` with `--seal` or `--key-out`, `promote --scan` with `--verify`, `--seal` or `--key-out`, `--key-out` without `--seal`, `loop --set` without `--fail`, `loop --fail` with `--log` or `--status`, `loop --mark` with any flag but `--dir`, and a flag given twice.
 
@@ -843,7 +852,7 @@ API style rules:
 | `package.json`, `tsconfig.json`, `.gitignore` | `private`, no `dependencies`, `gpu-engine` as the only devDependency at the version that wrote it, and the `build` script; `.gitignore` holds `node_modules`, `dist` and `.gpu-engine` |
 | `data/table.jsonl`, `src/table.ts`            | `retrieve` only: the table rows, and the same rows as a module for the shipped entry, which the build rewrites from the JSONL                                                          |
 
-It writes no data: the generators run on the first `loop`. Each starter's three sets use their own sentence frames as `group` and their own words as `vocab`, so the generated data passes every section 7 check, and a fresh package passes `doctor` and `loop`. `webgpu` is not a devDependency; `parity` names it in its fix when it is missing.
+It writes no data and no data folder: the generators run on the first `loop`, which writes `data/train/`, `data/dev/` and `data/test/`. It then prints the steps that work from there: `cd` into the package, install gpu-engine, `npx gpu-engine doctor` and `npx gpu-engine loop --log "starter"`. While gpu-engine's own `package.json` is `private` (not yet on npm), the install step is `npm install --save-dev <path>/gpu-engine-<version>.tgz` with a note that `npm pack` in a gpu-engine checkout writes that file, since a plain `npm install` would fetch the name's placeholder from the registry; once the package is public it is `npm install`. Each starter's three sets use their own sentence frames as `group` and their own words as `vocab`, so the generated data passes every section 7 check, and a fresh package passes `doctor` and `loop`. `webgpu` is not a devDependency; `parity` names it in its fix when it is missing.
 
 npm drops `.gitignore` from a packed folder, so the templates hold it as `gitignore`, and `.github`, `package.json` and `tsconfig.json` as `github`, `package.template.json` and `tsconfig.template.json`, so they do not act on gpu-engine's own tools; `new` renames them on write. The model name must match `^[a-z][a-z0-9-]{0,63}$`, since it names the package, the files and the weights, else `NEW_NAME_INVALID`. `new` never overwrites: a target folder that holds any file is `NEW_TARGET_EXISTS`.
 

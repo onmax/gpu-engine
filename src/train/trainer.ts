@@ -363,13 +363,15 @@ async function runSeed(context: RunContext, seed: number, deadline: number): Pro
 /**
  * Trains every seed in turn inside the wall-clock budget and returns the best dev checkpoint of the best seed,
  * quantized when the definition has `quant`. `score` judges weights on dev, higher is better; it defaults to minus the
- * mean quantized dev loss. A retrieve head needs `data.table` and `options.negatives`.
+ * mean quantized dev loss. A retrieve head needs `data.table` and `options.negatives`. `onSeed` is called with each
+ * seed's run as it finishes, its index in `options.seeds` and the seed count.
  */
 export async function train(
   definition: ModelDefinition,
   data: TrainData,
   options: TrainOptions,
   score?: DevScorer,
+  onSeed?: (run: SeedRun, index: number, count: number) => void,
 ): Promise<TrainResult> {
   const started = performance.now()
   const modelPlan = plan(definition)
@@ -390,7 +392,9 @@ export async function train(
     // Each seed gets an equal share of what is left, so time a seed leaves unused passes to the next.
     const now = performance.now()
     const deadline = now + (budgetEnd - now) / (options.seeds.length - index)
-    runs.push(await runSeed(context, seed, deadline))
+    const run = await runSeed(context, seed, deadline)
+    runs.push(run)
+    onSeed?.(run, index, options.seeds.length)
   }
 
   let chosen = runs[0]

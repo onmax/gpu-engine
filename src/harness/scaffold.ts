@@ -50,11 +50,26 @@ function outputPath(template: string, name: string): string {
   return [renamed.get(first) ?? first, ...rest].join('/').replaceAll(NAME, name)
 }
 
-async function versionRange(root: string): Promise<string> {
+interface EngineManifest {
+  readonly version: string
+  /** True while gpu-engine is not on npm (`"private": true` in its package.json). */
+  readonly unpublished: boolean
+}
+
+async function engineManifest(root: string = packageRoot()): Promise<EngineManifest> {
   const manifest: unknown = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
-  const version =
-    typeof manifest === 'object' && manifest !== null && 'version' in manifest ? String(manifest.version) : '0.0.0'
-  return `^${version}`
+  if (typeof manifest !== 'object' || manifest === null) return { version: '0.0.0', unpublished: true }
+  const version = 'version' in manifest ? String(manifest.version) : '0.0.0'
+  return { version, unpublished: 'private' in manifest && manifest.private === true }
+}
+
+/** The installed gpu-engine version, from its package.json. `gpu-engine --version` prints it. */
+export async function engineVersion(): Promise<string> {
+  return (await engineManifest()).version
+}
+
+async function versionRange(root: string): Promise<string> {
+  return `^${(await engineManifest(root)).version}`
 }
 
 /**
@@ -104,11 +119,20 @@ export async function runNew(ctx: CommandContext): Promise<number> {
   if (!isHeadKind(head)) throw engineError('CLI_FLAG_INVALID', `--head must be one of ${headKinds.join(', ')}`)
   const target = resolve(ctx.dir, name)
   const written = await scaffold(target, name, head)
+  const { version, unpublished } = await engineManifest()
   ctx.print(`created ${target} with a ${head} head (${written.length} files)`)
   ctx.print('next:')
   ctx.print(`  cd ${target}`)
-  ctx.print('  npm install')
+  if (unpublished) {
+    // A plain `npm install` would fetch the registry's placeholder under this name, not this build.
+    ctx.print(`  npm install --save-dev <path>/gpu-engine-${version}.tgz`)
+    ctx.print(
+      `    (gpu-engine ${version} is not on npm yet: run \`npm pack\` in a gpu-engine checkout to write that file)`,
+    )
+  } else {
+    ctx.print('  npm install')
+  }
   ctx.print('  npx gpu-engine doctor')
-  ctx.print('  npx gpu-engine loop --log "starter"')
+  ctx.print('  npx gpu-engine loop --log "starter"   (the first loop writes data/train, data/dev and data/test)')
   return 0
 }

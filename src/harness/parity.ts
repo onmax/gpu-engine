@@ -14,18 +14,9 @@ import { forward } from '../kit/forward.ts'
 import { plan as planOf } from '../kit/plan.ts'
 import { decode, dequantize } from '../kit/weights.ts'
 import { loadModel, runLogits } from '../runtime/load.ts'
-import type {
-  CommandContext,
-  Diagnostic,
-  EvalDefinition,
-  ModelInput,
-  ParityFile,
-  Project,
-  Report,
-  RunError,
-} from '../types.ts'
+import type { CommandContext, Diagnostic, ModelInput, ParityFile, Project, Report, RunError } from '../types.ts'
 import { setPattern } from './dataset.ts'
-import { scoringTable } from './evaluate.ts'
+import { evalInput, scoringTable } from './evaluate.ts'
 import { listSetFiles, readExamples } from './io.ts'
 import { loadProject } from './project.ts'
 import {
@@ -172,14 +163,6 @@ function sameResult(a: unknown, b: unknown, tolerance: number): boolean {
   return Object.is(a, b)
 }
 
-/**
- * A user's decode is typed for their own input, and parity hands it each fixture's input as the row holds it: text,
- * or `{ text, flags }` for a model with flag rows (as evaluate.ts does).
- */
-function takesRowInputs(evaluation: EvalDefinition): evaluation is EvalDefinition<unknown, ModelInput> {
-  return typeof evaluation.metric === 'function'
-}
-
 function bitwiseEqual(a: Float32Array, b: Float32Array): boolean {
   if (a.length !== b.length) return false
   const left = new Uint32Array(a.buffer, a.byteOffset, a.length)
@@ -212,7 +195,9 @@ export async function compareParity(
   gpuBytes: Uint8Array = bytes,
 ): Promise<ParityComparison> {
   const { tolerance } = subject.evaluation.parity
-  const userDecode = takesRowInputs(subject.evaluation) ? subject.evaluation.decode : undefined
+  // decode gets each fixture's input as evaluate.ts hands it: the text for a model without flag rows.
+  const userDecode = subject.evaluation.decode
+  const input = evalInput(subject.model)
   const modelPlan = planOf(subject.model)
   const weights = dequantize(decode(bytes), modelPlan)
   const encoded = scoringTable(subject, modelPlan, weights)
@@ -259,7 +244,7 @@ export async function compareParity(
     if (cpuRunError) runFailed('the CPU runtime', fixture, cpuRunError)
     const [gpuRunError, gpuOut] = await gpu.run(fixture.input)
     if (gpuRunError) runFailed('the WebGPU runtime', fixture, gpuRunError)
-    const decoded = (output: unknown) => (userDecode === undefined ? output : userDecode(output, fixture.input))
+    const decoded = (output: unknown) => (userDecode === undefined ? output : userDecode(output, input(fixture.input)))
     if (!sameResult(decoded(cpuOut), decoded(gpuOut), tolerance)) {
       decodeDiffers++
       firstDecode ??= fixture.label

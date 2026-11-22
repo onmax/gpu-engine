@@ -3,7 +3,8 @@
 // sets share an input. Gold is the id of the copied row.
 import { readFileSync } from 'node:fs'
 import { defineDataset, defineEval, sealed, tokenize } from 'gpu-engine'
-import type { Example, Random, RetrieveMatch } from 'gpu-engine'
+import type { Example, Random } from 'gpu-engine'
+import model from './retrieve.model.ts'
 
 const table: { id: string; text: string }[] = readFileSync(new URL('data/table.jsonl', import.meta.url), 'utf8')
   .split('\n')
@@ -41,7 +42,7 @@ function overlap(input: string): string {
   return best
 }
 
-export default defineEval<string, string, readonly RetrieveMatch[]>({
+export default defineEval(model, {
   sets: { train: 'data/train/*.jsonl', dev: 'data/dev/*.jsonl', test: sealed('data/test/*.jsonl') },
   data: defineDataset<string>({
     seed: 3,
@@ -53,8 +54,8 @@ export default defineEval<string, string, readonly RetrieveMatch[]>({
     },
   }),
   train: { seeds: [1], epochs: 25, batch: 8, learningRate: 0.02, warmup: 0.1, budgetSeconds: 20, negatives: 6 },
-  metric: (pred, gold) => (pred === gold ? 1 : 0),
   decode: (raw) => raw[0]?.id ?? '',
+  metric: (pred, gold) => (pred === gold ? 1 : 0),
   baselines: { overlap },
   gate: { floors: 'promoted', noise: 0.05 },
   parity: { tolerance: 1e-3 },

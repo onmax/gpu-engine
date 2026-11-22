@@ -5,7 +5,7 @@ description: Build, tune, evaluate and ship a tiny gpu-engine model package. Use
 
 # gpu-engine
 
-A model package holds one tiny model: `<name>.model.ts` (input, `net`, head, budgets), `<name>.eval.ts` (data, training, metric, decode, baselines, gate), `src/decode.ts` (your decode step) and three data sets. You find the layout by trying: change one thing, run `loop`, read the dev score, keep or revert. `promote` measures the result once on the sealed test set.
+A model package holds one tiny model: `<name>.model.ts` (input, `net`, head, budgets), `<name>.eval.ts` (`defineEval(model, { ... })`: data, training, decode, metric, baselines, gate), `src/decode.ts` (your decode step) and three data sets. The eval takes the model first and infers every type from it and from `decode`, so it needs no type arguments; keep `decode` before `metric`. You find the layout by trying: change one thing, run `loop`, read the dev score, keep or revert. `promote` measures the result once on the sealed test set.
 
 The package's `SPEC.md` says what this model is for; read it first. The library's docs are in `node_modules/gpu-engine/docs/`: `layers.md` (what each layer costs and when it helps), `harness.md`, `cli.md`, `runtime.md`, `sealed-test-set.md`, `diagnostics.md` (every code with its fix).
 

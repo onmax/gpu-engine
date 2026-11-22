@@ -98,6 +98,13 @@ describe('gpu-engine loop', () => {
     expect(out).toContain('nothing promoted yet (noise 0.050, seed spread 0.000)')
     expect(out).toMatch(/^pass {2}budget bytes: weights \d+ Brotli bytes <= budgets\.brotliBytes 4000$/mu)
     expect(out).toContain('pass  data: 3 files match data.lock.json')
+    // One progress line per finished seed, before the dev table.
+    const progress = out.split('\n').filter((line) => line.startsWith('train: seed '))
+    expect(progress).toHaveLength(1)
+    expect(progress[0]).toMatch(
+      /^train: seed 1 done \(1\/1\), best dev \d\.\d{3} at epoch \d+, \d+ steps, \d+\.\d s, stopped by (epochs|budget)$/u,
+    )
+    expect(out.indexOf('train: seed 1 done')).toBeLessThan(out.search(/^dev +main/mu))
 
     const tries = await jsonLines(join(dir, 'tries.jsonl'))
     expect(tries).toHaveLength(1)

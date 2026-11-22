@@ -5,6 +5,7 @@ import { defineDataset, defineEval, sealed, tokenize } from 'gpu-engine'
 import type { Example, Random } from 'gpu-engine'
 import { decode } from './src/decode.ts'
 import type { Result, Tag } from './src/decode.ts'
+import model from './unit-phrases.model.ts'
 
 /** Frame name to frame. `{amount}`, `{from}` and `{to}` are slots; every other word is tagged `none`. */
 type Frames = Readonly<Record<string, string>>
@@ -126,7 +127,7 @@ function rules(input: string): Result {
   return { amount: number === null ? null : Number(number[0].replaceAll(',', '')), from, to }
 }
 
-export default defineEval<Result, string, readonly Tag[]>({
+export default defineEval(model, {
   sets: { train: 'data/train/*.jsonl', dev: 'data/dev/*.jsonl', test: sealed('data/test/*.jsonl') },
   data: defineDataset<Result>({
     seed: 1,

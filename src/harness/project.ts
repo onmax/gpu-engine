@@ -85,7 +85,9 @@ export async function loadProject(dir: string): Promise<Project> {
   if (!isEvalDefinition(evaluation)) {
     throw engineError('PROJECT_EXPORT_INVALID', `${evalFile} does not default-export an eval definition`)
   }
-  const project = { dir: root, modelFile, evalFile, model: defineModel(model), evaluation: defineEval(evaluation) }
+  // defineEval returns its argument unchanged, so the checked export is kept as the harness types it.
+  defineEval(model, evaluation)
+  const project = { dir: root, modelFile, evalFile, model: defineModel(model), evaluation }
   const table = await readTable(project.model, project.evaluation, root)
   return table === undefined ? project : { ...project, table }
 }

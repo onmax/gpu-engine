@@ -5,6 +5,7 @@ import { defineDataset, defineEval, sealed, tokenize } from 'gpu-engine'
 import type { Example, Random } from 'gpu-engine'
 import { decode } from './src/decode.ts'
 import type { Result, Tag } from './src/decode.ts'
+import model from './NEW_MODEL_NAME.model.ts'
 
 type Frames = Readonly<Record<string, readonly string[]>>
 
@@ -57,7 +58,7 @@ function rules(input: string): Result {
   return { count: Number(words[at]), item: words[at + 1] ?? null }
 }
 
-export default defineEval<Result, string, readonly Tag[]>({
+export default defineEval(model, {
   sets: { train: 'data/train/*.jsonl', dev: 'data/dev/*.jsonl', test: sealed('data/test/*.jsonl') },
   data: defineDataset<Result>({
     seed: 1,
@@ -94,8 +95,8 @@ export default defineEval<Result, string, readonly Tag[]>({
     },
   }),
   train: { seeds: [1, 2], epochs: 12, batch: 16, learningRate: 0.02, warmup: 0.1, budgetSeconds: 30 },
-  metric: (pred, gold) => (pred.count === gold.count && pred.item === gold.item ? 1 : 0),
   decode,
+  metric: (pred, gold) => (pred.count === gold.count && pred.item === gold.item ? 1 : 0),
   baselines: { rules },
   gate: { floors: 'promoted', noise: 0.03 },
   parity: { tolerance: 1e-3 },

@@ -1,5 +1,8 @@
 // The Node entry (`gpu-engine/harness`): commands, training and the weights format for scripts and tools.
 
+export type * from '../types.ts'
+export type { DiagnosticCode } from '../errors.ts'
+export type { RunCode } from '../runtime-errors.ts'
 export type { TrainData } from '../train/trainer.ts'
 export type { SealedDigest } from './sealed.ts'
 export { diagnostic, diagnostics, engineError, formatDiagnostic, GpuEngineError } from '../errors.ts'

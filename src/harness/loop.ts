@@ -17,6 +17,7 @@ import type {
   ModelPlan,
   Project,
   ScoreTable,
+  SeedRun,
   SetKind,
   TrainResult,
 } from '../types.ts'
@@ -176,6 +177,12 @@ async function writeCandidate(
 
 const score = (value: number) => value.toFixed(3)
 
+/** The progress line `loop` prints as each seed finishes (SPEC.md section 6, Loop). */
+export function seedLine(seedRun: SeedRun, index: number, count: number): string {
+  const { seed, best, steps, seconds, stoppedBy } = seedRun
+  return `train: seed ${seed} done (${index + 1}/${count}), best dev ${score(best.dev)} at epoch ${best.epoch}, ${steps} steps, ${seconds.toFixed(1)} s, stopped by ${stoppedBy}`
+}
+
 /** The score table as printed: one column per set, rows for the model, each baseline and the oracle. */
 export function formatTable(split: string, table: ScoreTable, baselines: readonly string[]): string[] {
   const sets = Object.keys(table)
@@ -311,6 +318,7 @@ export async function runLoop(ctx: CommandContext): Promise<number> {
     { train: concat(step.examples.train), dev: concat(dev), ...(project.table ? { table: project.table } : {}) },
     options,
     (model) => meanScore(modelScores(project, model.plan, model.weights, dev)),
+    (seedRun, index, count) => ctx.print(seedLine(seedRun, index, count)),
   )
   const bytes = encode(toWeightsFile(result.plan, result.weights))
   const table = evaluate(project, result.weights, dev)
@@ -358,7 +366,6 @@ export async function runLoop(ctx: CommandContext): Promise<number> {
   ctx.print(
     `train: seeds ${options.seeds.join(', ')}; chose seed ${result.seed} (${result.checkpoint} checkpoint, ${result.steps} steps); ${seconds} s, stopped by ${result.stoppedBy}`,
   )
-  for (const [seed, value] of Object.entries(result.devBySeed)) ctx.print(`  seed ${seed}: best dev ${score(value)}`)
   ctx.print('')
   for (const line of formatTable('dev', table, Object.keys(project.evaluation.baselines))) ctx.print(line)
   ctx.print('')

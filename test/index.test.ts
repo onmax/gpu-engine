@@ -1,11 +1,14 @@
 import { describe, expect, expectTypeOf, it } from 'vite-plus/test'
 import type {
   EvalDefinition,
+  EvalInput,
   Model,
   ModelDefinition,
   ModelInput,
   ModelOutput,
   RetrieveMatch,
+  RunCode,
+  RunError,
   RunResult,
 } from '../src/index.ts'
 import {
@@ -123,27 +126,56 @@ describe('builders', () => {
 })
 
 describe('defineEval', () => {
+  type Tags = ('start' | 'inside' | 'none')[]
+  const model = defineModel(tagModel)
   const evaluation = {
-    sets: { train: 'data/train/*.jsonl', dev: 'data/dev/*.jsonl', test: { kind: 'sealed', path: 'data/test/*.jsonl' } },
+    sets: { train: 'data/train/*.jsonl', dev: 'data/dev/*.jsonl', test: sealed('data/test/*.jsonl') },
     data: { seed: 1, minSize: { train: 100, dev: 20, test: 20 } },
     train: { seeds: [1, 2, 3], epochs: 20, batch: 16, learningRate: 0.01, warmup: 0.1, budgetSeconds: 40 },
-    metric: (pred: string[], gold: string[]) => (pred.join() === gold.join() ? 1 : 0),
-    baselines: { rules: (input: string) => input.split(' ') },
+    metric: (pred: readonly string[], gold: readonly string[]) => (pred.join() === gold.join() ? 1 : 0),
+    baselines: { rules: (input: string): Tags => input.split(' ').map(() => 'none') },
     gate: { floors: 'promoted', noise: 0.05 },
     parity: { tolerance: 1e-3 },
   } as const
 
-  it('returns its argument unchanged', () => {
-    expect(defineEval(evaluation)).toBe(evaluation)
+  it('returns its second argument unchanged', () => {
+    expect(defineEval(model, evaluation)).toBe(evaluation)
   })
 
-  it('infers the output type from the metric', () => {
-    expectTypeOf(defineEval(evaluation)).toEqualTypeOf<EvalDefinition<string[]>>()
+  it('types the result as the head output when there is no decode', () => {
+    expectTypeOf(defineEval(model, evaluation)).toEqualTypeOf<EvalDefinition<Tags, string, Tags>>()
   })
 
-  it('types the decode step from the raw head output to the result', () => {
-    const decoded = defineEval({ ...evaluation, decode: (raw: readonly string[]) => raw.toSorted() })
-    expectTypeOf(decoded).toEqualTypeOf<EvalDefinition<string[], string, readonly string[]>>()
+  it('infers the raw head output, the input and the result from the model and decode, with no type arguments', () => {
+    const decoded = defineEval(model, {
+      ...evaluation,
+      decode: (raw, input) => ({ first: raw[0], input }),
+      metric: (pred, gold) => (pred.first === gold.first ? 1 : 0),
+      baselines: { rules: (input) => ({ first: 'none' as const, input }) },
+    })
+    type Result = { first: 'start' | 'inside' | 'none' | undefined; input: string }
+    expectTypeOf(decoded).toEqualTypeOf<EvalDefinition<Result, string, Tags>>()
+  })
+
+  it('types the input with the flag names a model declares', () => {
+    const flagged = defineModel({
+      ...tagModel,
+      input: f.tokens({ max: 64, rows: [f.shape(), f.flag({ name: 'unit' })] }),
+    })
+    expectTypeOf<EvalInput<typeof flagged>>().toEqualTypeOf<
+      string | { readonly text: string; readonly flags?: Readonly<Partial<Record<'unit', readonly boolean[]>>> }
+    >()
+    expectTypeOf<EvalInput<typeof model>>().toEqualTypeOf<string>()
+  })
+
+  it('throws DEFINE_EVAL_MODEL for the form without the model', () => {
+    // @ts-expect-error the model comes first
+    expect(() => defineEval(evaluation)).toThrow(
+      'DEFINE_EVAL_MODEL: the first argument of defineEval is not a model definition',
+    )
+    expect(() => Reflect.apply(defineEval, undefined, [model])).toThrow(
+      'DEFINE_EVAL_MODEL: defineEval has no eval definition after the model',
+    )
   })
 
   it.each([
@@ -151,7 +183,7 @@ describe('defineEval', () => {
     ['dev', { ...evaluation.sets, dev: 'bench/dev/*.jsonl' }],
     ['test', { ...evaluation.sets, test: { kind: 'sealed', path: 'bench/test/*.jsonl' } }],
   ] as const)('throws DEFINE_SET_FOLDER when %s is outside its folder', (set, sets) => {
-    const define = () => defineEval({ ...evaluation, sets })
+    const define = () => defineEval(model, { ...evaluation, sets })
     expect(define).toThrow(GpuEngineError)
     expect(define).toThrow(`DEFINE_SET_FOLDER: sets.${set}`)
   })
@@ -184,6 +216,23 @@ describe('loadModel', () => {
     const loose = () => loadModel(new Uint8Array(), { backend: 'cpu', definition: lookup, table: rows })
     expectTypeOf<Awaited<ReturnType<Awaited<ReturnType<typeof loose>>['run']>>>().toEqualTypeOf<
       RunResult<RetrieveMatch[]>
+    >()
+  })
+})
+
+describe('RunError', () => {
+  it('carries a run code only: the weights file codes and RUN_*', () => {
+    expectTypeOf<RunError['code']>().toEqualTypeOf<RunCode>()
+    expectTypeOf<RunCode>().toEqualTypeOf<
+      | 'WEIGHTS_FORMAT_INVALID'
+      | 'WEIGHTS_VERSION_UNSUPPORTED'
+      | 'WEIGHTS_DEFINITION_MISMATCH'
+      | 'RUN_BACKEND_UNAVAILABLE'
+      | 'RUN_GPU_FAILED'
+      | 'RUN_INPUT_INVALID'
+      | 'RUN_FAILED'
+      | 'RUN_MODEL_DESTROYED'
+      | 'RUN_TABLE_MISSING'
     >()
   })
 })

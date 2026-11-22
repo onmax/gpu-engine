@@ -4,10 +4,11 @@
 // has to itself (its groups) and with filler words each set has to itself (its vocab). Gold is the command's id.
 import { readFileSync } from 'node:fs'
 import { defineDataset, defineEval, sealed, tokenize } from 'gpu-engine'
-import type { Example, Random, RetrieveMatch, TableRow } from 'gpu-engine'
+import type { Example, Random, TableRow } from 'gpu-engine'
 import { aliases, synonyms } from './paraphrases.ts'
 import { decode } from './src/decode.ts'
 import type { Result } from './src/decode.ts'
+import model from './command-lookup.model.ts'
 
 type Frames = Readonly<Record<string, readonly string[]>>
 
@@ -94,7 +95,7 @@ function overlap(input: string): Result {
   return best
 }
 
-export default defineEval<Result, string, readonly RetrieveMatch[]>({
+export default defineEval(model, {
   sets: { train: 'data/train/*.jsonl', dev: 'data/dev/*.jsonl', test: sealed('data/test/*.jsonl') },
   data: defineDataset<Result>({
     seed: 7,

@@ -173,6 +173,23 @@ describe('gpu-engine new', () => {
     expect(existsSync(join(work, 'demo', 'demo.model.ts'))).toBe(false)
   })
 
+  it('prints next steps that work while gpu-engine is unpublished and promises no data folder', async () => {
+    const work = await tempDir()
+    const engine: { readonly version: string; readonly private?: boolean } = JSON.parse(
+      await readFile(join(repo, 'package.json'), 'utf8'),
+    )
+    const { code, out } = await cli(work, 'new', 'demo', '--head', 'tag')
+    expect(code).toBe(0)
+    expect(engine.private).toBe(true)
+    expect(out).toContain(`npm install --save-dev <path>/gpu-engine-${engine.version}.tgz`)
+    expect(out).toContain('`npm pack` in a gpu-engine checkout')
+    expect(out).not.toMatch(/^ {2}npm install$/mu)
+    expect(out).toContain('npx gpu-engine loop --log "starter"')
+    expect(existsSync(join(work, 'demo', 'data', 'train'))).toBe(false)
+    const help = await cli(work, '--help')
+    expect(help.out).not.toContain('data folders')
+  })
+
   it('writes into an empty folder and into --dir', async () => {
     const work = await tempDir()
     await mkdir(join(work, 'models', 'demo'), { recursive: true })

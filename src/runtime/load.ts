@@ -3,7 +3,7 @@
 // encodes its table once at load, the CPU scores the rows after the forward pass, and WebGPU runs the score step as a
 // tail op with the row vectors after the weights.
 
-import { diagnostic, engineError, GpuEngineError } from '../runtime-errors.ts'
+import { diagnostic, engineError, GpuEngineError, isRunCode } from '../runtime-errors.ts'
 import { headForwardOps } from '../heads/index.ts'
 import { scoreRows, scoreWgsl } from '../heads/retrieve.ts'
 import { featurize } from '../kit/featurize.ts'
@@ -17,6 +17,7 @@ import type {
   Availability,
   AvailabilityOptions,
   BackendRequest,
+  GpuEntryPoint,
   Head,
   HeadOutput,
   Inspection,
@@ -76,19 +77,38 @@ function describe(value: unknown): string {
   return typeof value
 }
 
-/** The diagnostic of a caught error. Codes thrown on purpose keep their code; anything else is `RUN_FAILED`. */
+/**
+ * The diagnostic of a caught error. A run code thrown on purpose keeps its code. A definition code means the weights
+ * file carries a definition that fails its checks, so the file is `WEIGHTS_FORMAT_INVALID`. Anything else is
+ * `RUN_FAILED`, its message naming the original code (SPEC.md section 9).
+ */
 function toRunError(error: unknown): RunError {
-  if (error instanceof GpuEngineError) return error.diagnostic
+  if (error instanceof GpuEngineError) {
+    const { code, message } = error.diagnostic
+    if (isRunCode(code)) return { ...error.diagnostic, code }
+    if (code.startsWith('DEFINE_')) {
+      return diagnostic('WEIGHTS_FORMAT_INVALID', `the definition in the file fails a check: ${code}: ${message}`)
+    }
+    return diagnostic('RUN_FAILED', `${code}: ${message}`)
+  }
   return diagnostic('RUN_FAILED', error instanceof Error ? error.message : String(error))
 }
 
+/**
+ * The public types name only `requestAdapter`, so the declarations need no WebGPU types. Any value with that method is
+ * taken as the host's WebGPU entry point, as `navigator.gpu` is.
+ */
+function isWebGpu(entry: GpuEntryPoint): entry is GPU {
+  return typeof entry.requestAdapter === 'function'
+}
+
 /** `options.gpu`, else `navigator.gpu` where the host has one. */
-function entryPoint(gpu: GPU | undefined): GPU | undefined {
-  if (gpu !== undefined) return gpu
+function entryPoint(gpu: GpuEntryPoint | undefined): GPU | undefined {
+  if (gpu !== undefined) return isWebGpu(gpu) ? gpu : undefined
   return typeof navigator === 'undefined' ? undefined : navigator.gpu
 }
 
-const NO_ENTRY_POINT = 'no `gpu` option was passed and `navigator.gpu` is undefined'
+const NO_ENTRY_POINT = 'no `gpu` option with a `requestAdapter` method was passed and `navigator.gpu` is undefined'
 
 function autoCpu(rule: string, detail: string): Availability {
   return { backend: 'cpu', reason: `auto chose cpu by the rule "${rule}": ${detail}` }
@@ -106,7 +126,7 @@ function checkRequest(request: unknown): RunResult<BackendRequest> {
 /** The backend a request runs on, with a WebGPU device when it needs one, or why it cannot run. */
 async function openBackend(
   request: BackendRequest,
-  gpu: GPU | undefined,
+  gpu: GpuEntryPoint | undefined,
   modelPlan: ModelPlan,
   weights: Float32Array,
   tail: WgslTail | undefined,
@@ -160,7 +180,7 @@ async function openBackend(
 }
 
 /** The `auto` choice before a model loads: only whether WebGPU can run here. */
-async function autoAvailability(gpu: GPU | undefined): Promise<Availability> {
+async function autoAvailability(gpu: GpuEntryPoint | undefined): Promise<Availability> {
   const entry = entryPoint(gpu)
   if (entry === undefined) return autoCpu('no WebGPU entry point', NO_ENTRY_POINT)
   let adapter: GPUAdapter | null

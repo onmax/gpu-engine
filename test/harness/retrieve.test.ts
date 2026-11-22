@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 import { defineEval } from '../../src/define.ts'
+import model from '../fixtures/project-retrieve/retrieve.model.ts'
 import { checkData, LOCK_FILE, lockText, parseLock, runDataStep } from '../../src/harness/dataset.ts'
 import { evaluate } from '../../src/harness/evaluate.ts'
 import { runLoop } from '../../src/harness/loop.ts'
@@ -176,7 +177,9 @@ describe('defineEval with a table', () => {
       gate: { floors: 'promoted', noise: 0 },
       parity: { tolerance: 1e-3 },
     } as const
-    expect(() => defineEval({ ...evaluation, table: 'data/train/table.jsonl' })).toThrow('DEFINE_SET_FOLDER: table')
-    expect(defineEval({ ...evaluation, table: 'data/table.jsonl' }).table).toBe('data/table.jsonl')
+    expect(() => defineEval(model, { ...evaluation, table: 'data/train/table.jsonl' })).toThrow(
+      'DEFINE_SET_FOLDER: table',
+    )
+    expect(defineEval(model, { ...evaluation, table: 'data/table.jsonl' }).table).toBe('data/table.jsonl')
   })
 })

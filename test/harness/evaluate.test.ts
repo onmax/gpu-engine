@@ -41,12 +41,36 @@ describe('evaluate', () => {
       ...project.evaluation,
       decode: (raw) => (Array.isArray(raw) ? raw.filter((tag) => tag === 'number').length : -1),
       metric: (pred, gold) => (pred === gold ? 1 : 0),
-      baselines: { two: () => 2, words: (input) => input.split(' ').length },
+      baselines: { two: () => 2, words: (input) => (typeof input === 'string' ? input.split(' ').length : -1) },
     }
     const custom: Project = { ...project, evaluation }
     const [first, second] = scoreExamples(custom, plan(custom.model), weights, 'main', examples)
     expect(first).toEqual({ model: 0, baselines: { two: 0, words: 0 }, oracle: 1, predicted: 4, reference: 1 })
     expect(second).toEqual({ model: 1, baselines: { two: 1, words: 1 }, oracle: 1, predicted: 2, reference: 2 })
+  })
+
+  it('hands decode and the baselines the text of a { text } row when the model has no flag rows', async () => {
+    const { project, weights } = await zeroModel()
+    const seen: unknown[] = []
+    const evaluation: EvalDefinition = {
+      ...project.evaluation,
+      decode: (_raw, input) => {
+        seen.push(input)
+        return 0
+      },
+      metric: () => 1,
+      baselines: {
+        text: (input) => {
+          seen.push(input)
+          return 0
+        },
+      },
+    }
+    scoreExamples({ ...project, evaluation }, plan(project.model), weights, 'main', [
+      { input: { text: '7 8' }, gold: ['number', 'number'] },
+    ])
+    expect(seen.length).toBeGreaterThan(0)
+    for (const input of seen) expect(input).toBe('7 8')
   })
 
   it('gives the trainer the same model scores as the table, and the dev score is their mean', async () => {
