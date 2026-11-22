@@ -72,6 +72,8 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ github.sha }}
+    secrets:
+      GPU_ENGINE_LEAK_PATTERN: ${{ secrets.GPU_ENGINE_LEAK_PATTERN }}
 
   release:
     if: |

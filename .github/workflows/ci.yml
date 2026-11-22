@@ -11,6 +11,10 @@ on:
         description: Git ref to verify
         required: false
         type: string
+    secrets:
+      GPU_ENGINE_LEAK_PATTERN:
+        description: The pattern `pnpm leak` checks for (scripts/leak.ts)
+        required: true
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.number || github.sha }}
@@ -31,8 +35,10 @@ jobs:
       # Mesa lavapipe, a software WebGPU adapter for Dawn: `pnpm milestones` runs M3 (test:gpu, parity) in this job.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
       - uses: ./.github/actions/setup-pnpm
-      # Names that must stay out of this repository
+      # Names that must stay out of this repository. The pattern lives in a secret, never in the repository.
       - run: pnpm leak
+        env:
+          GPU_ENGINE_LEAK_PATTERN: ${{ secrets.GPU_ENGINE_LEAK_PATTERN }}
       # Format, lint and type-aware lint (Oxfmt, Oxlint)
       - run: vp check
       - run: pnpm typecheck

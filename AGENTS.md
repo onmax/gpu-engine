@@ -10,6 +10,7 @@
 - A new diagnostic code goes into `src/errors.ts` with a why and a fix, or into `src/runtime-errors.ts` when code reachable from `src/index.ts` reports it; then run `pnpm docs:diagnostics` to regenerate `docs/diagnostics.md`.
 - A change to WGSL or the runtime also runs `pnpm test:gpu`, which fails without a WebGPU adapter (Mesa lavapipe works).
 - Before a push, `pnpm leak` must pass and `pnpm milestones --require M1,M2,M3,M4,M5,M6` must exit 0.
+- `pnpm leak` reads the banned-name pattern from `GPU_ENGINE_LEAK_PATTERN` or `~/.config/gpu-engine/leak-pattern` (the format is at the top of `scripts/leak.ts`) and fails without one. CI passes it from the `GPU_ENGINE_LEAK_PATTERN` secret. Never write the pattern or the names into the repository; ask the maintainer for the file. `GPU_ENGINE_LEAK_SKIP=1` skips it outside CI, and a push still needs a real pass.
 - Use conventional commits.
 - Nothing reachable from `src/index.ts` imports an external package or a `node:` module (`test/dependencies.test.ts`). The harness, the trainer and the CLI may use packages in `dependencies`; prefer a Node 24 built-in to a package.
 - A layer lands whole: forward pass, backward pass, finite-difference gradient test, CPU implementation and WGSL template, in one change.

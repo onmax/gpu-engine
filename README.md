@@ -97,6 +97,7 @@ pnpm test
 pnpm test:gpu         # WGSL tests; needs a WebGPU adapter (lavapipe works)
 pnpm validate         # build and check the packed package
 pnpm milestones       # one pass or fail line per milestone
+pnpm leak             # banned names; reads GPU_ENGINE_LEAK_PATTERN or ~/.config/gpu-engine/leak-pattern
 pnpm examples         # retrain the playground examples
 ```
 
