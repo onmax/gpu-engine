@@ -13,7 +13,7 @@ import definition from './my-model.model.ts'
 const model = await loadModel(weights, { backend: 'auto', definition })
 const [error, tags] = await model.run('12 kg to pounds')
 if (error) console.error(error.code, error.message, error.fix)
-model.inspect() // { backend, reason, bytes, macs }
+model.inspect() // { backend, reason, bytes, macs, inputMax? }
 await model.destroy() // when the model is no longer needed
 ```
 
@@ -75,7 +75,7 @@ An error is a diagnostic: `{ code, message, why, fix }`. Run-time codes:
 3. The entry point finds no adapter, or the device or a pipeline fails to start: CPU.
 4. Otherwise the model opens WebGPU and picks per run: the CPU when `macsPerToken * tokens < AUTO_WEBGPU_MIN_MACS`, WebGPU from there.
 
-`inspect()` returns the backend of the latest run (before any run, of the load), the rule that chose it with its numbers, the byte length of the weights file and the multiply-adds per token. `availability({ gpu? })` answers what `auto` would choose before anything loads; it cannot see a model, so it applies rule 1 and the adapter half of rule 3.
+`inspect()` returns the backend of the latest run (before any run, of the load), the rule that chose it with its numbers, the byte length of the weights file, the multiply-adds per token and `inputMax`, the loaded definition's token limit (`input.max`), which is absent when loading failed. `availability({ gpu? })` answers what `auto` would choose before anything loads; it cannot see a model, so it applies rule 1 and the adapter half of rule 3.
 
 ### The threshold
 

@@ -4,18 +4,18 @@
 
 Exit codes: 0 when the command did what it says, 1 on any finding or failure. Every failure prints its diagnostic code with a why and a fix ([diagnostics.md](./diagnostics.md)). An unknown command is `CLI_COMMAND_UNKNOWN`; an unknown flag, a missing value or a missing argument is `CLI_FLAG_INVALID`. Flags take their value as the next argument or after `=`, such as `--head=tag`.
 
-| Command            | Reads the test set | Writes                                                                                  |
-| ------------------ | ------------------ | --------------------------------------------------------------------------------------- |
-| `new`              | no                 | a new package folder                                                                    |
-| `loop`             | no (digest only)   | missing data sets, `data.lock.json` entries, `.gpu-engine/`, one `tries.jsonl` row      |
-| `loop --fail`      | no (digest only)   | what the data step writes; no try                                                       |
-| `loop --mark`      | no                 | the `status` of the last row of `tries.jsonl`                                           |
-| `promote`          | yes, once, counted | weights, `src/weights.ts`, `gate.json`, `report.json`, `MODEL_CARD.md`, `RESULTS.md`    |
-| `promote --verify` | no (digest only)   | nothing but the digest row in `reads.jsonl`                                             |
-| `promote --seal`   | no (digest only)   | sealed test files, the key file outside the tree, lock, `gate.json`, a promote workflow |
-| `parity`           | no                 | `parity.json`, `MODEL_CARD.md`                                                          |
-| `inspect`          | no                 | nothing                                                                                 |
-| `doctor`           | no (digest only)   | nothing but the digest row in `reads.jsonl`                                             |
+| Command            | Reads the test set | Writes                                                                                                                                                        |
+| ------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `new`              | no                 | a new package folder                                                                                                                                          |
+| `loop`             | no (digest only)   | missing data sets, `data.lock.json` entries, `.gpu-engine/`, one `tries.jsonl` row, the digest row in `reads.jsonl`                                           |
+| `loop --fail`      | no (digest only)   | what the data step writes, the digest row in `reads.jsonl`; no try                                                                                            |
+| `loop --mark`      | no                 | the `status` of the last row of `tries.jsonl`                                                                                                                 |
+| `promote`          | yes, once, counted | the digest and `examples` rows in `reads.jsonl`, pass or fail; on a pass weights, `src/weights.ts`, `gate.json`, `report.json`, `MODEL_CARD.md`, `RESULTS.md` |
+| `promote --verify` | no (digest only)   | nothing but the digest row in `reads.jsonl`                                                                                                                   |
+| `promote --seal`   | no (digest only)   | sealed test files, the key file outside the tree, lock, `gate.json`, a promote workflow, two digest rows in `reads.jsonl`                                     |
+| `parity`           | no                 | `parity.json`, `MODEL_CARD.md`                                                                                                                                |
+| `inspect`          | no                 | nothing                                                                                                                                                       |
+| `doctor`           | no (digest only)   | nothing but the digest row in `reads.jsonl`                                                                                                                   |
 
 A digest returns hashes, counts and fingerprints of the test set, never its text ([sealed-test-set.md](./sealed-test-set.md)).
 

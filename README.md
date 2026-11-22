@@ -37,7 +37,17 @@ Examples: [examples/tag](./examples/tag) tags unit conversion phrases. It is pro
 
 The two test sets differ, so the rows compare the model with the baseline within an attempt, not one attempt with the other. Attempt 2 beats the baseline on test, but the model still gets fewer than half of the unseen phrasings right. There is no third attempt.
 
-Not done yet: the `pooled` and `retrieve` examples, and level 3 switched on for an example (it needs a repository secret).
+[examples/pooled](./examples/pooled) labels a short note as a question, a request or a statement, and [examples/retrieve](./examples/retrieve) finds the application command a typed request asks for. Each was promoted once, with parity on the software adapter (llvmpipe), and CI requires their reports (milestones M5 and M6). The tables are in their RESULTS.md:
+
+| `main`        | pooled dev | pooled test | retrieve dev | retrieve test |
+| ------------- | ---------- | ----------- | ------------ | ------------- |
+| model         | 0.921      | 0.688       | 0.840        | 0.877         |
+| rule baseline | 0.608      | 0.521       | 0.620        | 0.610         |
+| oracle        | 1.000      | 1.000       | 1.000        | 1.000         |
+
+The pooled model loses about a quarter of its dev score on the unseen test frames, and its seeds spread 0.121 on dev, four times the gate's noise of 0.030 ([its SPEC.md](./examples/pooled/SPEC.md#tuning-log)).
+
+Not done yet: level 3 switched on for an example (it needs a repository secret).
 
 ## Quickstart
 

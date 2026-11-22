@@ -624,13 +624,13 @@ Why: an agent that iterates against a check will fit it, so a test set it can se
 ```ts
 const model = await loadModel(weights, { backend: 'auto' }) // 'auto' | 'webgpu' | 'cpu'
 const [error, out] = await model.run(input)
-model.inspect() // { backend, reason, bytes, macs }
+model.inspect() // { backend, reason, bytes, macs, inputMax? }
 await model.destroy() // frees the GPU buffers and device
 ```
 
 - Results are `[error, data]`. `run` never throws.
 - `availability()` reports which backend would run, before anything loads, in the spirit of the [Chrome Decisions API explainer](https://github.com/explainers-by-googlers/decisions-api).
-- `inspect()` names the backend that ran and why, the weight bytes and the multiply-adds.
+- `inspect()` names the backend that ran and why, the weight bytes, the multiply-adds and the token limit.
 - Browser first: WebGPU is the main path.
 - `auto` MAY pick the CPU for inputs too small to pay for a GPU round trip. The threshold is measured, not assumed.
 - The same weights file MUST run on every backend.
@@ -751,7 +751,7 @@ export default defineEval({
 // in an app, browser or Node
 const model = await loadModel(weights, { backend: 'auto', definition }) // also: gpu, table
 const [error, out] = await model.run(input)
-model.inspect() // { backend, reason, bytes, macs }
+model.inspect() // { backend, reason, bytes, macs, inputMax? }
 await model.destroy() // frees the GPU buffers and device; later runs return RUN_MODEL_DESTROYED
 ```
 
