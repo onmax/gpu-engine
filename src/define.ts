@@ -194,16 +194,35 @@ function checkFunctions(metric: unknown, decode: unknown, baselines: unknown): v
 }
 
 /**
- * Types an evaluation definition from its model and checks it: the set folders (`DEFINE_SET_FOLDER`), then every
- * option (`DEFINE_DATA_INVALID`, `DEFINE_TRAIN_INVALID`, `DEFINE_GATE_INVALID`, `DEFINE_PARITY_INVALID`,
- * `DEFINE_SHIP_INVALID`, `DEFINE_EVAL_INVALID`); a retrieve model's `train` needs `negatives`. `model` is the model file's default
- * export: it types `decode`'s head output and the input of `decode` and the baselines, and `decode`'s return type
- * (the head output without `decode`) types `metric` and the baselines. Returns `definition` unchanged.
+ * Types an evaluation definition from its model and checks it with `checkEval`. `model` is the model file's default
+ * export: it types `decode`'s head output and the input of `decode` and the baselines. With `decode`, its return type
+ * types `metric`, the baselines and the generators; without it, the head output does. Returns `definition` unchanged.
  */
-export function defineEval<const D extends ModelDefinition, Output = ModelOutput<D>>(
+export function defineEval<const D extends ModelDefinition, Output>(
+  model: D,
+  definition: EvalDefinition<Output, EvalInput<D>, ModelOutput<D>> & {
+    readonly decode: (raw: ModelOutput<D>, input: EvalInput<D>) => Output
+  },
+): EvalDefinition<Output, EvalInput<D>, ModelOutput<D>>
+export function defineEval<const D extends ModelDefinition>(
+  model: D,
+  definition: EvalDefinition<ModelOutput<D>, EvalInput<D>, ModelOutput<D>> & { readonly decode?: undefined },
+): EvalDefinition<ModelOutput<D>, EvalInput<D>, ModelOutput<D>>
+export function defineEval<const D extends ModelDefinition, Output>(
   model: D,
   definition: EvalDefinition<Output, EvalInput<D>, ModelOutput<D>>,
 ): EvalDefinition<Output, EvalInput<D>, ModelOutput<D>> {
+  checkEval(model, definition)
+  return definition
+}
+
+/**
+ * Checks an evaluation definition against its model: the set folders (`DEFINE_SET_FOLDER`), then every option
+ * (`DEFINE_DATA_INVALID`, `DEFINE_TRAIN_INVALID`, `DEFINE_GATE_INVALID`, `DEFINE_PARITY_INVALID`,
+ * `DEFINE_SHIP_INVALID`, `DEFINE_EVAL_INVALID`); a retrieve model's `train` needs `negatives`. Only the set paths and
+ * the table are typed: an eval file is plain TypeScript that may skip the types, so every option is checked as a value.
+ */
+export function checkEval(model: ModelDefinition, definition: Pick<EvalDefinition, 'sets' | 'table'>): void {
   // The form before the model came first, `defineEval({ ... })`, passes the eval as `model` and nothing after it.
   if (typeof model !== 'object' || model === null || !('head' in model) || !('input' in model)) {
     throw engineError('DEFINE_EVAL_MODEL', 'the first argument of defineEval is not a model definition')
@@ -242,7 +261,6 @@ export function defineEval<const D extends ModelDefinition, Output = ModelOutput
       )
     }
   }
-  // An eval file is plain TypeScript that may skip the types, so every option is checked as a value.
   const options: Partial<Record<keyof EvalDefinition, unknown>> = definition
   checkData(options.data)
   checkTrain(options.train, model.head.kind === 'retrieve')
@@ -250,7 +268,6 @@ export function defineEval<const D extends ModelDefinition, Output = ModelOutput
   checkParity(options.parity)
   checkShip(options.ship)
   checkFunctions(options.metric, options.decode, options.baselines)
-  return definition
 }
 
 /** Types a dataset definition. Returns its argument unchanged. */

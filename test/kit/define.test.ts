@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vite-plus/test'
-import { defineEval, defineModel } from '../../src/define.ts'
+import { describe, expect, expectTypeOf, it } from 'vite-plus/test'
+import { defineEval, defineModel, features, heads, layers } from '../../src/define.ts'
 import { diagnostics, GpuEngineError, type DiagnosticCode } from '../../src/errors.ts'
 import type { Layer, ModelDefinition } from '../../src/types.ts'
 
@@ -340,5 +340,38 @@ describe('defineEval option checks', () => {
     expect(() => trainWith({ warmup: 0.99, negatives: 4 })()).not.toThrow()
     expect(() => evalWith('ship', { brotliBytes: 1, files: ['dist/index.mjs'] })()).not.toThrow()
     expect(() => evalWith('parity', { tolerance: 0 })()).not.toThrow()
+  })
+})
+
+/** A metric on strings, which a values head's numbers do not fit. */
+const onStrings = (pred: readonly string[]) => (pred[0]?.toUpperCase() === 'A' ? 1 : 0)
+
+describe('defineEval types', () => {
+  const values = defineModel({
+    name: 'values',
+    input: features.tokens({ max: 8, rows: [features.shape()] }),
+    net: [layers.embed({ size: 4 })],
+    head: heads.pooled({ outputs: 2 }),
+    budgets: { brotliBytes: 1000, macsPerToken: 1000 },
+  })
+  const sets = {
+    train: 'data/train/*.jsonl',
+    dev: 'data/dev/*.jsonl',
+    test: { kind: 'sealed', path: 'data/test/*.jsonl' },
+  } as const
+
+  it('types the result as the head output without decode, and from decode with it', () => {
+    // @ts-expect-error A values head outputs numbers, so without decode a metric on strings does not typecheck.
+    defineEval(values, { sets, ...validEval, metric: onStrings, baselines: {} })
+    const plain = defineEval(values, { sets, ...validEval, baselines: { none: () => [0, 0] } })
+    expectTypeOf(plain.metric).parameter(0).toEqualTypeOf<number[]>()
+    const decoded = defineEval(values, {
+      sets,
+      ...validEval,
+      decode: (raw) => (raw[0] ?? 0) > 0,
+      metric: (pred, gold) => (pred === gold ? 1 : 0),
+      baselines: { none: () => false },
+    })
+    expectTypeOf(decoded.metric).parameter(0).toEqualTypeOf<boolean>()
   })
 })

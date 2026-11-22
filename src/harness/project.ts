@@ -4,7 +4,7 @@
 import { readdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { defineEval, defineModel } from '../define.ts'
+import { checkEval, defineModel } from '../define.ts'
 import { engineError, GpuEngineError } from '../errors.ts'
 import type { EvalDefinition, ModelDefinition, Project } from '../types.ts'
 import { readTable } from './dataset.ts'
@@ -86,8 +86,7 @@ export async function loadProject(dir: string): Promise<Project> {
   if (!isEvalDefinition(evaluation)) {
     throw engineError('PROJECT_EXPORT_INVALID', `${evalFile} does not default-export an eval definition`)
   }
-  // defineEval returns its argument unchanged, so the checked export is kept as the harness types it.
-  defineEval(model, evaluation)
+  checkEval(model, evaluation)
   const project = { dir: root, modelFile, evalFile, model: defineModel(model), evaluation }
   const table = await readTable(project.model, project.evaluation, root)
   return table === undefined ? project : { ...project, table }
