@@ -4,6 +4,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { categories, dropBanned, type Ecosystem, parseEcosystem, type Project } from './ecosystem.ts'
+import { formatBytes, formatCount } from './format.ts'
 
 const site = fileURLToPath(new URL('../', import.meta.url))
 export const source = 'ecosystem.json'
@@ -25,60 +26,44 @@ const backendLabels: Record<Project['backends'][number], string> = {
 }
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
-
-/** 41000 as `41K`, 1250000 as `1.3M`. */
-export function formatCount(value: number): string {
-  if (value < 1000) return String(value)
-  if (value < 1_000_000) return `${Number((value / 1000).toFixed(value < 10_000 ? 1 : 0))}K`
-  return `${Number((value / 1_000_000).toFixed(1))}M`
-}
-
-/** 30720 as `30.7 kB`. */
-export function formatBytes(value: number): string {
-  if (value < 1000) return `${value} B`
-  if (value < 1_000_000) return `${Number((value / 1000).toFixed(1))} kB`
-  return `${Number((value / 1_000_000).toFixed(1))} MB`
-}
-
-const cell = (text: string) => text.replaceAll('|', '\\|').replaceAll('\n', ' ')
 const day = (iso: string) => new Date(iso).toISOString().slice(0, 10)
+const joinList = (items: string[]) =>
+  items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
+const sentence = (parts: string[]) => (parts.length > 0 ? `${parts.join(', ')}.` : null)
 
-function projectCell(project: Project): string {
-  return `**${cell(project.name)}** \`${project.repo}\``
+function facts(project: Project, names: Map<string, string>): string | null {
+  const parts: string[] = []
+  if (project.integrates) parts.push(`Integrates ${names.get(project.integrates) ?? `\`${project.integrates}\``}`)
+  if (project.params !== null) parts.push(`${formatCount(project.params)} params`)
+  const weights = [project.weightsBytes === null ? null : formatBytes(project.weightsBytes), project.precision]
+  const weightText = weights.filter((part) => part !== null).join(' ')
+  if (weightText) parts.push(weightText)
+  parts.push(joinList(project.backends.map((backend) => backendLabels[backend])))
+  return sentence(parts)
 }
 
-function activity(project: Project): string {
+function activity(project: Project): string | null {
   const { stars, pushedAt, archived } = project.stats
-  const parts = [
-    stars === null ? null : `${formatCount(stars)} ${stars === 1 ? 'star' : 'stars'}`,
-    pushedAt ? day(pushedAt) : null,
-  ]
-  if (archived) parts.push('archived')
-  const text = parts.filter((part) => part !== null).join(', ')
-  return text || 'n/a'
+  const parts: string[] = []
+  if (stars !== null) parts.push(`${formatCount(stars)} ${stars === 1 ? 'star' : 'stars'}`)
+  if (pushedAt) parts.push(`${parts.length > 0 ? 'last' : 'Last'} push ${day(pushedAt)}`)
+  if (archived) parts.push(parts.length > 0 ? 'archived' : 'Archived')
+  return sentence(parts)
 }
 
-function links(project: Project): string {
+function links(project: Project): string | null {
   const out: string[] = []
   if (project.homepage) out.push(`[demo](${project.homepage})`)
   if (project.npm) out.push(`[npm](https://www.npmjs.com/package/${project.npm})`)
-  return out.join(', ') || 'none'
+  return out.length > 0 ? out.join(', ') : null
 }
 
-function weights(project: Project): string {
-  if (project.weightsBytes === null) return project.precision ?? 'n/a'
-  return [formatBytes(project.weightsBytes), project.precision].filter(Boolean).join(' ')
+/** One list item on two lines: name, slug and description, then facts, activity and links. */
+function entry(project: Project, names: Map<string, string>): string {
+  const first = `- **${project.name}** \`${project.repo}\`: ${project.description.replaceAll('\n', ' ')}`
+  const second = [facts(project, names), activity(project), links(project)].filter((part) => part !== null)
+  return second.length > 0 ? `${first}\\\n  ${second.join(' ')}` : first
 }
-
-function table(header: string[], rows: string[][]): string {
-  return [
-    `| ${header.join(' | ')} |`,
-    `| ${header.map(() => '---').join(' | ')} |`,
-    ...rows.map((row) => `| ${row.join(' | ')} |`),
-  ].join('\n')
-}
-
-const backendList = (project: Project) => project.backends.map((backend) => backendLabels[backend]).join(', ')
 
 function intro(projects: Project[]): string {
   const models = projects.filter((project) => project.kind === 'model').length
@@ -120,38 +105,13 @@ export function renderEcosystem(ecosystem: Ecosystem): string {
   ]
   const sections: string[] = []
   for (const category of categories) {
-    const rows = projects.filter((project) => project.kind !== 'integration' && project.category === category)
-    if (rows.length === 0) continue
-    sections.push(
-      `## ${headings[category]}\n\n${table(
-        ['Project', 'What it does', 'Params', 'Weights', 'Backends', 'Stars and last activity', 'Links'],
-        rows.map((project) => [
-          projectCell(project),
-          cell(project.description),
-          project.params === null ? 'n/a' : formatCount(project.params),
-          weights(project),
-          backendList(project),
-          activity(project),
-          links(project),
-        ]),
-      )}`,
-    )
+    const entries = projects.filter((project) => project.kind !== 'integration' && project.category === category)
+    if (entries.length > 0)
+      sections.push(`## ${headings[category]}\n\n${entries.map((project) => entry(project, names)).join('\n')}`)
   }
   const integrations = projects.filter((project) => project.kind === 'integration')
   if (integrations.length > 0)
-    sections.push(
-      `## Integrations\n\n${table(
-        ['Project', 'What it does', 'Integrates', 'Backends', 'Stars and last activity', 'Links'],
-        integrations.map((project) => [
-          projectCell(project),
-          cell(project.description),
-          project.integrates ? (names.get(project.integrates) ?? `\`${project.integrates}\``) : 'n/a',
-          backendList(project),
-          activity(project),
-          links(project),
-        ]),
-      )}`,
-    )
+    sections.push(`## Integrations\n\n${integrations.map((project) => entry(project, names)).join('\n')}`)
   const refreshed = `Stats refreshed ${day(ecosystem.refreshedAt)}. Stars and last activity come from each project's repository, shown as \`owner/name\`.`
   return `${frontmatter.join('\n')}\n\n${intro(projects)}\n\n${refreshed}\n\n${sections.join('\n\n')}\n`
 }

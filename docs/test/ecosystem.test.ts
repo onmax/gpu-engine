@@ -71,10 +71,39 @@ test('the page has no github.com link and no banned entry, even when given one',
 test('an entry with no homepage and no npm renders with no links', () => {
   const bare = synced.ecosystem.projects.find((project) => project.homepage === null && project.npm === null)
   if (!bare) throw new Error('the fixture needs an entry with no links')
-  const row = page.split('\n').find((line) => line.includes(`\`${bare.repo}\``))
-  expect(row).toBeDefined()
-  expect(row).not.toContain('](')
-  expect(row?.trimEnd().endsWith('| none |')).toBe(true)
+  const at = page.indexOf(`- **${bare.name}** \`${bare.repo}\``)
+  const item = page.slice(at, page.indexOf('\n- ', at + 1) === -1 ? undefined : page.indexOf('\n- ', at + 1))
+  expect(item).not.toContain('](')
+  expect(item).not.toContain('none')
+})
+
+test('each category is a list of two-line entries, with no table and no n/a', () => {
+  expect(page).not.toMatch(/^\|/m)
+  expect(page).not.toContain('n/a')
+  expect(page).toContain(
+    [
+      '- **gpu-time** `arikchakma/gpu-time`: Parses English dates, times and recurrence rules into structured values, on CPU or WebGPU.\\',
+      '  41K params, 30.7 kB int6, WebGPU and CPU. 217 stars, last push 2026-11-19. [demo](https://gpu-time.example.dev), [npm](https://www.npmjs.com/package/gpu-time)',
+    ].join('\n'),
+  )
+  expect(page).toContain('\n  98K params, 73.5 kB int6, WebGPU and CPU. 1.2K stars, last push 2026-11-18.\n')
+  expect(page).toContain('\n  Integrates gpu-time, WebGPU and CPU. 38 stars, last push 2026-11-10. [demo]')
+})
+
+test('unknown facts are left out of an entry', () => {
+  const time = synced.ecosystem.projects.find((project) => project.repo === 'arikchakma/gpu-time')
+  if (!time) throw new Error('the fixture needs gpu-time')
+  const unknown = {
+    ...time,
+    params: null,
+    weightsBytes: null,
+    precision: null,
+    homepage: null,
+    npm: null,
+    stats: { ...time.stats, stars: null, pushedAt: null },
+  }
+  const bare = renderEcosystem({ refreshedAt: fixture.refreshedAt, projects: [unknown] })
+  expect(bare).toContain(`${time.description}\\\n  WebGPU and CPU.\n`)
 })
 
 test('the page links homepages and npm pages, groups by category and lists integrations', () => {
@@ -97,7 +126,6 @@ test('the page has search frontmatter, a data-driven intro and the refresh date'
   expect(page).toMatch(
     /\n\n2 tiny models that run in the browser on WebGPU or the CPU, 1 toolkit for building them and 1 integration that ships them in apps, with weights from 30.7 kB to 73.5 kB\./,
   )
-  expect(page).toContain('217 stars, 2026-11-19')
   // No en or em dash (U+2013, U+2014) on the page.
   for (const dash of [0x2013, 0x2014]) expect(page).not.toContain(String.fromCharCode(dash))
 })
