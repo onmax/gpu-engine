@@ -238,6 +238,13 @@ export function sync(data: unknown, banned: RegExp): { ecosystem: Ecosystem; dro
   const named = new Set(dropBanned(projects, banned).dropped)
   const ecosystem = parseEcosystem({ refreshedAt, projects: projects.filter((entry) => !named.has(entry)) })
   const dropped = projects.flatMap((entry, index) => (named.has(entry) ? [index] : []))
+  // Lines outside every record (braces, separators, refreshedAt) are checked on the file itself, so a sync that
+  // succeeds always writes a file pnpm leak accepts. The message counts lines and never quotes them.
+  const matched = serialize(ecosystem)
+    .split('\n')
+    .filter((line) => banned.test(line)).length
+  if (matched > 0)
+    throw new Error(`${matched} line(s) of the file outside any dropped record match the banned-name pattern`)
   return { ecosystem, dropped }
 }
 

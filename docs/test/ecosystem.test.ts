@@ -352,3 +352,8 @@ test('the sync drops a record by any line it takes in docs/ecosystem.json, as pn
   expect(result.ecosystem.projects.some((project) => project.repo === 'arikchakma/gpu-time')).toBe(false)
   for (const line of serialize(result.ecosystem).split('\n')) expect(anchored.test(line), line).toBe(false)
 })
+
+test('the sync writes nothing when the pattern matches a line outside every record', () => {
+  for (const pattern of [/^ {4}\},$/, /^\s+"refreshedAt"/, /^\{$/])
+    expect(() => sync(fixture, pattern), String(pattern)).toThrow(/outside any dropped record match/)
+})
