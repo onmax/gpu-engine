@@ -42,7 +42,7 @@ import { defineModel, features as f, heads as h, int6, layers as l } from 'gpu-e
 export default defineModel({
   name: 'my-model',
   input: f.tokens({ max: 16, rows: [f.shape(), f.hash({ buckets: 256, k: 2 })] }),
-  net: [l.embed({ size: 16 }), l.conv({ taps: 3 }), l.biScan({ size: 8 }), l.dense({ size: 16, activation: 'relu' })],
+  net: [l.embed({ size: 16 }), l.conv({ taps: 3 }), l.dense({ size: 16, activation: 'relu' })],
   head: h.tag({ labels: ['count', 'item', 'other'] }),
   quant: int6({ qatFrom: 0.7 }),
   budgets: { brotliBytes: 8_000, macsPerToken: 2_000 },
@@ -53,12 +53,12 @@ export default defineModel({
 
 ```
 dev             main (120)
-model                1.000
-baseline rules       0.533
+model                0.750
+baseline rules       0.375
 oracle               1.000
 ```
 
-Then change one thing, run `loop` again and keep the change or revert it; the [skill](./skills/gpu-engine/SKILL.md) is the tuning guide. To train on rows you already have, see [data.md](./docs/data.md).
+The starter leaves room to tune: part of its data needs words farther away than `conv` reaches, as the package's `SPEC.md` says. Change one thing, run `loop` again and keep the change or revert it; the [skill](./skills/gpu-engine/SKILL.md) is the tuning guide. To train on rows you already have, see [data.md](./docs/data.md).
 
 ## Use it in an app
 
