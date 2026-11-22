@@ -2,7 +2,7 @@
 // the promoted weights into one ES module that imports nothing; `dist/index.d.mts` declares its exports with every type
 // they use. SPEC.md section 6 (Build).
 
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { builtinModules, stripTypeScriptTypes } from 'node:module'
 import { dirname, join, relative, resolve, sep } from 'node:path'
@@ -412,8 +412,9 @@ class Bundler {
         if (target === undefined) this.unresolved(from, `${name} exports no \`${subpath}\` for import`)
         const file = resolve(packageDir, target)
         if (!existsSync(file)) this.unresolved(from, `${specifier} resolves to ${target}, which does not exist`)
-        this.packages.add(packageDir)
-        return file
+        // pnpm links a workspace package into each folder that uses it: the real path bundles it once.
+        this.packages.add(realpathSync(packageDir))
+        return realpathSync(file)
       }
       if (dirname(dir) === dir) this.unresolved(from, `cannot find the package \`${name}\``)
     }

@@ -3,7 +3,7 @@
 // to src/), so the tests need no `pnpm build`.
 
 import { createHash } from 'node:crypto'
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -221,6 +221,31 @@ describe('bundle', () => {
     expect(built.result).toBe(21)
     expect(built.more).toBe('import { x } from "y"')
     expect(built.default).toBe(built.run)
+  })
+
+  it('bundles a package that two links reach once, by its real path', async () => {
+    const dir = await tempDir()
+    await write(dir, {
+      'store/engine/package.json': JSON.stringify({ name: 'engine', type: 'module', exports: './index.mjs' }),
+      'store/engine/index.mjs': 'export const token = {};',
+      'other/src/pick.ts': "import { token } from 'engine'\nexport const picked = token\n",
+      'app/index.ts': [
+        "import { token } from 'engine'",
+        "import { picked } from '../other/src/pick.ts'",
+        'export const same = token === picked',
+        '',
+      ].join('\n'),
+    })
+    for (const folder of ['other', 'app']) {
+      await mkdir(join(dir, folder, 'node_modules'), { recursive: true })
+      await symlink(join(dir, 'store/engine'), join(dir, folder, 'node_modules/engine'))
+    }
+    const { text, packages } = bundle(join(dir, 'app/index.ts'), dir)
+    expect(packages).toEqual([await realpath(join(dir, 'store/engine'))])
+    expect(text.match(/= \{\};/gu)).toHaveLength(1)
+    await writeFile(join(dir, 'out.mjs'), text)
+    const built: Readonly<Record<string, unknown>> = await import(pathToFileURL(join(dir, 'out.mjs')).href)
+    expect(built.same).toBe(true)
   })
 
   it('BUILD_SOURCE_UNSUPPORTED for a Node built-in, BUILD_IMPORT_UNRESOLVED for a missing file or package', async () => {
