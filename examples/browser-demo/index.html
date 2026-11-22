@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>gpu-engine browser demo</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: system-ui, sans-serif;
+        line-height: 1.5;
+      }
+      body {
+        margin: 0 auto;
+        max-width: 72rem;
+        padding: 1rem;
+      }
+      table {
+        border-collapse: collapse;
+        margin: 0.75rem 0;
+        width: 100%;
+      }
+      th,
+      td {
+        border-bottom: 1px solid #8884;
+        padding: 0.25rem 0.5rem;
+        text-align: left;
+        vertical-align: top;
+        overflow-wrap: anywhere;
+        font-variant-numeric: tabular-nums;
+      }
+      .pass {
+        color: #1a7f37;
+      }
+      .fail {
+        color: #cf222e;
+      }
+      button {
+        font: inherit;
+        margin-right: 0.5rem;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>gpu-engine browser demo</h1>
+    <p>
+      Runs the promoted tag and retrieve examples on the CPU and on WebGPU in this browser, on fixed inputs from their
+      dev sets, and compares the logits and decoded results within each example's parity tolerance.
+    </p>
+    <p id="status">Loading...</p>
+    <p>
+      <button id="again" type="button">Run again</button>
+      <button id="copy" type="button">Copy JSON</button>
+    </p>
+    <div id="out"></div>
+    <script type="module" src="./dist/page.mjs"></script>
+  </body>
+</html>

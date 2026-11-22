@@ -2,7 +2,7 @@
 
 The runtime loads a weights file and runs it on WebGPU or on the CPU. It lives in the `gpu-engine` entry, which imports no `node:` module, so it runs in browsers, workers and Node. [SPEC.md](../SPEC.md) section 9 is the normative text.
 
-Measured so far: WebGPU parity and the `auto` threshold were measured on a software adapter only (Mesa llvmpipe through Dawn, the `webgpu` package, in Node). Real GPU: not run. Real browser: not run.
+Measured so far: WebGPU parity and the `auto` threshold were measured on a software adapter (Mesa llvmpipe through Dawn, the `webgpu` package, in Node). One real GPU in a real browser: `examples/browser-demo` in Chrome 155 on an Apple M1 (Metal 3) matched the CPU within 5.72e-6 and decoded the same on every input ([measurement](./measurements/real-gpu-2026-11-22.md)). The threshold on real devices: not measured.
 
 ## Load and run
 

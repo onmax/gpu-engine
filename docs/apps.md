@@ -53,7 +53,7 @@ There is no default backend: `load` needs one.
 | `'webgpu'` | WebGPU, experimental. Without `navigator.gpu` (or the `gpu` option) or an adapter, every `run` returns `RUN_BACKEND_UNAVAILABLE`                                            |
 | `'auto'`   | The CPU or WebGPU by the rules in [runtime.md](./runtime.md#backends). For every model trained so far that is the CPU, without opening a device, as `inspect().reason` says |
 
-WebGPU results so far come from a software adapter (llvmpipe) through Dawn in Node. Real GPU: not run. Real browser: not run. Use `'cpu'` unless you are measuring WebGPU on your devices.
+WebGPU results so far come from a software adapter (llvmpipe) through Dawn in Node, and from one real GPU in a real browser: Chrome on an Apple M1 matched the CPU within 5.72e-6, with the CPU 6 to 14 times faster per run on these small models ([measurement](./measurements/real-gpu-2026-11-22.md)). Use `'cpu'` unless you are measuring WebGPU on your devices.
 
 ## A bundler app
 
