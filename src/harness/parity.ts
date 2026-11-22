@@ -425,7 +425,7 @@ export async function runParity(
   const previous = previousBytes === undefined ? null : parseParity(new TextDecoder().decode(previousBytes))
   const parity = previous !== null && sameApartFromDate(previous, measured) ? previous : measured
   await writeIfChanged(join(project.dir, PARITY_FILE), parityText(parity))
-  await writeIfChanged(join(project.dir, MODEL_CARD_FILE), renderModelCard(report, parity))
+  await writeIfChanged(join(project.dir, MODEL_CARD_FILE), renderModelCard(report, parity, project.model))
   ctx.print(parity === measured ? `wrote ${PARITY_FILE} and ${MODEL_CARD_FILE}` : `${PARITY_FILE} unchanged`)
   return 0
 }

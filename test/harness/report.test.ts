@@ -7,7 +7,7 @@ import {
   renderWeightsModule,
   reportText,
 } from '../../src/harness/report.ts'
-import type { ParityFile, Report } from '../../src/types.ts'
+import type { ModelDefinition, ParityFile, Report } from '../../src/types.ts'
 
 const sha = (digit: string) => digit.repeat(64)
 
@@ -47,6 +47,9 @@ const report: Report = {
   level: 2,
 }
 
+/** The quantization of the definition the card is rendered for. */
+const int6: Pick<ModelDefinition, 'quant'> = { quant: { kind: 'int6', qatFrom: 0.7 } }
+
 const parity: ParityFile = {
   date: '2026-11-22T08:00:00.000Z',
   weights: sha('a'),
@@ -62,16 +65,16 @@ const parity: ParityFile = {
 
 describe('renderModelCard', () => {
   it('states the level and the test read count, and that parity has not run until parity.json exists', () => {
-    const card = renderModelCard(report, null)
+    const card = renderModelCard(report, null, int6)
     expect(card).toContain(
       'Sealed at level 2 (counted reads). The test set has been read 3 times, counted in `reads.jsonl`',
     )
     expect(card).toContain('Parity has not run for these weights. Run `gpu-engine parity`')
-    expect(renderModelCard({ ...report, testReads: 1 }, null)).toContain('has been read 1 time,')
+    expect(renderModelCard({ ...report, testReads: 1 }, null, int6)).toContain('has been read 1 time,')
   })
 
   it('puts the model, each baseline and the oracle in one table per split, aggregates only', () => {
-    const card = renderModelCard(report, null)
+    const card = renderModelCard(report, null, int6)
     expect(card).toContain(
       [
         '| test           | main (16) |',
@@ -89,7 +92,7 @@ describe('renderModelCard', () => {
   })
 
   it('names the adapter and says the figures come from a software adapter, with real GPU and browser runs not run', () => {
-    const card = renderModelCard(report, parity)
+    const card = renderModelCard(report, parity, int6)
     expect(card).not.toContain('Parity has not run')
     expect(card).toContain('the WebGPU adapter `llvmpipe (LLVM 17.0.6, 256 bits)`, a software adapter (llvmpipe)')
     expect(card).toContain(
@@ -102,27 +105,40 @@ describe('renderModelCard', () => {
 
   it('names the software rasterizer from the adapter name that Dawn reports on lavapipe', () => {
     const adapter = 'mesa software llvmpipe: Mesa 25.2.8 (LLVM 20.1.2)'
-    const card = renderModelCard(report, { ...parity, adapter })
+    const card = renderModelCard(report, { ...parity, adapter }, int6)
     expect(card).toContain(`the WebGPU adapter \`${adapter}\`, a software adapter (llvmpipe)`)
     expect(card).toContain('- Parity and speed figures here are from a software adapter (llvmpipe), not a GPU.')
-    const unnamed = renderModelCard(report, { ...parity, adapter: 'Example software renderer' })
+    const unnamed = renderModelCard(report, { ...parity, adapter: 'Example software renderer' }, int6)
     expect(unnamed).toContain('- Parity and speed figures here are from a software adapter, not a GPU.')
   })
 
   it('does not call a hardware adapter a software one', () => {
-    const card = renderModelCard(report, { ...parity, adapter: 'Example GPU 9000', realGpu: 'run on Example GPU 9000' })
+    const card = renderModelCard(
+      report,
+      { ...parity, adapter: 'Example GPU 9000', realGpu: 'run on Example GPU 9000' },
+      int6,
+    )
     expect(card).not.toContain('software adapter')
     expect(card).toContain('- Real GPU: run on Example GPU 9000.')
   })
 
+  it('names the weights the scores come from: int6 with quant, float32 without', () => {
+    expect(renderModelCard(report, null, int6)).toContain('The model on its int6 weights, each baseline')
+    const card = renderModelCard(report, null, {})
+    expect(card).toContain('The model on its float32 weights, each baseline')
+    expect(card).not.toContain('int6')
+  })
+
   it('is pure: the same report and parity file give the same bytes', () => {
-    expect(renderModelCard(structuredClone(report), structuredClone(parity))).toBe(renderModelCard(report, parity))
+    expect(renderModelCard(structuredClone(report), structuredClone(parity), int6)).toBe(
+      renderModelCard(report, parity, int6),
+    )
     expect(renderResults(structuredClone(report))).toBe(renderResults(report))
   })
 
   it('escapes a pipe in a set name so the table keeps its columns', () => {
     const piped = { ...report, dev: { 'a|b': { examples: 2, model: 1, baselines: {}, oracle: 1 } } }
-    expect(renderModelCard(piped, null)).toMatch(/^\| dev +\| a\\\|b \(2\) \|$/mu)
+    expect(renderModelCard(piped, null, int6)).toMatch(/^\| dev +\| a\\\|b \(2\) \|$/mu)
   })
 })
 

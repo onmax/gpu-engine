@@ -6,6 +6,7 @@ import { join, relative, sep } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { main } from '../../src/cli/main.ts'
 import { parseReport, renderModelCard, reportText } from '../../src/harness/report.ts'
+import tagModel from '../fixtures/project-tag/tag.model.ts'
 
 /** Every open of a file inside a `data/test` folder, with the stack that opened it. */
 const { testOpens, record } = vi.hoisted(() => {
@@ -107,7 +108,7 @@ async function poisonPromoted(promoted: string): Promise<string> {
     data: { ...report.data, test: { 'data/test/main.jsonl': { sha256: hash, examples: 16 } } },
   }
   await writeFile(join(dir, 'report.json'), reportText(moved))
-  await writeFile(join(dir, 'MODEL_CARD.md'), renderModelCard(moved, null))
+  await writeFile(join(dir, 'MODEL_CARD.md'), renderModelCard(moved, null, tagModel))
   const candidatePath = join(dir, '.gpu-engine/candidate.json')
   const candidate = await readJson(candidatePath)
   const data = isRecord(candidate.data) ? candidate.data : {}

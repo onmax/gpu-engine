@@ -237,7 +237,7 @@ async function checkReport(project: Project, inputs: ReportInputs, result: Docto
   const parsed = parityText === undefined ? null : parseParity(parityText)
   const parity = parsed !== null && parsed.weights === report.weights.sha256 ? parsed : null
   const expected: [string, string][] = [
-    [MODEL_CARD_FILE, renderModelCard(report, parity)],
+    [MODEL_CARD_FILE, renderModelCard(report, parity, project.model)],
     [RESULTS_FILE, renderResults(report)],
   ]
   if (bytes !== undefined) {

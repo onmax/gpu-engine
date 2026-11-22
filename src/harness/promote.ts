@@ -14,6 +14,7 @@ import type {
   Diagnostic,
   Example,
   GateFile,
+  ModelDefinition,
   ModelPlan,
   ParityFile,
   Project,
@@ -362,7 +363,7 @@ async function promote(ctx: CommandContext, project: Project): Promise<number> {
         ? `promoted: ${weightsPath(report.name)} (${bytes.byteLength} bytes, ${brotliBytes} Brotli bytes); test reads ${report.testReads}`
         : 'not promoted: a gate line failed; nothing was written',
     ]
-    const files: [string, string][] = pass ? outputs(report, bytes, gate.level, parity) : []
+    const files: [string, string][] = pass ? outputs(report, bytes, gate.level, parity, project.model) : []
     const found = scan([...printed, ...files.map(([, content]) => content)])
     if (found > 0) throw leaked(found, 'what promote was about to print or write')
     if (pass) {
@@ -436,12 +437,13 @@ function outputs(
   bytes: Uint8Array,
   level: GateFile['level'],
   parity: ParityFile | null,
+  definition: ModelDefinition,
 ): [string, string][] {
   return [
     [WEIGHTS_MODULE_FILE, renderWeightsModule(report.name, report.weights.sha256, bytes)],
     [GATE_FILE, gateText({ level, promoted: promotedEntry(report) })],
     [REPORT_FILE, reportText(report)],
-    [MODEL_CARD_FILE, renderModelCard(report, parity)],
+    [MODEL_CARD_FILE, renderModelCard(report, parity, definition)],
     [RESULTS_FILE, renderResults(report)],
   ]
 }
@@ -651,7 +653,7 @@ async function verify(ctx: CommandContext, project: Project): Promise<number> {
   }
 
   const expected: [string, string][] = [
-    [MODEL_CARD_FILE, renderModelCard(report, await readParity(project, report.weights.sha256))],
+    [MODEL_CARD_FILE, renderModelCard(report, await readParity(project, report.weights.sha256), project.model)],
     [RESULTS_FILE, renderResults(report)],
   ]
   if (bytes !== undefined) {

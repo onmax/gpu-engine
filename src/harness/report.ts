@@ -4,7 +4,16 @@
 import * as v from 'valibot'
 import { diagnostics, engineError } from '../errors.ts'
 import type { DiagnosticCode } from '../errors.ts'
-import type { GateLine, ParityFile, Report, ScoreTable, SealLevel, SetKind, SetScores } from '../types.ts'
+import type {
+  GateLine,
+  ModelDefinition,
+  ParityFile,
+  Report,
+  ScoreTable,
+  SealLevel,
+  SetKind,
+  SetScores,
+} from '../types.ts'
 import { nonNegativeInteger, finite, object, readJson, record, sha256Hex } from './json.ts'
 
 export const REPORT_FILE = 'report.json'
@@ -145,8 +154,15 @@ function trainingTable(report: Report): string[] {
   )
 }
 
-/** The generated model card. Pure: the same report and parity file give the same bytes. */
-export function renderModelCard(report: Report, parity: ParityFile | null): string {
+/**
+ * The generated model card. Pure: the same report, parity file and definition give the same bytes. The definition's
+ * `quant` names the weights the scores come from.
+ */
+export function renderModelCard(
+  report: Report,
+  parity: ParityFile | null,
+  definition: Pick<ModelDefinition, 'quant'>,
+): string {
   const baselines = baselineNames(report)
   const reads = `${report.testReads} ${report.testReads === 1 ? 'time' : 'times'}`
   const { train } = report
@@ -177,7 +193,7 @@ export function renderModelCard(report: Report, parity: ParityFile | null): stri
     '',
     '## Scores',
     '',
-    'The model on its int6 weights, each baseline, and the oracle: the gold through `decode`, the ceiling the decode step allows.',
+    `The model on its ${definition.quant === undefined ? 'float32' : definition.quant.kind} weights, each baseline, and the oracle: the gold through \`decode\`, the ceiling the decode step allows.`,
     '',
     ...scoreTable('dev', report.dev, baselines),
     '',

@@ -8,6 +8,7 @@ import { SCAN_MIN_LENGTH, testInputScanner } from '../../src/harness/promote.ts'
 import { parseReport, renderModelCard, renderResults } from '../../src/harness/report.ts'
 import { inputText, normalize } from '../../src/harness/sealed.ts'
 import type { Example } from '../../src/types.ts'
+import tagModel from '../fixtures/project-tag/tag.model.ts'
 
 const fixture = join(import.meta.dirname, '../fixtures/project-tag')
 const retrieveFixture = join(import.meta.dirname, '../fixtures/project-retrieve')
@@ -212,7 +213,7 @@ describe('gpu-engine promote', () => {
     const module = await readFile(join(promoted, 'src/weights.ts'), 'utf8')
     expect(module).toContain(`export const weightsHex =\n  '${weights.toString('hex')}'\n`)
 
-    expect(await readFile(join(promoted, 'MODEL_CARD.md'), 'utf8')).toBe(renderModelCard(report, null))
+    expect(await readFile(join(promoted, 'MODEL_CARD.md'), 'utf8')).toBe(renderModelCard(report, null, tagModel))
     expect(await readFile(join(promoted, 'RESULTS.md'), 'utf8')).toBe(renderResults(report))
   })
 
@@ -469,7 +470,7 @@ describe('gpu-engine promote --verify', () => {
         if (set === undefined) throw new Error('no dev main')
         const lowered = { ...report, dev: { main: { ...set, model: set.model - 0.25 } } }
         await writeFile(join(dir, 'report.json'), `${JSON.stringify(lowered, null, 2)}\n`)
-        await writeFile(join(dir, 'MODEL_CARD.md'), renderModelCard(lowered, null))
+        await writeFile(join(dir, 'MODEL_CARD.md'), renderModelCard(lowered, null, tagModel))
         await writeFile(join(dir, 'RESULTS.md'), renderResults(lowered))
       },
     ],

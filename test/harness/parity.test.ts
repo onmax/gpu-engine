@@ -27,6 +27,7 @@ import { createRandom } from '../../src/kit/rng.ts'
 import { tokenize } from '../../src/kit/tokenize.ts'
 import { decode, encode, toWeightsFile } from '../../src/kit/weights.ts'
 import type { EvalDefinition, Head, ModelDefinition } from '../../src/types.ts'
+import tagModel from '../fixtures/project-tag/tag.model.ts'
 
 const repo = join(import.meta.dirname, '../..')
 const tagFixture = join(import.meta.dirname, '../fixtures/project-tag')
@@ -187,7 +188,7 @@ describe.skipIf(webgpu === undefined)('parity on the WebGPU adapter', () => {
     expect(parity.fixtures).toBeGreaterThan(4)
     expect(parity.maxDifference).toBeLessThanOrEqual(1e-3)
     const card = await readFile(join(promoted, 'MODEL_CARD.md'), 'utf8')
-    expect(card).toBe(renderModelCard(report, parity))
+    expect(card).toBe(renderModelCard(report, parity, tagModel))
     expect(card).toContain(gpu().adapter)
     const verify = await cli(promoted, 'promote', '--verify')
     expect(verify.code, verify.err).toBe(0)
