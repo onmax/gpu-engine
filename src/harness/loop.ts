@@ -25,7 +25,7 @@ import { LOCK_KINDS, REGENERATE_KINDS, regenerateData, runDataStep, SET_KINDS } 
 import type { DataLock, LockKind, RegenerateKind, SetExamples } from './dataset.ts'
 import { evaluate, meanScore, modelScores, scoreExamples } from './evaluate.ts'
 import { brotliSize, formatGateLine, gateLines, gatePasses, readGateFile } from './gate.ts'
-import { finite, nonNegativeInteger, object, readJson, record, sha256Hex } from './json.ts'
+import { finite, nonNegativeInteger, object, readJson, record, safeSeed, sha256Hex } from './json.ts'
 import { loadProject } from './project.ts'
 import { scoreTableSchema } from './report.ts'
 import { scanTestReferences } from './sealed.ts'
@@ -115,8 +115,8 @@ const candidateSchema: v.GenericSchema<unknown, Candidate> = object({
   dirty: v.boolean(),
   definition: v.string(),
   data: object({ train: hashes, dev: hashes, test: hashes, table: v.optional(hashes) }),
-  seeds: v.array(nonNegativeInteger),
-  seed: nonNegativeInteger,
+  seeds: v.array(safeSeed),
+  seed: safeSeed,
   checkpoint: v.picklist(['best', 'last']),
   steps: nonNegativeInteger,
   trainSeconds: finite,

@@ -72,5 +72,8 @@ export const sha256Hex = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/u))
 /** A finite number. */
 export const finite = v.pipe(v.number(), v.finite())
 
+/** A seed: any safe integer, the rule `defineEval` checks `train.seeds` with. */
+export const safeSeed = v.pipe(v.number(), v.safeInteger())
+
 /** A non-negative integer. */
 export const nonNegativeInteger = v.pipe(v.number(), v.integer(), v.minValue(0))

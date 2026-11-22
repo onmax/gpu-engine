@@ -236,4 +236,16 @@ describe('broken or old state files', () => {
     expect(code).toBe(0)
     expect(lockHashes({})).toEqual({ train: {}, dev: {}, test: {} })
   })
+
+  it('takes a negative seed through loop and promote: one safe-integer rule for the definition, candidate and report', async () => {
+    const dir = await copyFixture()
+    const source = await text(dir, 'tag.eval.ts')
+    expect(source).toContain('seeds: [1]')
+    await writeFile(join(dir, 'tag.eval.ts'), source.replace('seeds: [1]', 'seeds: [-1]'))
+    expect((await cli(dir, 'loop')).code).toBe(0)
+    const promoted = await cli(dir, 'promote')
+    expect(promoted.err).toBe('')
+    expect(JSON.parse(await text(dir, 'report.json')).train).toMatchObject({ seeds: [-1], chosenSeed: -1 })
+    expect(promoted.code).toBe(0)
+  })
 })

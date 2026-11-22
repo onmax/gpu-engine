@@ -14,7 +14,7 @@ import type {
   SetKind,
   SetScores,
 } from '../types.ts'
-import { nonNegativeInteger, finite, object, readJson, record, sha256Hex } from './json.ts'
+import { nonNegativeInteger, finite, object, readJson, record, safeSeed, sha256Hex } from './json.ts'
 
 export const REPORT_FILE = 'report.json'
 export const MODEL_CARD_FILE = 'MODEL_CARD.md'
@@ -274,8 +274,8 @@ const reportSchema: v.GenericSchema<unknown, Report> = object({
   params: nonNegativeInteger,
   macsPerToken: nonNegativeInteger,
   train: object({
-    seeds: v.array(nonNegativeInteger),
-    chosenSeed: nonNegativeInteger,
+    seeds: v.array(safeSeed),
+    chosenSeed: safeSeed,
     checkpoint: v.picklist(['best', 'last']),
     steps: nonNegativeInteger,
     seconds: finite,
