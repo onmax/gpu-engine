@@ -2,7 +2,7 @@
 // same, on dev and edge fixtures. Tests that need an adapter skip without one, and fail without one when
 // GPU_ENGINE_GPU=1.
 
-import { cp, mkdir, mkdtemp, readFile, rm, symlink } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
@@ -183,8 +183,8 @@ describe.skipIf(webgpu === undefined)('parity on the WebGPU adapter', () => {
       trainerCpu: 'identical',
       decodeDiffers: 0,
       realGpu: 'not run',
-      realBrowser: 'not run',
     })
+    expect(parity).not.toHaveProperty('realBrowser')
     expect(parity.fixtures).toBeGreaterThan(4)
     expect(parity.maxDifference).toBeLessThanOrEqual(1e-3)
     const card = await readFile(join(promoted, 'MODEL_CARD.md'), 'utf8')
@@ -217,7 +217,7 @@ describe.skipIf(webgpu === undefined)('parity on the WebGPU adapter', () => {
     expect(parity?.realGpu).toMatch(
       /^Example Vendor ampere Example GPU 9000: largest logit difference .+, decoded results differ on 0 of \d+ fixtures$/u,
     )
-    expect(parity?.realBrowser).toBe('not run')
+    expect(await readFile(join(copy, 'parity.json'), 'utf8')).not.toContain('realBrowser')
     expect(out).toContain(`real GPU: ${parity?.realGpu}, real browser: not run`)
     const card = await readFile(join(copy, 'MODEL_CARD.md'), 'utf8')
     expect(card).toContain(`- Real GPU: ${parity?.realGpu}.`)
@@ -230,6 +230,19 @@ describe.skipIf(webgpu === undefined)('parity on the WebGPU adapter', () => {
     expect(run.code, run.err).toBe(0)
     expect(run.out).toContain('parity.json unchanged')
     expect(await readFile(join(promoted, 'parity.json'), 'utf8')).toBe(before)
+  }, 60_000)
+
+  it('keeps the bytes of a parity.json written with realBrowser, and the card still says the browser did not run', async () => {
+    const path = join(promoted, 'parity.json')
+    const old = `${JSON.stringify({ ...JSON.parse(await readFile(path, 'utf8')), realBrowser: 'not run' }, null, 2)}\n`
+    await writeFile(path, old)
+    const run = await cli(promoted, 'parity')
+    expect(run.code, run.err).toBe(0)
+    expect(run.out).toContain('parity.json unchanged')
+    expect(await readFile(path, 'utf8')).toBe(old)
+    expect(await readFile(join(promoted, 'MODEL_CARD.md'), 'utf8')).toContain('- Real browser: not run.')
+    const verify = await cli(promoted, 'promote', '--verify')
+    expect(verify.code, verify.err).toBe(0)
   }, 60_000)
 
   it('fails with PARITY_ADAPTER_MISSING when the project cannot resolve `webgpu`', async () => {

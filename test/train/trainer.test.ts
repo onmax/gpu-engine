@@ -295,11 +295,51 @@ describe('train', () => {
     expect(result.devBySeed['1']).toBe(-loss)
   })
 
-  it('rejects options it cannot train with', async () => {
+  it('rejects options it cannot train with, with the code defineEval uses', async () => {
     const data = { train: neighbourTask(1, 4, 'previous'), dev: neighbourTask(2, 4, 'previous') }
-    await expect(train(milestoneModel, data, { ...milestoneOptions, seeds: [] })).rejects.toThrow(/seeds is empty/)
-    await expect(train(milestoneModel, data, { ...milestoneOptions, warmup: 1 })).rejects.toThrow(/warmup/)
-    await expect(train(milestoneModel, { ...data, dev: [] }, milestoneOptions)).rejects.toThrow(/dev set is empty/)
+    await expect(train(milestoneModel, data, { ...milestoneOptions, seeds: [] })).rejects.toThrow(
+      /^DEFINE_TRAIN_INVALID: train.seeds is \[\]/,
+    )
+    await expect(train(milestoneModel, data, { ...milestoneOptions, warmup: 1 })).rejects.toThrow(
+      /^DEFINE_TRAIN_INVALID: train.warmup is 1/,
+    )
+    await expect(train(milestoneModel, data, { ...milestoneOptions, epochs: Number.NaN })).rejects.toThrow(
+      /^DEFINE_TRAIN_INVALID: train.epochs is NaN/,
+    )
+    await expect(train(milestoneModel, { ...data, dev: [] }, milestoneOptions)).rejects.toThrow(
+      /^DATA_SET_TOO_SMALL: cannot train: the dev set has no examples/,
+    )
+  })
+
+  // A pooled values head on linear layers: the squared error and its gradient grow without bound, so a large learning
+  // rate overflows float32 after a few steps instead of saturating.
+  const linearModel = defineModel({
+    name: 'linear-values',
+    input: f.tokens({ max: 8, rows: [f.hash({ buckets: 16, k: 1 })] }),
+    net: [l.embed({ size: 4 }), l.dense({ size: 4, activation: 'none' })],
+    head: { kind: 'pooled', outputs: 1 },
+    budgets: { brotliBytes: 20000, macsPerToken: 5000 },
+  })
+  const linearData = {
+    train: Array.from({ length: 8 }, (_, index) => ({ input: `w${index} x`, gold: [index * 10] })),
+    dev: [{ input: 'w1 x', gold: [10] }],
+  }
+
+  it('records the step where the loss stopped being finite and keeps the finite checkpoint before it', async () => {
+    const options: TrainOptions = { seeds: [1], epochs: 40, batch: 8, learningRate: 1e9, warmup: 0, budgetSeconds: 20 }
+    const result = await train(linearModel, linearData, options)
+    const [run] = result.runs
+    expect(run?.divergedAt).toBeGreaterThan(0)
+    expect(run?.steps).toBeLessThan(40)
+    expect(result.weights.every((value) => Number.isFinite(value))).toBe(true)
+    expect(Number.isFinite(run?.best.dev)).toBe(true)
+  })
+
+  it('throws TRAIN_DIVERGED when no checkpoint of a seed has finite weights', async () => {
+    const options: TrainOptions = { seeds: [1], epochs: 2, batch: 8, learningRate: 3e38, warmup: 0, budgetSeconds: 20 }
+    await expect(train(linearModel, linearData, options)).rejects.toThrow(
+      /^TRAIN_DIVERGED: seed 1: the loss stopped being finite at step \d+, and no checkpoint of the seed has finite weights and a finite dev score$/,
+    )
   })
 })
 

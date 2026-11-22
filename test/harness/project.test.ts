@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
@@ -27,6 +27,17 @@ describe('loadProject', () => {
     expect(project.model.name).toBe('project-tag')
     expect(project.model.head).toEqual({ kind: 'tag', labels: ['number', 'name', 'other'] })
     expect(project.evaluation.sets.test).toEqual({ kind: 'sealed', path: 'data/test/*.jsonl' })
+  })
+
+  it('reports DEFINE_TRAIN_INVALID for a retrieve head whose eval has no train.negatives', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gpu-engine-project-'))
+    temps.push(dir)
+    await cp(join(import.meta.dirname, '../fixtures/project-retrieve'), dir, { recursive: true })
+    const evalFile = join(dir, 'retrieve.eval.ts')
+    await writeFile(evalFile, (await readFile(evalFile, 'utf8')).replace(', negatives: 6 }', ' }'))
+    await expect(loadProject(dir)).rejects.toThrow(
+      'DEFINE_TRAIN_INVALID: train.negatives is undefined, expected a positive integer (a retrieve head needs it)',
+    )
   })
 
   it('loads a package whose files re-export another package (the poison fixture)', async () => {

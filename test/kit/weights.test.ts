@@ -253,6 +253,12 @@ describe('reader errors', () => {
     expectCode(() => decode(bytes), 'WEIGHTS_FORMAT_INVALID', /cannot be planned: DEFINE_HEAD_LABELS/)
   })
 
+  it.each(['../evil', 'a/b', ''])('WEIGHTS_FORMAT_INVALID for a definition named %j', (name) => {
+    const file = toWeightsFile(modelPlan, randomWeights(modelPlan.size, 6))
+    const bytes = encode({ ...file, definition: { ...tagModel, name } })
+    expectCode(() => decode(bytes), 'WEIGHTS_FORMAT_INVALID', /cannot be planned: DEFINE_NAME_INVALID/)
+  })
+
   it('WEIGHTS_VERSION_UNSUPPORTED for version 2', () => {
     expectCode(
       edited((_, view) => view.setUint16(4, 2, true)),

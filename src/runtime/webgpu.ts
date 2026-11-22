@@ -62,9 +62,11 @@ function logitCount(plan: ModelPlan, n: number, tail: WgslTail | undefined): num
   return kind === 'pooled' || kind === 'retrieve' ? plan.outWidth : n * plan.outWidth
 }
 
-function adapterName(adapter: GPUAdapter): string {
-  const { vendor, architecture, description } = adapter.info
-  return [vendor, architecture, description].filter(Boolean).join(' ') || 'unnamed adapter'
+/** Vendor, architecture and description of the adapter, or `unnamed adapter` when it has no `info`, as some browsers. */
+export function adapterName(adapter: GPUAdapter): string {
+  const info: Partial<GPUAdapterInfo> | undefined = adapter.info
+  if (info === undefined || info === null) return 'unnamed adapter'
+  return [info.vendor, info.architecture, info.description].filter(Boolean).join(' ') || 'unnamed adapter'
 }
 
 /** Compiles the plan inside validation and out-of-memory error scopes, so a bad buffer or bind group fails here. */

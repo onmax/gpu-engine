@@ -46,6 +46,48 @@ Why: A budget is not a positive integer, so no size or multiply-add count can be
 
 Fix: Give `budgets.brotliBytes` and `budgets.macsPerToken` positive integers, such as `{ brotliBytes: 5_000, macsPerToken: 3_200 }`.
 
+### DEFINE_NAME_INVALID
+
+Why: The model name names the weights file, `weights/<name>.bin`, and the package, so it must be a lowercase name that cannot leave the `weights/` folder.
+
+Fix: Use lowercase letters, digits and `-`, starting with a letter, at most 64 characters, such as `unit-phrases`.
+
+### DEFINE_DATA_INVALID
+
+Why: `data` cannot generate or check the sets: `seed` is not a safe integer, a `minSize` count is not a positive integer, or a `generate` entry is not a function.
+
+Fix: Write `defineDataset({ seed: 1, minSize: { train, dev, test } })` with positive integer counts, and give `generate` only functions `(random) => examples`.
+
+### DEFINE_TRAIN_INVALID
+
+Why: `train` cannot run: `seeds` is empty, repeats a seed or holds a non-integer, `epochs` or `batch` is not a positive integer, `learningRate` or `budgetSeconds` is not a finite number above 0, `warmup` is outside 0 up to 1, or `negatives` is not a positive integer (a retrieve head needs it).
+
+Fix: Write every option out, such as `{ seeds: [1, 2, 3], epochs: 20, batch: 32, learningRate: 0.01, warmup: 0.1, budgetSeconds: 40 }`, and add `negatives: 8` for a retrieve head.
+
+### DEFINE_GATE_INVALID
+
+Why: `gate` cannot compare scores: `floors` is not `promoted`, or `noise` is not a finite number of at least 0.
+
+Fix: Write `gate: { floors: 'promoted', noise }` with `noise` at or above the measured seed spread, such as 0.05.
+
+### DEFINE_PARITY_INVALID
+
+Why: `parity.tolerance` is not a finite number of at least 0, so no logit difference can be compared with it.
+
+Fix: Write `parity: { tolerance: 1e-3 }`, and raise it only with a measured reason.
+
+### DEFINE_SHIP_INVALID
+
+Why: `ship` is present, and `brotliBytes` is not a positive integer or `files` is not a non-empty list of paths.
+
+Fix: Write `ship: { brotliBytes: 40_000, files: ['dist/index.mjs'] }`, or leave `ship` out.
+
+### DEFINE_EVAL_INVALID
+
+Why: The eval cannot score: `metric` is not a function, `decode` is not a function, or `baselines` is not an object of functions.
+
+Fix: Give `metric: (pred, gold) => number`, an optional `decode: (raw, input) => result`, and `baselines` as named functions `(input) => result` (`{}` for none).
+
 ### DEFINE_SET_FOLDER
 
 Why: Each set must live in its own folder: train in `data/train/`, dev in `data/dev/`, test in `data/test/`, each path written plainly, without `.` or `..` segments. The retrieve table lives inside the package, outside those folders.
@@ -97,6 +139,12 @@ Fix: Retry with `backend: 'cpu'`, and run `gpu-engine parity` to check the WGSL 
 Why: The input is not a string or a `{ text, flags }` object, or a flag list does not have one entry per token.
 
 Fix: Pass a string, or `{ text, flags }` where each flag array has one boolean per token of `text`.
+
+### RUN_OUTPUT_NONFINITE
+
+Why: The model produced a logit or a score that is not a finite number, so decoding it would give a label chosen by accident or `Infinity`.
+
+Fix: Check the weights file with `gpu-engine parity`; weights this large overflow float32, so retrain with a lower `train.learningRate`.
 
 ### RUN_FAILED
 
@@ -215,6 +263,14 @@ Fix: Remove the reference. Only the `sealed('data/test/...')` call in the eval f
 Why: A test example or a test-only field was about to be printed or written to a file, or the package code wrote one into a file the promote workflow commits.
 
 Fix: Report test results as per-set aggregates only. Tries rows hold dev scores only. Never print or write from `metric`, `decode` or a baseline.
+
+## Training, in `gpu-engine loop`
+
+### TRAIN_DIVERGED
+
+Why: Every checkpoint of a seed holds a weight that is not finite, or scores a dev loss that is not finite: the loss stopped being finite and training never recovered, so there are no weights to keep.
+
+Fix: Lower `train.learningRate` or raise `train.warmup`, then run `gpu-engine loop` again.
 
 ## Budgets
 
@@ -358,7 +414,7 @@ Fix: Run `gpu-engine promote` to write it, or restore it from history. Never edi
 
 Why: No WebGPU adapter was found, so the WGSL output cannot be compared.
 
-Fix: Install the `webgpu` package and a Vulkan driver (on Linux, `apt-get install mesa-vulkan-drivers` for lavapipe).
+Fix: Install the `webgpu` package in the model package (`npm install --save-dev webgpu@^0.6.2`) and a Vulkan driver (on Linux, `apt-get install mesa-vulkan-drivers` for lavapipe).
 
 ### PARITY_DECODE_DIFFERS
 

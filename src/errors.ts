@@ -78,6 +78,10 @@ const harnessDiagnostics = {
     why: '`gate.json` is not `{ level, promoted }` with `promoted` null or a promoted entry with dev and test scores.',
     fix: 'Restore `gate.json` from history. Only `gpu-engine promote` and `promote --seal` write it.',
   },
+  TRAIN_DIVERGED: {
+    why: 'Every checkpoint of a seed holds a weight that is not finite, or scores a dev loss that is not finite: the loss stopped being finite and training never recovered, so there are no weights to keep.',
+    fix: 'Lower `train.learningRate` or raise `train.warmup`, then run `gpu-engine loop` again.',
+  },
   PROMOTE_CANDIDATE_MISSING: {
     why: 'There is no candidate to promote.',
     fix: 'Run `gpu-engine loop` first. It writes the candidate that `promote` scores.',
@@ -152,7 +156,7 @@ const harnessDiagnostics = {
   },
   PARITY_ADAPTER_MISSING: {
     why: 'No WebGPU adapter was found, so the WGSL output cannot be compared.',
-    fix: 'Install the `webgpu` package and a Vulkan driver (on Linux, `apt-get install mesa-vulkan-drivers` for lavapipe).',
+    fix: 'Install the `webgpu` package in the model package (`npm install --save-dev webgpu@^0.6.2`) and a Vulkan driver (on Linux, `apt-get install mesa-vulkan-drivers` for lavapipe).',
   },
   PARITY_DECODE_DIFFERS: {
     why: 'The WGSL and CPU outputs decode to different results on a fixture.',

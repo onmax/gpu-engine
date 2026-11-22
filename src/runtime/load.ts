@@ -179,10 +179,31 @@ async function openBackend(
   ]
 }
 
-/** The `auto` choice before a model loads: only whether WebGPU can run here. */
-async function autoAvailability(gpu: GpuEntryPoint | undefined): Promise<Availability> {
+/**
+ * The `auto` choice for a definition before its weights load: rules 1 and 2 and the adapter half of rule 3, without
+ * opening a device. A definition that cannot be planned answers the CPU with its code.
+ */
+async function autoAvailability(
+  definition: ModelDefinition | undefined,
+  gpu: GpuEntryPoint | undefined,
+): Promise<Availability> {
   const entry = entryPoint(gpu)
   if (entry === undefined) return autoCpu('no WebGPU entry point', NO_ENTRY_POINT)
+  let modelPlan: ModelPlan
+  try {
+    if (typeof definition !== 'object' || definition === null) {
+      throw engineError('RUN_FAILED', `definition is ${describe(definition)}, expected a model definition`)
+    }
+    // A definition from plain JavaScript is checked by `plan`, which throws a coded error for a bad field.
+    modelPlan = planOf(definition)
+  } catch (error) {
+    const { code, message } = toRunError(error)
+    return { backend: 'cpu', reason: `auto cannot choose for this definition, so it answers cpu: ${code}: ${message}` }
+  }
+  const longest = chooseBackend(modelPlan.macsPerToken, modelPlan.maxTokens, AUTO_WEBGPU_MIN_MACS)
+  if (longest.backend === 'cpu') {
+    return { ...longest, reason: `${longest.reason}, at input.max, the most tokens a run can have` }
+  }
   let adapter: GPUAdapter | null
   try {
     adapter = await entry.requestAdapter()
@@ -193,9 +214,10 @@ async function autoAvailability(gpu: GpuEntryPoint | undefined): Promise<Availab
     )
   }
   if (!adapter) return autoCpu('no WebGPU adapter', 'the WebGPU entry point found no adapter')
+  const from = Math.ceil(AUTO_WEBGPU_MIN_MACS / modelPlan.macsPerToken)
   return {
     backend: 'webgpu',
-    reason: `auto chose webgpu by the rule "WebGPU adapter found": each run still uses the CPU when the model's multiply-adds per token * tokens < AUTO_WEBGPU_MIN_MACS = ${AUTO_WEBGPU_MIN_MACS}`,
+    reason: `auto chose webgpu by the rule "WebGPU adapter found": the model opens WebGPU and picks per run, webgpu from ${from} tokens (${modelPlan.macsPerToken} multiply-adds per token * tokens >= AUTO_WEBGPU_MIN_MACS = ${AUTO_WEBGPU_MIN_MACS}), cpu below`,
   }
 }
 
@@ -376,8 +398,19 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
       if (!state.ok) return [state.error, undefined]
       const [error, raw] = await logitsOf(state, input)
       if (error) return [error, undefined]
+      const { head } = state.plan.definition
+      const bad = raw.logits.findIndex((value) => !Number.isFinite(value))
+      if (bad !== -1) {
+        const what = head.kind === 'retrieve' ? 'score' : 'logit'
+        return [
+          diagnostic(
+            'RUN_OUTPUT_NONFINITE',
+            `${what} ${bad} of ${raw.logits.length} is ${raw.logits[bad]}, so the ${head.kind} head did not decode it`,
+          ),
+          undefined,
+        ]
+      }
       try {
-        const { head } = state.plan.definition
         const output = decodeHead(head, raw.logits, raw.count, state.table?.ids)
         if (isOutput(output)) return [undefined, output]
         return [diagnostic('RUN_FAILED', `the ${head.kind} head decoded to a value outside its labels`), undefined]
@@ -395,12 +428,16 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
   return model
 }
 
-/** Which backend `auto` would choose, and the rule that chose it, without loading anything. */
-export async function availability(options: AvailabilityOptions = {}): Promise<Availability> {
+/**
+ * Which backend `auto` would run a model of `options.definition` on, and the rule that chose it, without loading
+ * weights or opening a device. Never rejects.
+ */
+export async function availability(options: AvailabilityOptions): Promise<Availability> {
+  const settings: Partial<AvailabilityOptions> = options ?? {}
   try {
-    return await autoAvailability(options.gpu)
+    return await autoAvailability(settings.definition, settings.gpu)
   } catch {
-    return autoAvailability(undefined)
+    return autoAvailability(settings.definition, undefined)
   }
 }
 

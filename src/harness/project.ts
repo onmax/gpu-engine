@@ -70,7 +70,8 @@ async function defaultExport(file: string): Promise<unknown> {
 
 /**
  * Loads the one `*.model.ts` and one `*.eval.ts` in `dir`. Throws `PROJECT_FILE_MISSING`, `PROJECT_FILE_AMBIGUOUS`,
- * `PROJECT_IMPORT_FAILED`, `PROJECT_EXPORT_INVALID`, or a `DEFINE_*` code when an export skipped `defineModel` or `defineEval`. A retrieve head
+ * `PROJECT_IMPORT_FAILED`, `PROJECT_EXPORT_INVALID`, or a `DEFINE_*` code when an export skipped `defineModel` or `defineEval`, or when a
+ * retrieve head's eval has no `train.negatives`. A retrieve head
  * also gets the rows of its `eval.table` that parse (RH1); the data step reports a missing or broken table.
  */
 export async function loadProject(dir: string): Promise<Project> {

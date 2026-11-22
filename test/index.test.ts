@@ -230,6 +230,7 @@ describe('RunError', () => {
       | 'RUN_BACKEND_UNAVAILABLE'
       | 'RUN_GPU_FAILED'
       | 'RUN_INPUT_INVALID'
+      | 'RUN_OUTPUT_NONFINITE'
       | 'RUN_FAILED'
       | 'RUN_MODEL_DESTROYED'
       | 'RUN_TABLE_MISSING'

@@ -4,8 +4,23 @@ import { diagnostics, type DiagnosticCode } from '../../src/errors.ts'
 import type { HeadOutput, Head, Model, RunResult } from '../../src/index.ts'
 import { availability, loadModel } from '../../src/index.ts'
 import { plan } from '../../src/kit/plan.ts'
+import { encode, toWeightsFile } from '../../src/kit/weights.ts'
 import { runLogits } from '../../src/runtime/load.ts'
+import { AUTO_WEBGPU_MIN_MACS } from '../../src/runtime/auto.ts'
+import type { ModelDefinition } from '../../src/types.ts'
 import { seededWeights, tagModel } from './model.ts'
+
+/** A definition whose longest run reaches the threshold: 1 slot * 64 + 64 * 1024 + 1024 * 2 multiply-adds per token. */
+const wideModel: ModelDefinition = {
+  name: 'wide',
+  input: { kind: 'tokens', max: 1024, rows: [{ kind: 'flag', name: 'on' }] },
+  net: [
+    { kind: 'embed', size: 64 },
+    { kind: 'dense', size: 1024, activation: 'relu' },
+  ],
+  head: { kind: 'tag', labels: ['a', 'b'] },
+  budgets: { brotliBytes: 1_000_000, macsPerToken: 1_000_000 },
+}
 
 type Tags = ('amount' | 'unit' | 'none')[]
 
@@ -210,7 +225,7 @@ describe('backends', () => {
   it('auto picks the CPU by the rule "no WebGPU entry point" when there is none', async () => {
     vi.stubGlobal('navigator', {})
     const expected = { backend: 'cpu', reason: expect.stringContaining('rule "no WebGPU entry point"') }
-    expect(await availability()).toEqual(expected)
+    expect(await availability({ definition: tagModel })).toEqual(expected)
     const model = await loadModel(bytes, { backend: 'auto' })
     expect(model.inspect()).toMatchObject(expected)
     const [error, tags] = await model.run('one two')
@@ -221,9 +236,9 @@ describe('backends', () => {
   it('auto picks the CPU by the rule "no WebGPU adapter" when the entry point finds none', async () => {
     const gpu = { requestAdapter: () => Promise.resolve(null) }
     const expected = { backend: 'cpu', reason: expect.stringContaining('rule "no WebGPU adapter"') }
-    expect(await Reflect.apply(availability, undefined, [{ gpu }])).toEqual(expected)
+    expect(await Reflect.apply(availability, undefined, [{ definition: wideModel, gpu }])).toEqual(expected)
     vi.stubGlobal('navigator', { gpu })
-    expect(await availability()).toEqual(expected)
+    expect(await availability({ definition: wideModel })).toEqual(expected)
   })
 
   it('auto stays on the CPU below the threshold at input.max without opening a device', async () => {
@@ -240,16 +255,79 @@ describe('backends', () => {
     expect(tags).toHaveLength(2)
   })
 
-  it('availability picks webgpu by the rule "WebGPU adapter found" and names the threshold', async () => {
+  it('availability answers cpu, as auto runs it, for a model below the threshold at input.max, even with an adapter', async () => {
+    const requestAdapter = vi.fn(() => Promise.resolve({ info: {} }))
+    const answer = await Reflect.apply(availability, undefined, [{ definition: tagModel, gpu: { requestAdapter } }])
+    expect(answer).toEqual({
+      backend: 'cpu',
+      reason: expect.stringMatching(/rule "below the WebGPU threshold": .* 8 tokens .* at input\.max/),
+    })
+    expect(requestAdapter).not.toHaveBeenCalled()
+  })
+
+  it('availability picks webgpu by the rule "WebGPU adapter found" for a model that can reach the threshold', async () => {
     const gpu = { requestAdapter: () => Promise.resolve({ info: {} }) }
-    expect(await Reflect.apply(availability, undefined, [{ gpu }])).toEqual({
+    const from = Math.ceil(AUTO_WEBGPU_MIN_MACS / plan(wideModel).macsPerToken)
+    expect(await Reflect.apply(availability, undefined, [{ definition: wideModel, gpu }])).toEqual({
       backend: 'webgpu',
-      reason: expect.stringMatching(/rule "WebGPU adapter found": .*AUTO_WEBGPU_MIN_MACS = \d+/),
+      reason: expect.stringContaining(
+        `rule "WebGPU adapter found": the model opens WebGPU and picks per run, webgpu from ${from} tokens`,
+      ),
     })
   })
 
-  it('availability never rejects', async () => {
-    await expect(Reflect.apply(availability, undefined, [null])).resolves.toMatchObject({ backend: 'cpu' })
+  it.each([
+    ['no options', null],
+    ['no definition', { gpu: { requestAdapter: () => Promise.resolve({ info: {} }) } }],
+    [
+      'a definition that cannot be planned',
+      { definition: { ...wideModel, net: [] }, gpu: { requestAdapter: () => Promise.resolve({}) } },
+    ],
+  ])('availability answers cpu with the reason for %s, and never rejects', async (_case, options) => {
+    await expect(Reflect.apply(availability, undefined, [options])).resolves.toMatchObject({ backend: 'cpu' })
+  })
+
+  it('availability names the definition code when it cannot plan the definition', async () => {
+    const gpu = { requestAdapter: () => Promise.resolve({}) }
+    const answer = await Reflect.apply(availability, undefined, [{ definition: { ...wideModel, name: '../x' }, gpu }])
+    expect(answer).toEqual({ backend: 'cpu', reason: expect.stringContaining('DEFINE_NAME_INVALID') })
+  })
+
+  it('names an adapter without info "unnamed adapter" instead of failing to open it', async () => {
+    const adapter = { requestDevice: () => Promise.reject(new Error('device refused')) }
+    const gpu = { requestAdapter: () => Promise.resolve(adapter) }
+    const model = await loadUnchecked(bytes, { backend: 'webgpu', gpu })
+    await expectRunError(model, 'RUN_GPU_FAILED')
+    expect(model.inspect().reason).toContain('device refused')
+  })
+})
+
+describe('non-finite outputs', () => {
+  // float32 weights near the float32 maximum overflow in the first linear step, so the logits are not finite.
+  const huge = {
+    ...tagModel,
+    name: 'runtime-huge',
+    quant: undefined,
+    net: [
+      { kind: 'embed', size: 6 },
+      { kind: 'dense', size: 5, activation: 'none' },
+    ],
+  } as const
+  const hugePlan = plan(huge)
+  const hugeBytes = encode(toWeightsFile(hugePlan, new Float32Array(hugePlan.size).fill(3e38)))
+
+  it('returns RUN_OUTPUT_NONFINITE instead of a label decoded from a non-finite logit', async () => {
+    const model = await loadModel(hugeBytes, { backend: 'cpu', definition: huge })
+    const [raw] = [await runLogits(model, 'one two')]
+    expect(raw[1]?.logits.some((value) => !Number.isFinite(value))).toBe(true)
+    await expectRunError(model, 'RUN_OUTPUT_NONFINITE')
+  })
+
+  it('returns RUN_OUTPUT_NONFINITE for a pooled values head instead of Infinity', async () => {
+    const pooled = { ...huge, head: { kind: 'pooled', outputs: 2 } } as const
+    const pooledPlan = plan(pooled)
+    const weights = encode(toWeightsFile(pooledPlan, new Float32Array(pooledPlan.size).fill(3e38)))
+    await expectRunError(await loadModel(weights, { backend: 'cpu' }), 'RUN_OUTPUT_NONFINITE')
   })
 })
 

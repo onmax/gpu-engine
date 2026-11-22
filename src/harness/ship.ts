@@ -48,6 +48,8 @@ async function packedFiles(dir: string): Promise<string[] | string> {
     ;({ stdout } = await run('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
       cwd: dir,
       maxBuffer: 16 * 1024 * 1024,
+      // On Windows `npm` is the batch file `npm.cmd`, which only a shell runs. The arguments are constant.
+      shell: process.platform === 'win32',
     }))
   } catch (error) {
     return `\`npm pack --dry-run\` failed: ${errorText(error)}`

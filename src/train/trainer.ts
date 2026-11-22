@@ -9,6 +9,7 @@
 import { scoreRows } from '../heads/retrieve.ts'
 import { sampleCandidates, scoreBackward } from '../heads/retrieve.train.ts'
 import { headTrainOps } from '../heads/train.ts'
+import { checkTrain } from '../define.ts'
 import { engineError } from '../errors.ts'
 import { featurize, tokenCount } from '../kit/featurize.ts'
 import { forward } from '../kit/forward.ts'
@@ -258,7 +259,11 @@ export function meanLoss(
 
 /** The default dev scorer: minus the mean dev loss of the weights it is given (quantized ones, in `train`). */
 export function devLossScorer(modelPlan: ModelPlan, dev: readonly PreparedExample[], table?: PreparedTable): DevScorer {
-  return ({ weights }) => -meanLoss(modelPlan, weights, dev, table)
+  return ({ weights }) => {
+    const loss = meanLoss(modelPlan, weights, dev, table)
+    // A loss that overflowed is the worst score there is, not a scorer error.
+    return Number.isFinite(loss) ? -loss : Number.NEGATIVE_INFINITY
+  }
 }
 
 function shuffle(order: number[], random: Random): void {
@@ -270,21 +275,16 @@ function shuffle(order: number[], random: Random): void {
   }
 }
 
+/** `DEFINE_TRAIN_INVALID` for options `defineEval` would refuse, `DATA_SET_TOO_SMALL` for an empty train or dev set. */
 function checkOptions(options: TrainOptions, data: TrainData, retrieve: boolean): void {
-  const problems: string[] = []
-  if (options.seeds.length === 0) problems.push('seeds is empty')
-  if (!options.seeds.every((seed) => Number.isInteger(seed))) problems.push('every seed must be an integer')
-  if (!Number.isInteger(options.epochs) || options.epochs < 1) problems.push('epochs must be a positive integer')
-  if (!Number.isInteger(options.batch) || options.batch < 1) problems.push('batch must be a positive integer')
-  if (!(options.learningRate > 0)) problems.push('learningRate must be above 0')
-  if (!(options.warmup >= 0 && options.warmup < 1)) problems.push('warmup must be from 0 up to, not including, 1')
-  if (!(options.budgetSeconds > 0)) problems.push('budgetSeconds must be above 0')
-  if (data.train.length === 0) problems.push('the train set is empty')
-  if (data.dev.length === 0) problems.push('the dev set is empty')
-  if (retrieve && (!Number.isInteger(options.negatives) || (options.negatives ?? 0) < 1)) {
-    problems.push('a retrieve head needs negatives, a positive integer')
+  checkTrain(options, retrieve)
+  for (const set of ['train', 'dev'] as const) {
+    if (data[set].length === 0) throw engineError('DATA_SET_TOO_SMALL', `cannot train: the ${set} set has no examples`)
   }
-  if (problems.length > 0) throw new RangeError(`cannot train: ${problems.join('; ')}`)
+}
+
+function allFinite(values: Float32Array): boolean {
+  return values.every((value) => Number.isFinite(value))
 }
 
 interface RunContext {
@@ -310,15 +310,19 @@ async function runSeed(context: RunContext, seed: number, deadline: number): Pro
 
   let step = 0
   let epoch = 0
+  let divergedAt: number | undefined
   let best: TrainCheckpoint | undefined
   let last: TrainCheckpoint | undefined
   let stoppedBy: SeedRun['stoppedBy'] = 'epochs'
 
   const checkpoint = async (): Promise<void> => {
     const weights = new Float32Array(modelPlan.size)
-    if (quant === undefined) weights.set(master)
+    // Weights past a divergence are never scored or quantized: they cannot be written to a file.
+    const finite = allFinite(master)
+    if (quant === undefined || !finite) weights.set(master)
     else quantizeInto(modelPlan, master, weights)
-    const dev = await context.score({ plan: modelPlan, weights: weights.slice() })
+    const dev = finite ? await context.score({ plan: modelPlan, weights: weights.slice() }) : Number.NEGATIVE_INFINITY
+    if (dev === Number.NEGATIVE_INFINITY) divergedAt ??= step
     if (typeof dev !== 'number' || Number.isNaN(dev)) {
       throw new TypeError(`the dev scorer returned ${String(dev)} at step ${step}, expected a number`)
     }
@@ -334,6 +338,7 @@ async function runSeed(context: RunContext, seed: number, deadline: number): Pro
       const current = step >= qatFrom ? quantized : master
       if (current === quantized) quantizeInto(modelPlan, master, quantized)
       grads.fill(0)
+      let loss = 0
       for (const index of batch) {
         const example = examples[index]
         if (example === undefined) continue
@@ -342,10 +347,17 @@ async function runSeed(context: RunContext, seed: number, deadline: number): Pro
           table === undefined
             ? undefined
             : { table, candidates: sampleCandidates(example.gold, table.rows.length, options.negatives ?? 0, random) }
-        lossAndGradients(modelPlan, current, example, grads, 1 / batch.length, retrieval)
+        loss += lossAndGradients(modelPlan, current, example, grads, 1 / batch.length, retrieval)
       }
+      if (!Number.isFinite(loss)) divergedAt ??= step
       step++
       adamStep(adam, master, grads, step, scheduledRate(options.learningRate, options.warmup, step, total))
+      // Weights that stopped being finite never come back, so the seed stops here and keeps its earlier checkpoints.
+      if (!allFinite(master)) {
+        divergedAt ??= step - 1
+        if (from + options.batch >= order.length) epoch++
+        break training
+      }
       if (step < total && performance.now() >= deadline) {
         stoppedBy = 'budget'
         if (from + options.batch >= order.length) epoch++
@@ -357,7 +369,14 @@ async function runSeed(context: RunContext, seed: number, deadline: number): Pro
   }
   if (last?.step !== step) await checkpoint()
   if (best === undefined || last === undefined) throw new Error('a run ends with a scored checkpoint')
-  return { seed, best, last, steps: step, seconds: (performance.now() - started) / 1000, stoppedBy }
+  if (best.dev === Number.NEGATIVE_INFINITY) {
+    throw engineError(
+      'TRAIN_DIVERGED',
+      `seed ${seed}: the loss stopped being finite at step ${divergedAt ?? step}, and no checkpoint of the seed has finite weights and a finite dev score`,
+    )
+  }
+  const run = { seed, best, last, steps: step, seconds: (performance.now() - started) / 1000, stoppedBy }
+  return divergedAt === undefined ? run : { ...run, divergedAt }
 }
 
 /**

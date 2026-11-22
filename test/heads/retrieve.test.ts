@@ -168,13 +168,17 @@ describe('training a retrieve head', () => {
     expect(a.weights).toEqual(b.weights)
   }, 30_000)
 
-  it('reports RUN_TABLE_MISSING without a table and a RangeError without negatives', async () => {
+  it('reports RUN_TABLE_MISSING without a table and DEFINE_TRAIN_INVALID without negatives', async () => {
     expect(await codeOfAsync(() => train(retrieveModel, { train: data.train, dev: data.dev }, options))).toBe(
       'RUN_TABLE_MISSING',
     )
     const { negatives: _, ...without } = options
-    await expect(train(retrieveModel, data, without)).rejects.toThrow('a retrieve head needs negatives')
-    await expect(train(retrieveModel, data, { ...options, negatives: 0 })).rejects.toThrow('needs negatives')
+    await expect(train(retrieveModel, data, without)).rejects.toThrow(
+      'DEFINE_TRAIN_INVALID: train.negatives is undefined, expected a positive integer (a retrieve head needs it)',
+    )
+    expect(await codeOfAsync(() => train(retrieveModel, data, { ...options, negatives: 0 }))).toBe(
+      'DEFINE_TRAIN_INVALID',
+    )
   })
 
   it('reports DATA_LABEL_UNKNOWN for a gold id outside the table', async () => {

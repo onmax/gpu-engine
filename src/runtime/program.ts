@@ -124,28 +124,29 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
     device.queue.writeBuffer(params, 0, new Uint32Array([n]))
     if (data.length > 0) device.queue.writeBuffer(input, 0, data.buffer, data.byteOffset, data.byteLength)
     const staging = buffer('readback', outputLength, MAP_READ | COPY_DST)
-    const encoder = device.createCommandEncoder()
-    const compute = encoder.beginComputePass()
-    for (const step of steps) {
-      const [x, y, z] = step.pass.dispatch(n)
-      if (x * y * z === 0) continue
-      compute.setPipeline(step.pipeline)
-      compute.setBindGroup(0, step.bindGroup)
-      compute.dispatchWorkgroups(x, y, z)
-    }
-    compute.end()
-    if (outputLength > 0) encoder.copyBufferToBuffer(output, 0, staging, 0, outputLength * 4)
-    device.queue.submit([encoder.finish()])
-    const error = await device.popErrorScope()
-    if (error) {
+    // The readback buffer is freed however the run ends: a validation error, a failed map or a throw while encoding.
+    try {
+      const encoder = device.createCommandEncoder()
+      const compute = encoder.beginComputePass()
+      for (const step of steps) {
+        const [x, y, z] = step.pass.dispatch(n)
+        if (x * y * z === 0) continue
+        compute.setPipeline(step.pipeline)
+        compute.setBindGroup(0, step.bindGroup)
+        compute.dispatchWorkgroups(x, y, z)
+      }
+      compute.end()
+      if (outputLength > 0) encoder.copyBufferToBuffer(output, 0, staging, 0, outputLength * 4)
+      device.queue.submit([encoder.finish()])
+      const error = await device.popErrorScope()
+      if (error) throw new Error(`run failed validation: ${error.message}`)
+      await staging.mapAsync(MAP_MODE_READ)
+      const result = new Float32Array(staging.getMappedRange().slice(0, outputLength * 4))
+      staging.unmap()
+      return result
+    } finally {
       staging.destroy()
-      throw new Error(`run failed validation: ${error.message}`)
     }
-    await staging.mapAsync(MAP_MODE_READ)
-    const result = new Float32Array(staging.getMappedRange().slice(0, outputLength * 4))
-    staging.unmap()
-    staging.destroy()
-    return result
   }
 
   // Each run starts when the previous one has settled; `destroy` frees the buffers after the last run called.

@@ -14,6 +14,7 @@ const prefixes: ReadonlyMap<string, string> = new Map([
   ['RUN', 'Runtime, returned by `run`'],
   ['PROJECT', 'Loading a model package'],
   ['DATA', 'Data and the sealed test set'],
+  ['TRAIN', 'Training, in `gpu-engine loop`'],
   ['BUDGET', 'Budgets'],
   ['GATE', 'Gate'],
   ['PROMOTE', 'Promote'],

@@ -366,6 +366,17 @@ export async function runLoop(ctx: CommandContext): Promise<number> {
   ctx.print(
     `train: seeds ${options.seeds.join(', ')}; chose seed ${result.seed} (${result.checkpoint} checkpoint, ${result.steps} steps); ${seconds} s, stopped by ${result.stoppedBy}`,
   )
+  const diverged = Object.fromEntries(
+    result.runs.flatMap((seedRun) =>
+      seedRun.divergedAt === undefined ? [] : [[String(seedRun.seed), seedRun.divergedAt]],
+    ),
+  )
+  const divergedText = Object.entries(diverged).map(([seed, index]) => `seed ${seed} at step ${index}`)
+  if (divergedText.length > 0) {
+    ctx.print(
+      `note: training diverged on ${divergedText.join(', ')} (the loss stopped being finite; checkpoints with non-finite weights were not scored); lower train.learningRate or raise train.warmup`,
+    )
+  }
   ctx.print('')
   for (const line of formatTable('dev', table, Object.keys(project.evaluation.baselines))) ctx.print(line)
   ctx.print('')
@@ -388,6 +399,7 @@ export async function runLoop(ctx: CommandContext): Promise<number> {
     macsPerToken: modelPlan.macsPerToken,
     trainSeconds: result.seconds,
     gate: pass ? 'pass' : 'fail',
+    ...(divergedText.length > 0 ? { diverged } : {}),
   })
   ctx.print(`try: appended to tries.jsonl (gate ${pass ? 'pass' : 'fail'})`)
   return pass ? 0 : 1

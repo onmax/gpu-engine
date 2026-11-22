@@ -180,25 +180,58 @@ describe('defineModel', () => {
     )
   })
 
+  it.each([
+    ['an empty name', ''],
+    ['a name that leaves weights/', '../evil'],
+    ['a name with a slash', 'a/b'],
+    ['an uppercase name', 'Model'],
+    ['a name starting with a digit', '1model'],
+    ['a name of 65 characters', `a${'b'.repeat(64)}`],
+    ['a name that is not a string', 7],
+  ])('throws DEFINE_NAME_INVALID for %s', (_case, name) => {
+    expectCode(defineWith({ name }), 'DEFINE_NAME_INVALID', /^name is /, 'lowercase letters, digits and `-`')
+  })
+
+  it('accepts a name of 64 characters', () => {
+    const name = `a${'b'.repeat(63)}`
+    expect(defineModel({ ...base, name }).name).toBe(name)
+  })
+
   it('leaves the embedding table out of the byte check', () => {
     const wide = { ...base, input: { kind: 'tokens', max: 8, rows: [{ kind: 'hash', buckets: 4096, k: 2 }] } } as const
     expect(defineModel({ ...wide, budgets: { brotliBytes: 13, macsPerToken: 40 } }).name).toBe('checks')
   })
 })
 
+const validEval = {
+  data: { seed: 1, minSize: { train: 1, dev: 1, test: 1 } },
+  train: { seeds: [1], epochs: 1, batch: 1, learningRate: 0.1, warmup: 0, budgetSeconds: 1 },
+  metric: () => 1,
+  baselines: {},
+  gate: { floors: 'promoted', noise: 0 },
+  parity: { tolerance: 1e-3 },
+} as const
+
 function defineEvalWith(paths: { train?: string; dev?: string; test?: string; table?: string } = {}) {
   const { train = 'data/train/*.jsonl', dev = 'data/dev/*.jsonl', test = 'data/test/*.jsonl', table } = paths
   return defineEval(base, {
     sets: { train, dev, test: { kind: 'sealed', path: test } },
     ...(table === undefined ? {} : { table }),
-    data: { seed: 1, minSize: { train: 1, dev: 1, test: 1 } },
-    train: { seeds: [1], epochs: 1, batch: 1, learningRate: 0.1, warmup: 0, budgetSeconds: 1 },
-    metric: () => 1,
-    baselines: {},
-    gate: { floors: 'promoted', noise: 0 },
-    parity: { tolerance: 1e-3 },
+    ...validEval,
   })
 }
+
+/** `defineEval` on the valid eval with one top-level field replaced by a value the types may forbid. */
+function evalWith(field: string, value: unknown): () => unknown {
+  const definition: Record<string, unknown> = {
+    sets: { train: 'data/train/*.jsonl', dev: 'data/dev/*.jsonl', test: { kind: 'sealed', path: 'data/test/*.jsonl' } },
+    ...validEval,
+    [field]: value,
+  }
+  return () => Reflect.apply(defineEval, undefined, [base, definition])
+}
+
+const trainWith = (fields: Record<string, unknown>) => evalWith('train', { ...validEval.train, ...fields })
 
 describe('defineEval', () => {
   it('throws DEFINE_SET_FOLDER with its fix', () => {
@@ -234,4 +267,77 @@ describe('defineEval', () => {
       expectCode(() => defineEvalWith({ table }), 'DEFINE_SET_FOLDER', /table is /, "sealed('data/test/*.jsonl')")
     },
   )
+})
+
+describe('defineEval option checks', () => {
+  it.each([
+    ['epochs 0', { epochs: 0 }, /train.epochs is 0/],
+    ['fractional epochs', { epochs: 1.5 }, /train.epochs is 1.5/],
+    ['no seeds', { seeds: [] }, /train.seeds is \[\]/],
+    ['a repeated seed', { seeds: [1, 1] }, /train.seeds\[1\] repeats seed 1/],
+    ['a fractional seed', { seeds: [0.5] }, /train.seeds\[0\] is 0.5/],
+    ['batch 0', { batch: 0 }, /train.batch is 0/],
+    ['a NaN learning rate', { learningRate: Number.NaN }, /train.learningRate is NaN/],
+    ['an infinite learning rate', { learningRate: Number.POSITIVE_INFINITY }, /train.learningRate is Infinity/],
+    ['warmup 1', { warmup: 1 }, /train.warmup is 1/],
+    ['a negative warmup', { warmup: -0.1 }, /train.warmup is -0.1/],
+    ['budgetSeconds 0', { budgetSeconds: 0 }, /train.budgetSeconds is 0/],
+    ['negatives 0', { negatives: 0 }, /train.negatives is 0/],
+    ['fractional negatives', { negatives: 2.5 }, /train.negatives is 2.5/],
+  ])('throws DEFINE_TRAIN_INVALID for %s', (_case, fields, message) => {
+    expectCode(trainWith(fields), 'DEFINE_TRAIN_INVALID', message, 'budgetSeconds: 40')
+  })
+
+  it.each([
+    ['a fractional seed', { seed: 1.5, minSize: { train: 1, dev: 1, test: 1 } }, /data.seed is 1.5/],
+    ['minSize 0', { seed: 1, minSize: { train: 0, dev: 1, test: 1 } }, /data.minSize.train is 0/],
+    ['a missing minSize', { seed: 1, minSize: { train: 1, dev: 1 } }, /data.minSize.test is undefined/],
+    [
+      'a generator that is not a function',
+      { seed: 1, minSize: { train: 1, dev: 1, test: 1 }, generate: { train: 3 } },
+      /data.generate.train is 3/,
+    ],
+  ])('throws DEFINE_DATA_INVALID for %s', (_case, data, message) => {
+    expectCode(evalWith('data', data), 'DEFINE_DATA_INVALID', message, 'defineDataset')
+  })
+
+  it.each([
+    ['a negative noise', { floors: 'promoted', noise: -0.01 }, /gate.noise is -0.01/],
+    ['a NaN noise', { floors: 'promoted', noise: Number.NaN }, /gate.noise is NaN/],
+    ['an infinite noise', { floors: 'promoted', noise: Number.POSITIVE_INFINITY }, /gate.noise is Infinity/],
+    ['another floor rule', { floors: 'fixed', noise: 0 }, /gate.floors is 'fixed'/],
+  ])('throws DEFINE_GATE_INVALID for %s', (_case, gate, message) => {
+    expectCode(evalWith('gate', gate), 'DEFINE_GATE_INVALID', message, "floors: 'promoted'")
+  })
+
+  it.each([
+    ['a negative tolerance', { tolerance: -1 }, /parity.tolerance is -1/],
+    ['a NaN tolerance', { tolerance: Number.NaN }, /parity.tolerance is NaN/],
+    ['no tolerance', {}, /parity.tolerance is undefined/],
+  ])('throws DEFINE_PARITY_INVALID for %s', (_case, parity, message) => {
+    expectCode(evalWith('parity', parity), 'DEFINE_PARITY_INVALID', message, 'tolerance: 1e-3')
+  })
+
+  it.each([
+    ['brotliBytes 0', { brotliBytes: 0, files: ['dist/index.mjs'] }, /ship.brotliBytes is 0/],
+    ['no files', { brotliBytes: 1000, files: [] }, /ship.files is \[\]/],
+    ['an empty path', { brotliBytes: 1000, files: [''] }, /ship.files is/],
+  ])('throws DEFINE_SHIP_INVALID for %s', (_case, ship, message) => {
+    expectCode(evalWith('ship', ship), 'DEFINE_SHIP_INVALID', message, "files: ['dist/index.mjs']")
+  })
+
+  it.each([
+    ['metric', 'not a function', /metric is 'not a function'/],
+    ['decode', 3, /decode is 3/],
+    ['baselines', { rules: 3 }, /baselines.rules is 3/],
+    ['baselines', null, /baselines is null/],
+  ])('throws DEFINE_EVAL_INVALID for a bad %s', (field, value, message) => {
+    expectCode(evalWith(field, value), 'DEFINE_EVAL_INVALID', message, '`baselines` as named functions')
+  })
+
+  it('accepts noise and tolerance 0, warmup just below 1 and negatives when given', () => {
+    expect(() => trainWith({ warmup: 0.99, negatives: 4 })()).not.toThrow()
+    expect(() => evalWith('ship', { brotliBytes: 1, files: ['dist/index.mjs'] })()).not.toThrow()
+    expect(() => evalWith('parity', { tolerance: 0 })()).not.toThrow()
+  })
 })

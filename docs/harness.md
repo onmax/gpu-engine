@@ -53,6 +53,7 @@ export default defineEval(model, {
 ```
 
 - The model comes first, so the eval needs no type arguments: `decode` gets the head output the model's head gives (`ModelOutput<typeof model>`) and the input (`EvalInput<typeof model>`, the text for a model without flag rows), and what it returns types `metric` and the baselines. Without `decode` the result is the head output. Write `decode` before `metric`: TypeScript infers the result from the first of them it reads. `defineEval({ ... })` without the model is `DEFINE_EVAL_MODEL`.
+- `defineEval` checks every option when the file loads and throws a `DEFINE_*` code naming the first bad one: `DEFINE_DATA_INVALID` (`seed`, `minSize`, `generate`), `DEFINE_TRAIN_INVALID` (`seeds` non-empty and distinct integers, positive integer `epochs` and `batch`, finite `learningRate` and `budgetSeconds` above 0, `warmup` from 0 up to 1, positive integer `negatives`), `DEFINE_GATE_INVALID` (finite `noise` of at least 0), `DEFINE_PARITY_INVALID` (finite `tolerance` of at least 0), `DEFINE_SHIP_INVALID` and `DEFINE_EVAL_INVALID` (`metric`, `decode`, `baselines`). The model's `name` must be lowercase letters, digits and `-`, starting with a letter (`DEFINE_NAME_INVALID`), since it names `weights/<name>.bin`.
 - `sets` must point inside `data/train/`, `data/dev/` and `data/test/` (`DEFINE_SET_FOLDER`). The test set is wrapped in `sealed(...)`, the only place code may name its folder.
 - `train.seeds` run one after another; the budget `budgetSeconds` is split across them. A `retrieve` head also needs `train.negatives`.
 - `baselines` are plain functions from input to result, scored beside the model. Write at least one rule baseline: a model that does not beat it is not worth its bytes.
@@ -122,7 +123,7 @@ The reference is `expect` when the row has one, else `decode(gold, input)`. The 
 }
 ```
 
-`idea` is `--log`, `status` is `kept` or `dropped` from `--status` or a later `loop --mark` (null until then), `definition` the model's hash, `devScore` the mean over dev sets, `devSpread` the best minus the worst seed's dev score, `dirty` whether the git working tree had uncommitted changes (the harness's own `tries.jsonl` and `reads.jsonl` do not count). A line that is not a tries row, such as half a line a killed `loop` left, stops `loop` and `loop --mark` with `PROJECT_STATE_INVALID`; so does a `.gpu-engine/candidate.json` that does not parse, which the next `loop` replaces. The key list is closed and any key matching `/test/i` is refused, so a try never carries a test score.
+`idea` is `--log`, `status` is `kept` or `dropped` from `--status` or a later `loop --mark` (null until then), `definition` the model's hash, `devScore` the mean over dev sets, `devSpread` the best minus the worst seed's dev score, `dirty` whether the git working tree had uncommitted changes (the harness's own `tries.jsonl` and `reads.jsonl` do not count). A line that is not a tries row, such as half a line a killed `loop` left, stops `loop` and `loop --mark` with `PROJECT_STATE_INVALID`; so does a `.gpu-engine/candidate.json` that does not parse, which the next `loop` replaces. A try where a seed's loss stopped being finite adds `diverged`, the seed to the step, such as `{ "2": 14 }`, and `loop` prints one `note: training diverged ...` line; when no checkpoint of a seed stayed finite, `loop` exits 1 with `TRAIN_DIVERGED`. The key list is closed and any key matching `/test/i` is refused, so a try never carries a test score.
 
 ## Gate
 
@@ -168,7 +169,7 @@ Verify cannot re-measure test scores without a read, so it checks that the repor
 1. Trainer and CPU must be bitwise identical.
 2. CPU and WGSL must decode to the same result on every fixture (`PARITY_DECODE_DIFFERS`) and stay within `eval.parity.tolerance` on every logit (`PARITY_TOLERANCE_EXCEEDED`).
 
-WGSL needs the `webgpu` package as a devDependency of the model package and a Vulkan driver (`PARITY_ADAPTER_MISSING` names the install). On a pass it writes `parity.json` with the adapter name, the tolerance, the fixture count and the largest difference, and regenerates `MODEL_CARD.md`. Parity in this repository's CI runs on a software adapter (llvmpipe), so `parity.json` records `realGpu: "not run"` and `realBrowser: "not run"`. On an adapter whose name is not a software rasterizer's, parity records its CPU and WGSL result as `realGpu` and prints it as the real GPU line.
+WGSL needs the `webgpu` package as a devDependency of the model package and a Vulkan driver (`PARITY_ADAPTER_MISSING` names the install). On a pass it writes `parity.json` with the adapter name, the tolerance, the fixture count and the largest difference, and regenerates `MODEL_CARD.md`. Parity in this repository's CI runs on a software adapter (llvmpipe), so `parity.json` records `realGpu: "not run"`. Parity runs in Node, so the model card says `Real browser: not run`; an older `parity.json` with a `realBrowser` field still reads. Parity destroys the models it loads, so no GPU device outlives the command. On an adapter whose name is not a software rasterizer's, parity records its CPU and WGSL result as `realGpu` and prints it as the real GPU line.
 
 ## Ship
 

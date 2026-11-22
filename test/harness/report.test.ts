@@ -60,7 +60,6 @@ const parity: ParityFile = {
   maxDifference: 0.000_012,
   decodeDiffers: 0,
   realGpu: 'not run',
-  realBrowser: 'not run',
 }
 
 describe('renderModelCard', () => {
@@ -186,6 +185,8 @@ describe('parseReport', () => {
 describe('parseParity', () => {
   it('reads a parity file and refuses anything else', () => {
     expect(parseParity(JSON.stringify(parity))).toEqual(parity)
+    // A file written when parity still recorded a browser run reads, and the field is dropped.
+    expect(parseParity(JSON.stringify({ ...parity, realBrowser: 'not run' }))).toEqual(parity)
     expect(parseParity(JSON.stringify({ ...parity, trainerCpu: 'close' }))).toBeNull()
     expect(parseParity('{')).toBeNull()
   })

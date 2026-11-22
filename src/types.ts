@@ -392,6 +392,8 @@ export interface SeedRun {
   readonly steps: number
   readonly seconds: number
   readonly stoppedBy: 'epochs' | 'budget'
+  /** The first step whose summed batch loss was not finite, when the run diverged. */
+  readonly divergedAt?: number
 }
 
 export interface TrainResult {
@@ -486,6 +488,8 @@ export interface LoadOptions<D extends ModelDefinition = ModelDefinition, Id ext
 }
 
 export interface AvailabilityOptions {
+  /** The definition of the model `auto` would run: its multiply-adds per token and `input.max` decide the rules. */
+  readonly definition: ModelDefinition
   readonly gpu?: GpuEntryPoint
 }
 
@@ -574,6 +578,8 @@ export interface TriesRow {
   readonly macsPerToken: number
   readonly trainSeconds: number
   readonly gate: 'pass' | 'fail'
+  /** Only on a try where a seed diverged: the seed to the step where its loss stopped being finite. */
+  readonly diverged?: Readonly<Record<string, number>>
 }
 
 /** One row of `reads.jsonl`. `examples` rows are counted reads of the test set. */
@@ -631,8 +637,6 @@ export interface ParityFile {
   readonly trainerCpu: 'identical'
   readonly maxDifference: number
   readonly decodeDiffers: number
-  /** `not run` unless a real GPU run is recorded. */
+  /** `not run` unless a real GPU run is recorded. Parity runs in Node, so no browser run is ever recorded here. */
   readonly realGpu: string
-  /** `not run` unless a real browser run is recorded. */
-  readonly realBrowser: string
 }

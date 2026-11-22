@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { engineError } from '../errors.ts'
+import { MODEL_NAME_PATTERN } from '../kit/plan.ts'
 import type { CommandContext } from '../types.ts'
 
 export type HeadKind = 'tag' | 'pooled' | 'retrieve'
@@ -26,8 +27,6 @@ const renamed: ReadonlyMap<string, string> = new Map([
   ['package.template.json', 'package.json'],
   ['tsconfig.template.json', 'tsconfig.json'],
 ])
-
-const NAME_PATTERN = /^[a-z][a-z0-9-]{0,63}$/u
 
 /** The installed gpu-engine package root: the nearest folder above this module holding `templates/common`. */
 function packageRoot(): string {
@@ -77,7 +76,7 @@ async function versionRange(root: string): Promise<string> {
  * with the model name and the gpu-engine version filled in. Sorted by path.
  */
 export async function renderPackage(name: string, head: HeadKind): Promise<[string, string][]> {
-  if (!NAME_PATTERN.test(name)) {
+  if (!MODEL_NAME_PATTERN.test(name)) {
     throw engineError('NEW_NAME_INVALID', `\`${name}\` is not a lowercase name of letters, digits and \`-\``)
   }
   const root = packageRoot()

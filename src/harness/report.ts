@@ -126,7 +126,8 @@ function paritySection(report: Report, parity: ParityFile | null): string[] {
     `- CPU and WGSL on ${adapter}: largest logit difference ${parity.maxDifference.toExponential(2)} (tolerance ${parity.tolerance.toExponential(2)}), decoded results differ on ${parity.decodeDiffers} of ${parity.fixtures} fixtures.`,
     ...(label === undefined ? [] : [`- Parity and speed figures here are from a ${label}, not a GPU.`]),
     `- Real GPU: ${parity.realGpu}.`,
-    `- Real browser: ${parity.realBrowser}.`,
+    // Parity runs in Node, never in a browser.
+    '- Real browser: not run.',
   ]
 }
 
@@ -305,7 +306,7 @@ const paritySchema: v.GenericSchema<unknown, ParityFile> = object({
   maxDifference: v.number(),
   decodeDiffers: v.number(),
   realGpu: v.string(),
-  realBrowser: v.string(),
+  // A file written before parity stopped recording a browser run has `realBrowser`; `object` drops the key.
 })
 
 /** `parity.json` when it parses as a parity file, else `null`. The card uses it only for the same weights. */

@@ -85,7 +85,7 @@ Prefer the smallest model that holds the dev score: a try that keeps the score w
 
 ## Reading tries.jsonl
 
-One JSON row per try. Compare `devScore` (the mean over dev sets) with the best kept try, and read `devSpread` (best minus worst seed) against `gate.noise`: a gain smaller than the spread is noise. `definition` changes whenever the model file changes, so rows with the same hash are the same layout. `brotliBytes`, `macsPerToken` and `trainSeconds` are the cost. `gate` is `pass` or `fail`. There is never a test score in it.
+One JSON row per try. Compare `devScore` (the mean over dev sets) with the best kept try, and read `devSpread` (best minus worst seed) against `gate.noise`: a gain smaller than the spread is noise. `definition` changes whenever the model file changes, so rows with the same hash are the same layout. `brotliBytes`, `macsPerToken` and `trainSeconds` are the cost. `gate` is `pass` or `fail`. `diverged`, present only when a seed's loss stopped being finite, maps the seed to the step: lower `learningRate` or raise `warmup` before reading that try's score. There is never a test score in it.
 
 ## Reading the promoted report
 

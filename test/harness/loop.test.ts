@@ -123,6 +123,27 @@ describe('gpu-engine loop', () => {
     expect(await jsonLines(join(dir, 'tries.jsonl'))).toHaveLength(2)
   })
 
+  it('exits 1 with DEFINE_TRAIN_INVALID, never an uncoded RangeError, for options that cannot train', async () => {
+    const dir = await copyFixture()
+    const evalFile = join(dir, 'tag.eval.ts')
+    await writeFile(evalFile, (await readFile(evalFile, 'utf8')).replace('epochs: 30,', 'epochs: 0,'))
+    const { code, err } = await cli(dir, 'loop')
+    expect(code).toBe(1)
+    expect(err).toContain('DEFINE_TRAIN_INVALID: train.epochs is 0, expected a positive integer')
+    expect(err).not.toContain('RangeError')
+    expect(await jsonLines(join(dir, 'tries.jsonl'))).toEqual([])
+  })
+
+  it('exits 1 with TRAIN_DIVERGED when no checkpoint of a seed has finite weights', async () => {
+    const dir = await copyFixture()
+    const evalFile = join(dir, 'tag.eval.ts')
+    await writeFile(evalFile, (await readFile(evalFile, 'utf8')).replace('learningRate: 0.02,', 'learningRate: 3e38,'))
+    const { code, err } = await cli(dir, 'loop')
+    expect(code).toBe(1)
+    expect(err).toMatch(/TRAIN_DIVERGED: seed 1: the loss stopped being finite at step \d+/u)
+    expect(await jsonLines(join(dir, 'tries.jsonl'))).toEqual([])
+  })
+
   it('DATA_TEST_READ: never reads the poison test set; the only opens of a test file are the guard digest', async () => {
     const dir = await copyFixture('poison')
     const { code, err } = await cli(dir, 'loop', '--log', 'poison')

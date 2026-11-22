@@ -14,7 +14,18 @@ import { forward } from '../kit/forward.ts'
 import { plan as planOf } from '../kit/plan.ts'
 import { decode, dequantize } from '../kit/weights.ts'
 import { loadModel, runLogits } from '../runtime/load.ts'
-import type { CommandContext, Diagnostic, ModelInput, ParityFile, Project, Report, RunError } from '../types.ts'
+import { adapterName } from '../runtime/webgpu.ts'
+import type {
+  CommandContext,
+  Diagnostic,
+  Model,
+  ModelInput,
+  ModelPlan,
+  ParityFile,
+  Project,
+  Report,
+  RunError,
+} from '../types.ts'
 import { setPattern } from './dataset.ts'
 import { evalInput, scoringTable } from './evaluate.ts'
 import { listSetFiles, readExamples } from './io.ts'
@@ -83,7 +94,7 @@ export async function parityFixtures(project: Project): Promise<Fixture[]> {
 }
 
 const installFix =
-  'add the `webgpu` package as a devDependency of the model package (`pnpm add -D webgpu@^0.6.2`) and install a Vulkan driver (on Linux, `apt-get install mesa-vulkan-drivers` for lavapipe)'
+  'add the `webgpu` package as a devDependency of the model package (`npm install --save-dev webgpu@^0.6.2`) and install a Vulkan driver (on Linux, `apt-get install mesa-vulkan-drivers` for lavapipe)'
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -135,8 +146,7 @@ export async function openWebGpu(dir: string): Promise<WebGpuEntry> {
     throw engineError('PARITY_ADAPTER_MISSING', `WebGPU failed to start (${messageOf(error)}): ${installFix}`)
   }
   if (adapter === null) throw engineError('PARITY_ADAPTER_MISSING', `WebGPU found no adapter: ${installFix}`)
-  const { vendor, architecture, description } = adapter.info
-  return { gpu, adapter: [vendor, architecture, description].filter(Boolean).join(' ') }
+  return { gpu, adapter: adapterName(adapter) }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -194,10 +204,6 @@ export async function compareParity(
   webgpu: WebGpuEntry,
   gpuBytes: Uint8Array = bytes,
 ): Promise<ParityComparison> {
-  const { tolerance } = subject.evaluation.parity
-  // decode gets each fixture's input as evaluate.ts hands it: the text for a model without flag rows.
-  const userDecode = subject.evaluation.decode
-  const input = evalInput(subject.model)
   const modelPlan = planOf(subject.model)
   const weights = dequantize(decode(bytes), modelPlan)
   const encoded = scoringTable(subject, modelPlan, weights)
@@ -205,7 +211,27 @@ export async function compareParity(
   const definition = subject.model
   const cpu = await loadModel(bytes, { backend: 'cpu', definition, ...table })
   const gpu = await loadModel(gpuBytes, { backend: 'webgpu', definition, gpu: webgpu.gpu, ...table })
+  // Both models are destroyed on a pass and on a failure, so no GPU device outlives the comparison.
+  try {
+    return await compareLoaded(subject, { cpu, gpu }, modelPlan, weights, encoded, fixtures)
+  } finally {
+    await Promise.all([cpu.destroy(), gpu.destroy()])
+  }
+}
 
+async function compareLoaded(
+  subject: ParitySubject,
+  models: { readonly cpu: Model; readonly gpu: Model },
+  modelPlan: ModelPlan,
+  weights: Float32Array,
+  encoded: ReturnType<typeof scoringTable>,
+  fixtures: readonly Fixture[],
+): Promise<ParityComparison> {
+  const { cpu, gpu } = models
+  const { tolerance } = subject.evaluation.parity
+  // decode gets each fixture's input as evaluate.ts hands it: the text for a model without flag rows.
+  const userDecode = subject.evaluation.decode
+  const input = evalInput(subject.model)
   let trainerCpuDiffers = 0
   let firstTrainerCpu: string | undefined
   let nonFinite = 0
@@ -230,13 +256,14 @@ export async function compareParity(
     if (!allFinite(cpuRaw.logits) || !allFinite(gpuRaw.logits) || cpuRaw.logits.length !== gpuRaw.logits.length) {
       nonFinite++
       firstNonFinite ??= fixture.label
-    } else {
-      for (const [index, value] of cpuRaw.logits.entries()) {
-        const difference = Math.abs(value - (gpuRaw.logits[index] ?? Number.NaN))
-        if (difference > maxDifference) {
-          maxDifference = difference
-          worst = fixture.label
-        }
+      // A run refuses to decode a non-finite logit (`RUN_OUTPUT_NONFINITE`); the count above reports it.
+      continue
+    }
+    for (const [index, value] of cpuRaw.logits.entries()) {
+      const difference = Math.abs(value - (gpuRaw.logits[index] ?? Number.NaN))
+      if (difference > maxDifference) {
+        maxDifference = difference
+        worst = fixture.label
       }
     }
 
@@ -404,12 +431,12 @@ export async function runParity(
     maxDifference: result.maxDifference,
     decodeDiffers: result.decodeDiffers,
     realGpu,
-    realBrowser: 'not run',
   }
   const previousBytes = await readOptional(join(project.dir, PARITY_FILE))
   const previous = previousBytes === undefined ? null : parseParity(new TextDecoder().decode(previousBytes))
   const parity = previous !== null && sameApartFromDate(previous, measured) ? previous : measured
-  await writeIfChanged(join(project.dir, PARITY_FILE), parityText(parity))
+  // A file that says the same keeps its bytes, an old `realBrowser` field included, so a rerun changes nothing.
+  if (parity === measured) await writeIfChanged(join(project.dir, PARITY_FILE), parityText(parity))
   await writeIfChanged(join(project.dir, MODEL_CARD_FILE), renderModelCard(report, parity, project.model))
   ctx.print(parity === measured ? `wrote ${PARITY_FILE} and ${MODEL_CARD_FILE}` : `${PARITY_FILE} unchanged`)
   return 0

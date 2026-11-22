@@ -77,6 +77,20 @@ describe('tries.jsonl', () => {
     expect(() => checkTriesRow(withoutGate)).toThrow('missing keys: gate')
   })
 
+  it('writes the optional diverged key after the closed list, and --mark keeps it', async () => {
+    const dir = await tempDir()
+    await appendTry({ dir }, { ...row, diverged: { '2': 14 } })
+    const [written = ''] = await lines(dir)
+    const parsed: unknown = JSON.parse(written)
+    expect(typeof parsed === 'object' && parsed !== null ? Object.keys(parsed) : []).toEqual([
+      ...TRIES_KEYS,
+      'diverged',
+    ])
+    const marked = await markLastTry({ dir }, 'dropped')
+    expect(marked.diverged).toEqual({ '2': 14 })
+    expect(JSON.parse((await lines(dir))[0] ?? '')).toEqual({ ...row, status: 'dropped', diverged: { '2': 14 } })
+  })
+
   it('--mark sets a null status of the last row once and keeps every other byte', async () => {
     const dir = await tempDir()
     await appendTry({ dir }, row)

@@ -25,6 +25,15 @@ export const TRIES_KEYS = [
   'gate',
 ] as const satisfies readonly (keyof TriesRow)[]
 
+/** The one optional key, written after the closed list and only on a try where a seed diverged. */
+const OPTIONAL_KEY = 'diverged' satisfies keyof TriesRow
+
+/** The row's keys in written order: the closed list, then `diverged` when the row has it. */
+function ordered(row: TriesRow): Record<string, unknown> {
+  const keys: readonly (keyof TriesRow)[] = row.diverged === undefined ? TRIES_KEYS : [...TRIES_KEYS, OPTIONAL_KEY]
+  return Object.fromEntries(keys.map((key) => [key, row[key]]))
+}
+
 /** Every key of `value` at any depth, with its path. */
 function keyPaths(value: unknown, path: string, found: string[]): string[] {
   if (Array.isArray(value)) {
@@ -50,7 +59,7 @@ export function checkTriesRow(row: unknown): asserts row is TriesRow {
     throw engineError('DATA_TEST_PRINTED', `a tries row may not hold test fields; refused keys: ${testKeys.join(', ')}`)
   }
   const keys = typeof row === 'object' && row !== null ? Object.keys(row) : []
-  const allowed = new Set<string>(TRIES_KEYS)
+  const allowed = new Set<string>([...TRIES_KEYS, OPTIONAL_KEY])
   const extra = keys.filter((key) => !allowed.has(key))
   const missing = TRIES_KEYS.filter((key) => !keys.includes(key))
   if (extra.length > 0 || missing.length > 0) {
@@ -65,8 +74,7 @@ export function checkTriesRow(row: unknown): asserts row is TriesRow {
 /** Appends one row to `tries.jsonl`, keys in the closed-list order. Rejects any key matching /test/i with `DATA_TEST_PRINTED`. */
 export async function appendTry(project: Pick<Project, 'dir'>, row: TriesRow): Promise<void> {
   checkTriesRow(row)
-  const ordered = Object.fromEntries(TRIES_KEYS.map((key) => [key, row[key]]))
-  await appendFile(join(project.dir, TRIES_FILE), `${JSON.stringify(ordered)}\n`)
+  await appendFile(join(project.dir, TRIES_FILE), `${JSON.stringify(ordered(row))}\n`)
 }
 
 function isMissingFile(error: unknown): boolean {
@@ -146,7 +154,7 @@ export async function markLastTry(project: Pick<Project, 'dir'>, status: 'kept' 
   }
   const marked: TriesRow = { ...row, status }
   const lines = text.split('\n')
-  lines[last.line - 1] = JSON.stringify(Object.fromEntries(TRIES_KEYS.map((key) => [key, marked[key]])))
+  lines[last.line - 1] = JSON.stringify(ordered(marked))
   await writeFile(path, lines.join('\n'))
   return marked
 }

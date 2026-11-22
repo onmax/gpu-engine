@@ -39,6 +39,34 @@ export const runtimeDiagnostics = {
     why: 'A budget is not a positive integer, so no size or multiply-add count can be compared against it.',
     fix: 'Give `budgets.brotliBytes` and `budgets.macsPerToken` positive integers, such as `{ brotliBytes: 5_000, macsPerToken: 3_200 }`.',
   },
+  DEFINE_NAME_INVALID: {
+    why: 'The model name names the weights file, `weights/<name>.bin`, and the package, so it must be a lowercase name that cannot leave the `weights/` folder.',
+    fix: 'Use lowercase letters, digits and `-`, starting with a letter, at most 64 characters, such as `unit-phrases`.',
+  },
+  DEFINE_DATA_INVALID: {
+    why: '`data` cannot generate or check the sets: `seed` is not a safe integer, a `minSize` count is not a positive integer, or a `generate` entry is not a function.',
+    fix: 'Write `defineDataset({ seed: 1, minSize: { train, dev, test } })` with positive integer counts, and give `generate` only functions `(random) => examples`.',
+  },
+  DEFINE_TRAIN_INVALID: {
+    why: '`train` cannot run: `seeds` is empty, repeats a seed or holds a non-integer, `epochs` or `batch` is not a positive integer, `learningRate` or `budgetSeconds` is not a finite number above 0, `warmup` is outside 0 up to 1, or `negatives` is not a positive integer (a retrieve head needs it).',
+    fix: 'Write every option out, such as `{ seeds: [1, 2, 3], epochs: 20, batch: 32, learningRate: 0.01, warmup: 0.1, budgetSeconds: 40 }`, and add `negatives: 8` for a retrieve head.',
+  },
+  DEFINE_GATE_INVALID: {
+    why: '`gate` cannot compare scores: `floors` is not `promoted`, or `noise` is not a finite number of at least 0.',
+    fix: "Write `gate: { floors: 'promoted', noise }` with `noise` at or above the measured seed spread, such as 0.05.",
+  },
+  DEFINE_PARITY_INVALID: {
+    why: '`parity.tolerance` is not a finite number of at least 0, so no logit difference can be compared with it.',
+    fix: 'Write `parity: { tolerance: 1e-3 }`, and raise it only with a measured reason.',
+  },
+  DEFINE_SHIP_INVALID: {
+    why: '`ship` is present, and `brotliBytes` is not a positive integer or `files` is not a non-empty list of paths.',
+    fix: "Write `ship: { brotliBytes: 40_000, files: ['dist/index.mjs'] }`, or leave `ship` out.",
+  },
+  DEFINE_EVAL_INVALID: {
+    why: 'The eval cannot score: `metric` is not a function, `decode` is not a function, or `baselines` is not an object of functions.',
+    fix: 'Give `metric: (pred, gold) => number`, an optional `decode: (raw, input) => result`, and `baselines` as named functions `(input) => result` (`{}` for none).',
+  },
   DEFINE_SET_FOLDER: {
     why: 'Each set must live in its own folder: train in `data/train/`, dev in `data/dev/`, test in `data/test/`, each path written plainly, without `.` or `..` segments. The retrieve table lives inside the package, outside those folders.',
     fix: "Move the files and point `sets` at `data/train/*.jsonl`, `data/dev/*.jsonl` and `sealed('data/test/*.jsonl')`.",
@@ -70,6 +98,10 @@ export const runtimeDiagnostics = {
   RUN_INPUT_INVALID: {
     why: 'The input is not a string or a `{ text, flags }` object, or a flag list does not have one entry per token.',
     fix: 'Pass a string, or `{ text, flags }` where each flag array has one boolean per token of `text`.',
+  },
+  RUN_OUTPUT_NONFINITE: {
+    why: 'The model produced a logit or a score that is not a finite number, so decoding it would give a label chosen by accident or `Infinity`.',
+    fix: 'Check the weights file with `gpu-engine parity`; weights this large overflow float32, so retrain with a lower `train.learningRate`.',
   },
   RUN_FAILED: {
     why: 'The model loaded, but running it failed for a reason no other run code covers, such as an op that throws.',
@@ -104,6 +136,7 @@ export const runCodes = [
   'RUN_BACKEND_UNAVAILABLE',
   'RUN_GPU_FAILED',
   'RUN_INPUT_INVALID',
+  'RUN_OUTPUT_NONFINITE',
   'RUN_FAILED',
   'RUN_MODEL_DESTROYED',
   'RUN_TABLE_MISSING',

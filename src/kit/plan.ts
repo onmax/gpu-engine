@@ -23,6 +23,21 @@ const encoder = new TextEncoder()
 const activations: readonly Activation[] = ['relu', 'tanh', 'none']
 
 /**
+ * A model name: lowercase letters, digits and `-`, starting with a letter, at most 64 characters. It names
+ * `weights/<name>.bin` and the package, so a name can never leave the `weights/` folder. `gpu-engine new` applies it too.
+ */
+export const MODEL_NAME_PATTERN = /^[a-z][a-z0-9-]{0,63}$/u
+
+function checkName(name: unknown): void {
+  if (typeof name === 'string' && MODEL_NAME_PATTERN.test(name)) return
+  const text = typeof name === 'string' ? `'${name}'` : String(name)
+  throw engineError(
+    'DEFINE_NAME_INVALID',
+    `name is ${text}, expected lowercase letters, digits and '-', starting with a letter, at most 64 characters`,
+  )
+}
+
+/**
  * Packed int6 bytes outside the embedding table above this many times `budgets.brotliBytes` cannot fit the budget.
  * Measured in test/kit/quant.test.ts: Brotli shrinks packed int6 of trained-like tensors to 0.97 (Gaussian), 0.87
  * (Laplace) and 0.57 (Student t, 3 degrees of freedom) of its size. The embedding table is left out: hashed rows no
@@ -154,10 +169,11 @@ function checkQuant(definition: CanonicalDefinition): void {
 }
 
 /**
- * Throws `DEFINE_NET_ORDER`, `DEFINE_LAYER_SHAPE`, `DEFINE_HEAD_LABELS` or `DEFINE_QUANT_INVALID` for a layout that
- * cannot be planned.
+ * Throws `DEFINE_NAME_INVALID`, `DEFINE_NET_ORDER`, `DEFINE_LAYER_SHAPE`, `DEFINE_HEAD_LABELS` or
+ * `DEFINE_QUANT_INVALID` for a definition that cannot be planned or named.
  */
 export function checkDefinition(definition: CanonicalDefinition): void {
+  checkName(definition.name)
   checkQuant(definition)
   const { net, head } = definition
   if (!Array.isArray(net) || net.length === 0) throw engineError('DEFINE_NET_ORDER', '`net` is empty')

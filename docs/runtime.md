@@ -10,6 +10,7 @@ Measured so far: WebGPU parity and the `auto` threshold were measured on a softw
 import { availability, loadModel } from 'gpu-engine'
 import definition from './my-model.model.ts'
 
+await availability({ definition }) // { backend, reason }: what 'auto' would pick, before the weights load
 const model = await loadModel(weights, { backend: 'auto', definition })
 const [error, tags] = await model.run('12 kg to pounds')
 if (error) console.error(error.code, error.message, error.fix)
@@ -52,6 +53,7 @@ An error is a diagnostic: `{ code, message, why, fix }`. Its type is `RunError`,
 | `RUN_INPUT_INVALID`           | The input or its flags have the wrong shape                                 |
 | `RUN_TABLE_MISSING`           | A `retrieve` model without a valid `table`                                  |
 | `RUN_MODEL_DESTROYED`         | A `run` called after `destroy()`                                            |
+| `RUN_OUTPUT_NONFINITE`        | A logit or a retrieve score is not finite, so the head does not decode it   |
 | `RUN_FAILED`                  | Any other failure inside a backend                                          |
 
 [diagnostics.md](./diagnostics.md) has the why and fix of each.
@@ -81,7 +83,7 @@ An error is a diagnostic: `{ code, message, why, fix }`. Its type is `RunError`,
 3. The entry point finds no adapter, or the device or a pipeline fails to start: CPU.
 4. Otherwise the model opens WebGPU and picks per run: the CPU when `macsPerToken * tokens < AUTO_WEBGPU_MIN_MACS`, WebGPU from there.
 
-`inspect()` returns the backend of the latest run (before any run, of the load), the rule that chose it with its numbers, the byte length of the weights file, the multiply-adds per token, `inputMax`, the loaded definition's token limit (`input.max`), and `head`, its head kind (`tag`, `pooled` or `retrieve`); both are absent when loading failed. `availability({ gpu? })` answers what `auto` would choose before anything loads; it cannot see a model, so it applies rule 1 and the adapter half of rule 3.
+`inspect()` returns the backend of the latest run (before any run, of the load), the rule that chose it with its numbers, the byte length of the weights file, the multiply-adds per token, `inputMax`, the loaded definition's token limit (`input.max`), and `head`, its head kind (`tag`, `pooled` or `retrieve`); both are absent when loading failed. `availability({ definition, gpu? })` answers what `auto` would choose for a model of that definition before its weights load: it applies rules 1 and 2 and the adapter half of rule 3, without opening a device. For every model trained here rule 2 applies, so it answers `cpu`, as `auto` runs it. When it answers `webgpu`, its reason names the token count from which a run reaches the threshold; shorter runs still use the CPU.
 
 ### The threshold
 
@@ -107,4 +109,4 @@ The `webgpu` package (pin `^0.6.2`; 0.3.8 crashes) is Dawn for Node. On Linux wi
 - On WebGPU each op runs its own WGSL template, all passes in one command encoder, with one readback of the logits. Weights upload once at load, as the same float32 array the CPU uses; pipelines compile at load. Softmax, argmax and the decode stay on the CPU.
 - A `retrieve` model encodes every table row once at load with the CPU forward pass and uploads the row vectors after the weights.
 
-`gpu-engine parity` checks a promoted model on both backends: trainer and CPU bitwise identical, CPU and WGSL within the eval's `parity.tolerance` with the same decoded result on every fixture. It writes `parity.json` with the adapter name and `realBrowser: "not run"`. On a software adapter (llvmpipe) `realGpu` is `"not run"`; on any other adapter it holds that adapter's CPU and WGSL result. See [harness.md](./harness.md#parity).
+`gpu-engine parity` checks a promoted model on both backends: trainer and CPU bitwise identical, CPU and WGSL within the eval's `parity.tolerance` with the same decoded result on every fixture. It writes `parity.json` with the adapter name. Parity runs in Node, so the model card always says the real browser run has not been done. On a software adapter (llvmpipe) `realGpu` is `"not run"`; on any other adapter it holds that adapter's CPU and WGSL result. See [harness.md](./harness.md#parity).
