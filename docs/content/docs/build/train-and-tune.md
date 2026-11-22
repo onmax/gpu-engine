@@ -35,6 +35,8 @@ const train: TrainOptions = {
 | `budgetSeconds` | Total wall-clock seconds shared across all seeds (`> 0`)                                                                      |
 | `negatives`     | Required for `retrieve` heads (ignored by other heads): positive integer count of other table rows drawn per example per step |
 
+`defineEval` checks these fields at define time, and `train` checks them again with the same code: an empty seed list, a repeated seed or one that is not a safe integer, an `epochs` or `batch` that is not a positive integer, a `learningRate` or `budgetSeconds` that is not above 0, a `warmup` outside `0 <= warmup < 1`, or a missing or invalid `negatives` on a `retrieve` head is `DEFINE_TRAIN_INVALID`. A bad value never reaches training.
+
 ## The TypeScript trainer
 
 `train(definition, { train, dev, table? }, options, score?)` in `gpu-engine/harness` runs purely in memory using the hand-written backward passes. It reads and writes no files and returns checkpoints as `Float32Array` weights.
@@ -68,13 +70,14 @@ How `train` runs:
 - **Reproducible seeds.** Each seed initialises every op in plan order from mulberry32 (`createRandom(seed)`) and shuffles training order at each epoch start from the same stream (a `retrieve` head also draws negatives from it). One seed produces bit-identical weights whenever the time budget does not interrupt it.
 - **Wall-clock budget.** Each seed receives an equal share of the remaining `budgetSeconds` when it starts, so time saved by earlier seeds carries forward. A seed that hits its deadline stops after the current step with `stoppedBy: 'budget'`.
 - **Checkpoints.** At each epoch end (and once more at the final step if stopped mid-epoch by the budget), weights are quantized (when `quant` is set) and passed to `score` (higher is better; defaults to minus mean dev loss). Each seed tracks its `best` checkpoint (earliest on a tie) and `last` checkpoint. `train` returns the `best` checkpoint of the best-scoring seed (first seed on a tie), along with `devBySeed` and all per-seed `runs`.
-- **Gold validation.** Malformed gold throws `DATA_ROW_INVALID`; an unknown label or table row id throws `DATA_LABEL_UNKNOWN`.
+- **Divergence.** When a seed's summed batch loss stops being finite, or a step leaves a weight that is not finite, the run records that step as `divergedAt` and the seed stops. A checkpoint whose weights are not all finite never becomes a seed's `best`. When a seed ends with no usable checkpoint, `train` throws `TRAIN_DIVERGED` naming the seed and the step.
+- **Gold validation.** Malformed gold throws `DATA_ROW_INVALID`; an unknown label or table row id throws `DATA_LABEL_UNKNOWN`. An empty train or dev set is `DATA_SET_TOO_SMALL`.
 
 Initial weight distributions for every layer and head are listed in the [layer catalog](/docs/reference/layers).
 
 ### Trainer scaling limit
 
-The TypeScript trainer is proven only on models with a few thousand parameters. Train larger models outside gpu-engine (for example in PyTorch) and export them into the version 1 binary weights layout documented on [Run a model](/docs/build/run-a-model#the-weights-file).
+The TypeScript trainer is proven on models of up to about 130,000 parameters, most of them embedding rows: the examples train 3,519 to 131,888 parameters in 2 to 49 seconds of training, all seeds included. Larger models were not tried. Train larger models outside gpu-engine (for example in PyTorch) and export them into the version 1 binary weights layout documented on [Run a model](/docs/build/run-a-model#the-weights-file).
 
 ## Quantization-aware training
 
@@ -93,17 +96,17 @@ Adding `quant: int6({ qatFrom })` to a model enables symmetric per-tensor int6 q
 gpu-engine loop --log "hidden 12"
 ```
 
-Each invocation of `gpu-engine loop [--log "<idea>"] [--status kept|dropped]` runs seven steps:
+Each invocation of `gpu-engine loop [--log "<idea>"] [--status kept|dropped] [--regenerate train|dev|train,dev]` runs seven steps:
 
 1. Runs the level 1 static scan for stray `data/test` references. Any finding exits 1 before training.
-2. Runs the data step (generate empty sets, run section 7 checks, update `data.lock.json`). Any diagnostic exits 1 before training.
-3. Trains on all train sets combined using `train`, scoring dev epochs with the mean of the model's `metric` scores over all dev sets.
+2. Runs the data step (generate empty sets, compare the train and dev generators with their files, run section 7 checks, update `data.lock.json`), after `--regenerate` rewrote the sets it names. Any diagnostic, `DATA_GENERATOR_CHANGED` included, exits 1 before training.
+3. Trains on all train sets combined using `train`, scoring dev epochs with the mean of the model's `metric` scores over all dev sets. Each finished seed prints one line: `train: seed <s> done (<i>/<n>), best dev <score> at epoch <e>, <steps> steps, <seconds> s, stopped by epochs|budget`.
 4. Writes `.gpu-engine/candidate.bin` (the chosen checkpoint), `.gpu-engine/candidate.json`, and `.gpu-engine/checkpoints/seed-<seed>-best.bin` and `seed-<seed>-last.bin` for every seed.
-5. Prints the training summary, per-seed best dev scores, the dev score table (model, each baseline and oracle), every gate line (`pass` or `FAIL`), and the candidate path with its dev score and Brotli byte size.
-6. Appends one row to `tries.jsonl`.
+5. Prints the training summary, per-seed best dev scores, a `note: training diverged on seed <s> at step <k>, ...` line when a seed diverged (with the fix: lower `learningRate` or raise `warmup`), the dev score table (model, each baseline and oracle), every gate line (`pass` or `FAIL`), and the candidate path with its dev score and Brotli byte size.
+6. Appends one row to `tries.jsonl` (with `diverged` when a seed diverged).
 7. Exits 0 if every gate line passed, or 1 if any gate line failed. The candidate and tries row are written either way.
 
-`candidate.json` records `at`, `commit`, `dirty`, `definition`, `data` (the SHA-256 of every train, dev and test file from `data.lock.json`), `seeds`, `seed`, `checkpoint`, `steps`, `trainSeconds`, `stoppedBy`, `devBySeed`, `dev`, `devScore`, `devSpread`, `brotliBytes` and `macsPerToken`. If you edit the model or data after `loop`, `promote` rejects the candidate with `PROMOTE_CANDIDATE_STALE`.
+`candidate.json` records `at`, `commit`, `dirty`, `definition`, `data` (the SHA-256 of every train, dev and test file from `data.lock.json`, plus the table's for a `retrieve` head), `seeds`, `seed`, `checkpoint`, `steps`, `trainSeconds`, `stoppedBy`, `devBySeed`, `dev`, `devScore`, `devSpread`, `brotliBytes` and `macsPerToken`. If you edit the model, the data or the table after `loop`, `promote` rejects the candidate with `PROMOTE_CANDIDATE_STALE`. A `candidate.json` that does not parse or lacks a field, such as one an older version wrote, is `PROJECT_STATE_INVALID`; running `loop` again replaces it.
 
 ### Inspecting dev misses with `--fail`
 
@@ -125,7 +128,7 @@ gpu-engine loop --mark dropped
 
 ## The tries log
 
-`tries.jsonl` is append-only with a closed 14-key schema. The one allowed edit is `loop --mark`, which sets a `null` status on the last row once:
+`tries.jsonl` is append-only with a closed schema of 14 keys, plus one optional key, `diverged`. The one allowed edit is `loop --mark`, which sets a `null` status on the last row once:
 
 ```json
 {
@@ -146,10 +149,12 @@ gpu-engine loop --mark dropped
 }
 ```
 
-- `dirty` is `true` when `git status --porcelain` is non-empty.
+- `diverged` is present only on a try where a seed diverged. It maps each such seed to the step where its loss stopped being finite, such as `{ "2": 14 }`.
+- `dirty` is `true` when the working tree has uncommitted changes, read after the data step, so an uncommitted generated or regenerated data file counts. The package's own `tries.jsonl` and `reads.jsonl` do not count.
 - `devSpread` is the highest minus lowest seed's best dev score (`0` for a single seed).
 - `brotliBytes` is the candidate weights file compressed with Brotli at quality 11.
 - Writing any key outside this list throws a `TypeError`. Any key matching `/test/i` at any nesting depth is rejected with `DATA_TEST_PRINTED`.
+- A line that does not parse, such as a half-written line from a killed `loop`, is `PROJECT_STATE_INVALID` with the file and line.
 
 ## Tuning discipline
 

@@ -6,7 +6,7 @@ icon: i-lucide-cpu
 ---
 
 > [!NOTE]
-> WebGPU has been tested on a software adapter (Mesa llvmpipe through Dawn, the `webgpu` package) only. Real GPUs and real browsers have not been run, so `AUTO_WEBGPU_MIN_MACS` (51,314,688) is a placeholder for real devices. See [Status](/docs/start/status).
+> WebGPU is experimental and the CPU is the v0.1 runtime. In CI, WebGPU runs on a software adapter (Mesa llvmpipe through Dawn, the `webgpu` package); one real GPU in a real browser (Chrome on an Apple M1) matched the CPU on the browser demo. `AUTO_WEBGPU_MIN_MACS` (51,314,688) was measured on llvmpipe only, so it is a placeholder for real devices. See [Status](/docs/start/status).
 
 ## Loading and running
 
@@ -21,17 +21,18 @@ const model = await loadModel(await readFile('weights/my-model.bin'), { backend:
 const [error, tags] = await model.run('call me tomorrow at 5pm')
 if (error) console.log(error.code, error.fix)
 else console.log(tags) // ('start' | 'inside' | 'none')[]
-console.log(model.inspect()) // { backend, reason, bytes, macs }
+console.log(model.inspect()) // { backend, reason, bytes, macs, inputMax?, head? }
+await model.destroy() // frees the GPU buffers and device; later runs return RUN_MODEL_DESTROYED
 ```
 
 `weights` must be a `Uint8Array` or `ArrayBuffer` (anything else fails with `WEIGHTS_FORMAT_INVALID`). If loading fails, `loadModel` still resolves to a `Model` handle: every call to `model.run(...)` returns that load error, and `model.inspect().reason` names it.
 
-| Option       | Required        | Meaning                                                                                                                                                                                                                                                            |
-| ------------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `backend`    | Yes             | `'auto'`, `'webgpu'` or `'cpu'`. There is no default; missing or unknown values return `RUN_BACKEND_UNAVAILABLE`.                                                                                                                                                  |
-| `definition` | No              | Types the return value of `run` from the head labels and verifies that its definition hash matches the file (`WEIGHTS_DEFINITION_MISMATCH`). Budgets are excluded from the hash.                                                                                   |
-| `gpu`        | No              | Explicit WebGPU entry point for environments without `navigator.gpu` (in Node, `create([])` from the `webgpu` package, kept referenced while the model is alive).                                                                                                  |
-| `table`      | `retrieve` only | Non-empty `{ id, text }[]` rows for a `retrieve` head (unique non-empty string `id`, string `text`). Encoded once at load on CPU; WebGPU uploads the row vectors after the weights. Missing or invalid rows fail with `RUN_TABLE_MISSING`. Ignored by other heads. |
+| Option       | Required        | Meaning                                                                                                                                                                                                                                                                           |
+| ------------ | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `backend`    | Yes             | `'auto'`, `'webgpu'` or `'cpu'`. There is no default; missing or unknown values return `RUN_BACKEND_UNAVAILABLE`.                                                                                                                                                                 |
+| `definition` | No              | Types the return value of `run` from the head labels and verifies that its definition hash matches the file (`WEIGHTS_DEFINITION_MISMATCH`). Budgets are excluded from the hash.                                                                                                  |
+| `gpu`        | No              | Explicit WebGPU entry point for environments without `navigator.gpu` (in Node, `create([])` from the `webgpu` package, kept referenced while the model is alive). Typed `GpuEntryPoint`, an interface with only `requestAdapter`, so the declarations name no WebGPU or DOM type. |
+| `table`      | `retrieve` only | Non-empty `{ id, text }[]` rows for a `retrieve` head (unique non-empty string `id`, string `text`). Encoded once at load on CPU; WebGPU uploads the row vectors after the weights. Missing or invalid rows fail with `RUN_TABLE_MISSING`. Ignored by other heads.                |
 
 `model.run(input)` accepts a string or `{ text, flags }`, where `flags` supplies one boolean per token of `tokenize(text)` for each declared flag row (using own properties only). Empty text runs on every head: `tag` returns `[]`, `pooled` decodes its bias (with no tokens the pool is zero), and `retrieve` ranks every table row against the head's bias vector. Inputs longer than `input.max` tokens run on the first `max` tokens only.
 
@@ -60,10 +61,18 @@ if (!error) console.log(matches[0]) // { id: 'open-file' | 'save-file', score: n
 
 - **Load errors** returned on every `run`: `WEIGHTS_FORMAT_INVALID`, `WEIGHTS_VERSION_UNSUPPORTED`, `WEIGHTS_DEFINITION_MISMATCH`, `RUN_BACKEND_UNAVAILABLE`, `RUN_GPU_FAILED`, `RUN_TABLE_MISSING`.
 - **Input errors:** non-string / non-`{ text, flags }` values, undeclared flag names, or flag arrays whose length does not match `tokenize(text).length` return `RUN_INPUT_INVALID` without quoting the input text.
+- **Output errors:** a logit (for `retrieve`, a score) that is not finite returns `RUN_OUTPUT_NONFINITE` instead of a label chosen by accident.
 - **GPU runtime errors:** pipeline validation errors or lost devices return `RUN_GPU_FAILED`. After a device is lost, WebGPU runs return `RUN_GPU_FAILED` while `'auto'` inputs below the threshold still run on CPU.
+- **After `destroy()`:** every `run` returns `RUN_MODEL_DESTROYED`.
 - **Fallback error:** any other unexpected backend exception returns `RUN_FAILED`.
 
-Every `RunError` is a `Diagnostic` (`{ code, message, why, fix, file?, line? }`). See [Diagnostics](/docs/reference/diagnostics) for every runtime code.
+Every `RunError` is a `Diagnostic` (`{ code, message, why, fix, file?, line? }`) whose `code` is a run code (`RunCode`: a `WEIGHTS_*` or `RUN_*` code). See [Diagnostics](/docs/reference/diagnostics) for every runtime code.
+
+## Concurrent runs and `destroy`
+
+Runs on one model may overlap, and each returns what it would return if the runs went one at a time. On WebGPU they share the model's buffers, so they run one at a time, in call order. Each run makes its own `'auto'` choice, and `inspect()` reports the latest run started.
+
+`await model.destroy()` frees the model's WebGPU buffers and destroys its device once the runs already called have finished, and resolves then. It never rejects, a second call does nothing more, and every later `run` returns `RUN_MODEL_DESTROYED`. On the CPU it frees nothing and only ends the model's runs.
 
 ## Backend selection and `availability`
 
@@ -82,11 +91,18 @@ The runtime resolves a WebGPU entry point from `options.gpu`, falling back to `n
 3. No WebGPU adapter found (`no WebGPU adapter`), or device/pipeline startup fails (`WebGPU failed to start`): CPU.
 4. WebGPU opens and each `run` picks dynamically: CPU when `macsPerToken * tokens < AUTO_WEBGPU_MIN_MACS`, WebGPU at or above the threshold. `inspect()` updates after each run.
 
-`availability({ gpu? })` checks which backend `'auto'` would choose before loading any weights. Without a model it applies rule 1 and the adapter check of rule 3, returning `{ backend: 'webgpu', reason }` (naming `AUTO_WEBGPU_MIN_MACS`) when an adapter is available.
+`availability({ definition, gpu? })` answers which backend `'auto'` would choose for a model of that definition, before any weights load and without opening a device. It applies rules 1 and 2 and the adapter half of rule 3 to the definition's plan. For every model trained so far rule 2 applies, so it answers `cpu`, as `'auto'` runs it. When it answers `webgpu`, its reason names the token count from which a run reaches the threshold; shorter runs still use the CPU. A missing definition, or one that cannot be planned, answers `cpu` with its code in the reason. It never throws.
+
+```ts
+import { availability } from 'gpu-engine'
+import definition from './my-model.model.ts'
+
+console.log(await availability({ definition })) // { backend, reason }
+```
 
 ### Running on WebGPU in Node
 
-`gpu-engine` has zero runtime dependencies and does not ship `webgpu`. Install the `webgpu` package (`^0.6.2`) yourself to use WebGPU in Node (on Linux without a GPU, install `mesa-vulkan-drivers` for Mesa lavapipe):
+The `gpu-engine` runtime imports no package and does not ship `webgpu`. Install the `webgpu` package (`^0.6.2`) yourself to use WebGPU in Node (on Linux without a GPU, install `mesa-vulkan-drivers` for Mesa lavapipe):
 
 ```ts
 import { readFile } from 'node:fs/promises'
@@ -108,18 +124,20 @@ Keep the `gpu` instance referenced for the lifetime of the model.
 
 The benchmark runs a fixed sweep of tag models (widths 8 to 256, inputs of 1 to 256 tokens) on both backends through `loadModel` using Dawn (`webgpu`) on Mesa llvmpipe on a shared 4-core VM (load average 2.5 to 4.2 during the run). It runs the full sweep five times in a row and takes each cell's median across its five sweep medians. The rule selects the smallest multiply-add count from which WebGPU beats CPU in every measured cell. WebGPU was faster in 6 cells below the threshold (from 258,048 multiply-adds up) and won 4 of the 6 cells from 3,207,168 multiply-adds up (threshold cell included), while CPU won width 128 at 256 tokens (13,074,432 multiply-adds, 23.9 ms against 26.9 ms), so the rule picked the largest cell measured (51,314,688). Earlier single-sweep runs picked 51,314,688, 12,828,672 and 13,074,432.
 
-On that machine, `'auto'` runs almost every input on CPU. Real GPUs and real browsers have not been measured yet, so treat this value as a placeholder for real devices; request `'webgpu'` or `'cpu'` directly when you know which backend you want.
+On that machine, `'auto'` runs almost every input on CPU. The sweep has not run on a real GPU. On the one real GPU that ran the browser demo (an Apple M1 in Chrome 155), the CPU's median run was 6 to 14 times faster than WebGPU's on the tag and retrieve examples, as `'auto'` predicts for models this small. Treat this value as a placeholder for real devices; request `'webgpu'` or `'cpu'` directly when you know which backend you want.
 
 ## Inspecting a loaded model
 
 `model.inspect()` returns an `Inspection`:
 
-| Field     | Type                | Meaning                                             |
-| --------- | ------------------- | --------------------------------------------------- |
-| `backend` | `'webgpu' \| 'cpu'` | Backend that ran (or was chosen at load)            |
-| `reason`  | `string`            | Rule or request that selected it, or the load error |
-| `bytes`   | `number`            | Byte length of the weights file                     |
-| `macs`    | `number`            | Multiply-adds per token (`plan.macsPerToken`)       |
+| Field      | Type                              | Meaning                                                                       |
+| ---------- | --------------------------------- | ----------------------------------------------------------------------------- |
+| `backend`  | `'webgpu' \| 'cpu'`               | Backend that ran (or was chosen at load)                                      |
+| `reason`   | `string`                          | Rule or request that selected it, or the load error                           |
+| `bytes`    | `number`                          | Byte length of the weights file                                               |
+| `macs`     | `number`                          | Multiply-adds per token (`plan.macsPerToken`)                                 |
+| `inputMax` | `number`                          | The loaded definition's token limit (`input.max`); absent when loading failed |
+| `head`     | `'tag' \| 'pooled' \| 'retrieve'` | The loaded definition's head kind; absent when loading failed                 |
 
 ## How the WebGPU pipeline runs
 

@@ -19,12 +19,12 @@ Every scaffolded `AGENTS.md` and the shipped skill carry these five rules (SPEC 
 
 Run every try with `gpu-engine loop --log "<the one change>"`, inspect the dev table, then keep or revert the change and record that decision with `gpu-engine loop --mark kept` or `gpu-engine loop --mark dropped`. Never edit `tries.jsonl`, `reads.jsonl`, `data.lock.json`, `report.json`, `gate.json`, `MODEL_CARD.md` or `RESULTS.md` by hand.
 
-The harness enforces the test-set boundary with static scans, a guarded file module, counted reads, output muting during test scoring, outgoing text screening and optional level 3 encryption (`gpu-engine promote --seal`). Read the full invariants on [Evaluate and promote](/docs/build/evaluate-and-promote).
+The harness enforces the test-set boundary with static scans, a guarded file module, counted reads, output muting during test scoring, outgoing text screening, a scan of the files the promote workflow commits (the last step of `promote`, and `gpu-engine promote --scan`) and optional level 3 encryption (`gpu-engine promote --seal`). Read the full invariants on [Evaluate and promote](/docs/build/evaluate-and-promote).
 
 ## Scaffolded files and shipped skill
 
 - `gpu-engine new <name> --head tag|pooled|retrieve` writes an `AGENTS.md` in the new model package that points to the model's `SPEC.md`, repeats the five rules and copies `skills/gpu-engine/SKILL.md` into the package.
-- The packed `gpu-engine` package ships `skills/gpu-engine/SKILL.md` (starting layer layouts per head, tuning guidance, how to read `tries.jsonl` and `report.json`, and the five rules), its Markdown docs (`docs/*.md`), `llms.txt` and `SPEC.md`.
+- The packed `gpu-engine` package ships `skills/gpu-engine/SKILL.md` (starting layer layouts per head, tuning guidance, how to read `tries.jsonl` and `report.json`, and the five rules), its Markdown docs (`docs/*.md` and `docs/measurements/`), `llms.txt`, `SPEC.md`, the built library in `dist/`, the starters in `templates/` and `THIRD_PARTY_NOTICES.md`.
 
 ## Plain-Markdown endpoints on this site
 

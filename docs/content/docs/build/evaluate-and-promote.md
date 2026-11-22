@@ -9,14 +9,16 @@ icon: i-lucide-shield-check
 
 Every model package holds one `<name>.model.ts` and one `<name>.eval.ts`. Nothing in `defineEval` has hidden defaults: you declare the data sets, dataset rules, training schedule, metric, baselines, gate and parity tolerance explicitly.
 
+`defineEval(model, definition)` takes the model file's default export first and types the eval from it, so the eval file writes no type arguments. `decode` receives the head output, and `metric` and the baselines work on what `decode` returns (the head output when there is no `decode`). TypeScript reads an inline `decode` before an inline `metric` only when it comes first, so write `decode` before `metric`.
+
 ```ts [my-model.eval.ts]
 import { defineDataset, defineEval, sealed, tokenize } from 'gpu-engine'
 import type { ModelOutput } from 'gpu-engine'
-import type model from './my-model.model.ts'
+import model from './my-model.model.ts'
 
 type Tags = ModelOutput<typeof model>
 
-export default defineEval<Tags>({
+export default defineEval(model, {
   sets: { train: 'data/train/*.jsonl', dev: 'data/dev/*.jsonl', test: sealed('data/test/*.jsonl') },
   data: defineDataset<Tags>({ seed: 1, minSize: { train: 2_000, dev: 300, test: 300 } }),
   train: { seeds: [1, 2, 3], epochs: 20, batch: 32, learningRate: 0.01, warmup: 0.1, budgetSeconds: 40 },
@@ -27,18 +29,31 @@ export default defineEval<Tags>({
 })
 ```
 
-| Field       | Purpose                                                                                                                 |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `sets`      | Globs for `train`, `dev` and `sealed(...)` for `test`. See [Data and splits](/docs/build/data-and-splits).              |
-| `data`      | `defineDataset({ seed, minSize, generate? })`.                                                                          |
-| `train`     | Explicit `TrainOptions` (including `negatives` for `retrieve` heads). See [Train and tune](/docs/build/train-and-tune). |
-| `metric`    | `(pred, gold) => number` returning a finite score per example (higher is better).                                       |
-| `decode`    | Optional `(raw, input) => Output` turning raw head output (and gold) into your typed result.                            |
-| `baselines` | Named `(input) => Output` functions scored in the same table as the model.                                              |
-| `gate`      | `{ floors: 'promoted', noise }` setting the floor margin against the last promotion.                                    |
-| `parity`    | `{ tolerance }` setting the maximum allowed absolute logit gap between CPU and WGSL.                                    |
-| `ship`      | Optional `{ brotliBytes, files }` for built package ship checks.                                                        |
-| `table`     | `retrieve` heads only: path outside the three set folders to a JSONL file of `{ id, text }` rows.                       |
+| Field       | Purpose                                                                                                                   |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `sets`      | Globs for `train`, `dev` and `sealed(...)` for `test`. See [Data and splits](/docs/build/data-and-splits).                |
+| `data`      | `defineDataset({ seed, minSize, generate? })`.                                                                            |
+| `train`     | Explicit `TrainOptions` (including `negatives` for `retrieve` heads). See [Train and tune](/docs/build/train-and-tune).   |
+| `metric`    | `(pred, gold) => number` returning a finite score per example (higher is better).                                         |
+| `decode`    | Optional `(raw, input) => Output` turning raw head output (and gold) into your typed result.                              |
+| `baselines` | Named `(input) => Output` functions scored in the same table as the model.                                                |
+| `gate`      | `{ floors: 'promoted', noise }` setting the floor margin against the last promotion.                                      |
+| `parity`    | `{ tolerance }` setting the maximum allowed absolute logit gap between CPU and WGSL.                                      |
+| `ship`      | Optional `{ brotliBytes, files }` for built package ship checks, such as `files: ['dist/index.mjs', 'dist/index.d.mts']`. |
+| `table`     | `retrieve` heads only: path outside the three set folders to a JSONL file of `{ id, text }` rows.                         |
+
+`defineEval` checks every field at define time and throws with a fix, so a bad value never reaches training or scoring:
+
+| Code                    | When                                                                                                              |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `DEFINE_EVAL_MODEL`     | The first argument is not a model definition, or the second is missing (the form without the model)               |
+| `DEFINE_SET_FOLDER`     | A set path or `table` is outside its folder ([Data and splits](/docs/build/data-and-splits#declaring-set-paths))  |
+| `DEFINE_DATA_INVALID`   | `data.seed` is not a safe integer, a `minSize` is not a positive integer, or a `generate` entry is not a function |
+| `DEFINE_TRAIN_INVALID`  | A `train` field is out of range ([Train and tune](/docs/build/train-and-tune#explicit-training-options))          |
+| `DEFINE_GATE_INVALID`   | `gate.floors` is not `'promoted'`, or `gate.noise` is not a finite number of at least 0                           |
+| `DEFINE_PARITY_INVALID` | `parity.tolerance` is not a finite number of at least 0                                                           |
+| `DEFINE_SHIP_INVALID`   | `ship.brotliBytes` is not a positive integer, or `ship.files` is not a non-empty list of non-empty paths          |
+| `DEFINE_EVAL_INVALID`   | `metric` is not a function, `decode` is present and not a function, or `baselines` is not an object of functions  |
 
 ## Score tables
 
@@ -80,17 +95,21 @@ What `promote` executes:
 
 1. If `gate.json` is at level 3 or a sealed `.enc` test file exists, verifies before anything else that `CI` is `'true'` (`PROMOTE_OUTSIDE_CI`), `GPU_ENGINE_TEST_KEY` is set and non-empty (`SEAL_KEY_MISSING`), and it is 64 hex characters (`SEAL_KEY_INVALID`). Then runs the level 1 scan for stray `data/test` references.
 2. Loads the candidate (`PROMOTE_CANDIDATE_MISSING` if none), runs the data step, and checks that the candidate's definition hash and locked data hashes still match (`PROMOTE_CANDIDATE_STALE` otherwise). No test example is read before this passes.
-3. Performs one counted read of `data/test/` through the guard (`src/harness/sealed.ts`), appending an `examples` row to `reads.jsonl`. At level 3, the guard decrypts each `.enc` file in memory and never writes plaintext (`SEAL_KEY_INVALID` on authentication failure, logged with `outcome: 'failed'`). Any test row whose gold does not match the head (or whose `retrieve` gold id names no table row) fails with `DATA_ROW_INVALID` or `DATA_LABEL_UNKNOWN` naming only the set and count.
-4. Scores the candidate weights on dev and test. `promote` replaces every `console` printing method, `process.stdout.write` and `process.stderr.write` before it loads the package's code, and mutes them from the test read on, so references saved at import and output deferred to a microtask, `process.nextTick` or a zero-delay timer are caught too. Any attempted write fails with `DATA_TEST_PRINTED` naming only the set and attempt count, printing nothing. The `gpu-engine` process stays muted until it exits; through the API, `runPromote` restores the originals when it returns. If `metric`, `decode` or a baseline throws on a test set, `promote` drops the original error message (which could quote a test input) and raises `PROMOTE_SCORE_FAILED` with only the set name and row count. Code that opens a file, socket or file descriptor directly is not muted; level 3 is the guarantee against that.
-5. Evaluates all dev and test gate lines. If any line fails, `promote` prints the tables and gate, writes nothing, and exits 1 (the test read still stays counted in `reads.jsonl`).
-6. Before printing or writing anything, scans every outgoing string (stdout, files and errors) for test inputs of 8 or more normalised characters. Any hit aborts with `DATA_TEST_PRINTED` and the hit count only.
-7. On a pass, writes six files and exits 0:
+3. Scores the candidate on dev and checks every gate line that needs no test row: the dev floors, both budgets and the data hashes. If one fails, `promote` prints the dev table and those lines, reads nothing, writes nothing and exits 1, so a promotion that cannot pass costs no read.
+4. Performs one counted read of `data/test/` through the guard (`src/harness/sealed.ts`), appending an `examples` row to `reads.jsonl`. At level 3, the guard decrypts each `.enc` file in memory and never writes plaintext (`SEAL_KEY_INVALID` on authentication failure, logged with `outcome: 'failed'`). Any test row whose gold does not match the head (or whose `retrieve` gold id names no table row) fails with `DATA_ROW_INVALID` or `DATA_LABEL_UNKNOWN` naming only the set and count.
+5. Scores the candidate weights on test. `promote` replaces every `console` printing method, `write` and `end` on `process.stdout` and `process.stderr`, `process._rawDebug`, and the `node:fs` functions that write to descriptors 1 and 2 (`write`, `writeSync`, `writev`, `writevSync`, `writeFile`, `writeFileSync`, `appendFile`, `appendFileSync`) before it loads the package's code, and mutes them from the test read on, so references saved at import and output deferred to a microtask, `process.nextTick` or a zero-delay timer are caught too. Any attempted write fails with `DATA_TEST_PRINTED` naming only the set and attempt count, printing nothing. The `gpu-engine` process stays muted until it exits; through the API, `runPromote` restores the originals when it returns. If `metric`, `decode` or a baseline throws on a test set, or the package's code raises an unhandled rejection or an uncaught exception from the read on, `promote` drops the original error message (which could quote a test input) and raises `PROMOTE_SCORE_FAILED` with only the set name and row count. Code that opens a file, socket or file descriptor directly is not muted; step 9 catches test inputs written into the files a promotion commits, and level 3 is the guarantee against the rest.
+6. Evaluates all dev and test gate lines. If any line fails, `promote` prints the tables and gate, writes nothing, and exits 1 (the test read still stays counted in `reads.jsonl`).
+7. Before printing or writing anything, scans every outgoing string (stdout, files and errors) for test inputs of 8 or more normalised characters. Any hit aborts with `DATA_TEST_PRINTED` and the hit count only.
+8. On a pass, writes six files and exits 0. Each goes to a temporary file in `.gpu-engine/` first, then all six are renamed into place, `report.json` last, so a promotion stopped partway leaves a consistent state:
    - `weights/<name>.bin` (the candidate bytes)
-   - `src/weights.ts` (base64 export of the weights)
+   - `src/weights.ts` (`weightsHex`, the same bytes as lowercase hex)
    - `gate.json` (level preserved, `promoted` updated)
    - `report.json` (aggregates, hashes, training metadata, gate lines, `testReads` and `level`)
    - `MODEL_CARD.md` (rendered from `report.json` and `parity.json` when present)
    - `RESULTS.md` (rendered from `report.json`)
+9. Last, after any read, pass or fail, scans the files the promote workflow commits (`weights/`, `src/weights.ts`, `gate.json`, `report.json`, `MODEL_CARD.md`, `RESULTS.md`, `reads.jsonl` and `tries.jsonl`) for test inputs. A line of `reads.jsonl` or `tries.jsonl` that holds one is removed, and any other file that holds one goes back to its version at git `HEAD` (or is deleted when `HEAD` has none). Any hit is `DATA_TEST_PRINTED`, and `promote` exits 1.
+
+`gpu-engine promote --scan` runs step 9 in a process of its own, so it also catches what the package's code wrote after `promote` returned. It imports neither the model nor the eval file, takes the test files from `data.lock.json` at git `HEAD`, needs `CI` and the key at level 3 like `promote`, logs one `digest` row, and exits 1 after a repair. When the lock names no test file it refuses with `PROMOTE_SCAN_FAILED` and changes nothing. The promote workflow runs it before it commits.
 
 Always read reported scores from `report.json`, `MODEL_CARD.md` or `RESULTS.md`, never from memory.
 
@@ -132,6 +151,7 @@ SPEC section 8, verbatim:
 - Reports and comparison tools MUST NOT sample test cases.
 - Data files MUST be hashed, and the gate MUST fail when a hash changes.
 - At level 3 the test set MUST NOT exist in plaintext in the working tree, decrypted rows MUST stay in memory, and the key MUST NOT be printed or written inside the working tree.
+- At level 3 the eval file MUST NOT declare a test generator: a generator and its seed rebuild the sealed rows without the key.
 
 Why: an agent that iterates against a check will fit it, so a test set it can see stops measuring anything. One leaked list of test failures is enough to tune against, so every path to the test set is closed, not most of them.
 
@@ -164,12 +184,13 @@ Without `--key-out`, the key is written to `~/.gpu-engine/keys/<model name>.key`
 What `promote --seal` does:
 
 1. Refuses with `SEAL_GENERATOR_FOUND` (writing nothing) while the eval file declares `generate.test`: with it and the seed, anyone could rebuild the sealed rows. Remove the test generator, or move it to a script outside the package; the test set it wrote stays. Refuses with `SEAL_REFUSED` (writing nothing) if `gate.json` is already at level 3, if a sealed `.enc` file or `.github/workflows/promote.yml` already exists, or if the key path is inside the package or its git working tree or already exists.
-2. Runs the data step so every check passes and `data.lock.json` holds the test set's hashes and fingerprints.
+2. Runs the data step (which logs its own `digest` row) so every check passes and `data.lock.json` holds the test set's hashes and fingerprints.
 3. Generates a 256-bit key and writes it as 64 lowercase hex characters and a newline with mode `0600`. The key is never printed.
 4. Encrypts each test file inside the guard with AES-256-GCM to `<file>.enc` (`GPUESEAL` magic + 12-byte random nonce + ciphertext + 16-byte tag), using the plaintext relative path as additional authenticated data so a renamed file does not decrypt. Logs one `digest` row in `reads.jsonl`.
 5. Updates the `test` entry in `data.lock.json` to name each `.enc` file with its sealed SHA-256, row count and `plaintext` SHA-256, keeping the existing fingerprints.
 6. Sets `"level": 3` in `gate.json` (preserving `promoted`) and writes `.github/workflows/promote.yml`.
 7. Deletes the plaintext test files and prints the sealed paths, key path and secret-upload instruction.
+8. When git history still holds one of the plaintext test files, prints `SEAL_HISTORY_PLAINTEXT` with the number of files and commits. It is a warning: the seal stands and the exit code stays 0. Anyone with a clone can read those rows from history, so purge them from every branch and clone, or replace the test set with rows never committed in plaintext.
 
 Store the key in your CI secret store, keep an offline copy where no agent can read it, and delete the local key file from any machine an agent uses:
 
@@ -183,10 +204,10 @@ Working on a sealed package:
 
 - `loop`, `loop --fail`, `doctor`, `inspect`, `parity` and `promote --verify` run locally without the key. Digests hash `.enc` files as stored and reuse locked row counts and fingerprints.
 - Any plaintext test file placed back in `data/test/` causes `DATA_HASH_CHANGED` in every command and `SEAL_PLAINTEXT_FOUND` in `doctor`.
-- When `gate.json` is at level 3, `doctor` checks that no plaintext test file exists (`SEAL_PLAINTEXT_FOUND`), that `data.lock.json` names exactly the sealed files with `plaintext` hashes (`SEAL_LOCK_INVALID`), that `.github/workflows/promote.yml` exists and runs `gpu-engine promote` with `GPU_ENGINE_TEST_KEY` (`SEAL_WORKFLOW_MISSING`), and that the eval file declares no `generate.test` (`SEAL_GENERATOR_FOUND`).
+- When `gate.json` is at level 3, `doctor` checks that no plaintext test file exists (`SEAL_PLAINTEXT_FOUND`), that `data.lock.json` names exactly the sealed files with `plaintext` hashes (`SEAL_LOCK_INVALID`), that `.github/workflows/promote.yml` exists and names `GPU_ENGINE_TEST_KEY`, `gpu-engine promote` and `gpu-engine promote --scan` (`SEAL_WORKFLOW_MISSING`), and that the eval file declares no `generate.test` (`SEAL_GENERATOR_FOUND`).
 - A promotion read from the sealed files records level 3 in `report.json` and `gate.json`, even when `gate.json` was missing or below 3.
-- Trigger `.github/workflows/promote.yml` manually (`workflow_dispatch`) to promote in CI. Because `.gpu-engine/` is not committed, the workflow installs dependencies, runs `gpu-engine loop --log "promote workflow"`, runs `gpu-engine promote` with `GPU_ENGINE_TEST_KEY`, and commits any changed promotion and log files back to the branch (even after a failed promote, so the test read stays counted). For a package inside a larger repository, move the workflow to the repository's `.github/workflows/` and set the working directory.
+- Trigger `.github/workflows/promote.yml` manually (`workflow_dispatch`) to promote in CI. Because `.gpu-engine/` is not committed, the workflow installs dependencies, runs `gpu-engine loop --log "promote workflow"`, runs `gpu-engine promote` and then `gpu-engine promote --scan` with `GPU_ENGINE_TEST_KEY`, and commits any changed promotion and log files back to the branch. It commits after a failed promote or a failed scan too, since the scan leaves those files safe to commit and the test read stays counted; the job then fails with the scan's exit code. For a package inside a larger repository, move the workflow to the repository's `.github/workflows/` and set the working directory.
 
-Limits of level 3: `CI=true` is a convention and the key is the real guarantee, lock fingerprints remain a membership oracle for guessed strings, and package code that opens files or sockets directly during test scoring is not muted by `promote`, so review changes to `metric`, `decode` and `baselines` before running the promote workflow.
+Limits of level 3: `CI=true` is a convention and the key is the real guarantee, lock fingerprints remain a membership oracle for guessed strings, and package code that opens files or sockets directly during test scoring is not muted by `promote`. Level 3 trusts three things: the eval file and everything it imports were reviewed before the promote workflow runs, since that code scores the decrypted rows in CI; no plaintext test file was ever committed, since git history keeps it; and no copy of the test generator is left anywhere, an old commit of the eval file included.
 
 Source: SPEC sections 6, 7, 8 and 11.
