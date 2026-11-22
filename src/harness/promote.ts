@@ -3,8 +3,8 @@
 
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { basename, dirname, extname, join } from 'node:path'
+import { readFile } from 'node:fs/promises'
+import { basename, extname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { diagnostic, engineError, formatDiagnostic, GpuEngineError } from '../errors.ts'
 import { plan as planOf } from '../kit/plan.ts'
@@ -54,14 +54,21 @@ import {
   weightsPath,
 } from './report.ts'
 import { muteOutput } from './mute.ts'
-import type { OutputMute } from './mute.ts'
+import type { LateKind, OutputMute } from './mute.ts'
+import { cleanCommitted, READS_FILE, resetCommitted, testPaths, writeAtomically } from './outputs.ts'
+import type { Cleaned } from './outputs.ts'
 import { isSealed, levelAgrees, lockBeforeSeal, sealKey, sealTestSet } from './seal.ts'
-import { inputText, listTestFiles, normalize, readSealed, scanTestReferences } from './sealed.ts'
+import {
+  listTestFiles,
+  readSealed,
+  scanTestInputs,
+  scanTestReferences,
+  SEALED_SUFFIX,
+  testInputScanner,
+} from './sealed.ts'
+import type { TestInputScan } from './sealed.ts'
 
-const READS_FILE = 'reads.jsonl'
-
-/** Test inputs shorter than this after normalising are not scanned: they look like ordinary words and numbers. */
-export const SCAN_MIN_LENGTH = 8
+export { SCAN_MIN_LENGTH, testInputScanner } from './sealed.ts'
 
 const run = promisify(execFile)
 
@@ -107,35 +114,13 @@ export async function countTestReads(project: Pick<Project, 'dir'>): Promise<num
   return reads
 }
 
-/**
- * The scan every outgoing string of `promote` goes through: returns how many distinct test inputs appear in `texts`,
- * comparing lowercased text with whitespace collapsed. Inputs shorter than `SCAN_MIN_LENGTH` are not scanned.
- */
-export function testInputScanner(
-  sets: Readonly<Record<string, readonly Example[]>>,
-): (texts: readonly string[]) => number {
-  const inputs = new Set<string>()
-  for (const examples of Object.values(sets)) {
-    for (const example of examples) {
-      const text = normalize(inputText(example.input))
-      if (text.length >= SCAN_MIN_LENGTH) inputs.add(text)
-    }
-  }
-  return (texts) => {
-    const haystacks = texts.map(normalize)
-    let found = 0
-    for (const input of inputs) if (haystacks.some((haystack) => haystack.includes(input))) found++
-    return found
-  }
-}
-
 function leaked(found: number, where: string): GpuEngineError {
   const inputs = `${found} test ${found === 1 ? 'input' : 'inputs'}`
   return engineError('DATA_TEST_PRINTED', `${inputs} appeared in ${where}; nothing was printed or written`)
 }
 
 /** An error raised after the read, as it may leave `promote`: its text scanned, a hit replaced by its count. */
-function screened(error: unknown, scan: (texts: readonly string[]) => number): unknown {
+function screened(error: unknown, scan: TestInputScan): unknown {
   const texts = [String(error)]
   if (error instanceof GpuEngineError) texts.push(formatDiagnostic(error.diagnostic))
   if (typeof error === 'object' && error !== null && 'message' in error) texts.push(String(error.message))
@@ -172,10 +157,12 @@ function checkTestRows(project: Project, sets: Readonly<Record<string, readonly 
 
 const times = (count: number) => `${count} ${count === 1 ? 'time' : 'times'}`
 
+const errorsText = (count: number) => `${count} unhandled ${count === 1 ? 'error' : 'errors'}`
+
 /**
  * Scores the test sets under the output mute, letting deferred output run after each set. A throw from the user's
- * metric, decode or baselines keeps only the set and its row count; any attempt to print is `DATA_TEST_PRINTED` with
- * the set and the count of attempts.
+ * metric, decode or baselines, or an unhandled rejection or uncaught exception, keeps only the set and its row count;
+ * any attempt to print is `DATA_TEST_PRINTED` with the set and the count of attempts.
  */
 async function scoreTestSets(
   project: Project,
@@ -186,6 +173,7 @@ async function scoreTestSets(
   const table: Record<string, ScoreTable[string]> = {}
   for (const [set, examples] of Object.entries(sets)) {
     const before = mute.attempts()
+    const errorsBefore = mute.errors()
     let result: ScoreTable | undefined
     try {
       result = evaluate(project, weights, { [set]: examples })
@@ -198,6 +186,13 @@ async function scoreTestSets(
       throw engineError(
         'DATA_TEST_PRINTED',
         `metric, decode or a baseline tried to print ${times(attempts)} while test set ${set} was scored; nothing was printed`,
+      )
+    }
+    const errors = mute.errors() - errorsBefore
+    if (errors > 0) {
+      throw engineError(
+        'PROMOTE_SCORE_FAILED',
+        `the package code raised ${errorsText(errors)} while scoring test set ${set} (${examples.length} rows); nothing was printed`,
       )
     }
     if (result === undefined) {
@@ -245,13 +240,18 @@ function printDiagnostics(ctx: CommandContext, found: readonly Diagnostic[]): bo
   return found.length > 0
 }
 
-async function writeText(project: Project, path: string, content: string | Uint8Array): Promise<void> {
-  const target = join(project.dir, path)
-  await mkdir(dirname(target), { recursive: true })
-  await writeFile(target, content)
+/** What `promote` hands back once it has read: the scan over the test inputs and the test file paths. */
+interface ReadScan {
+  readonly scan: TestInputScan
+  readonly paths: readonly string[]
 }
 
-async function promote(ctx: CommandContext, project: Project, mute: OutputMute): Promise<number> {
+async function promote(
+  ctx: CommandContext,
+  project: Project,
+  mute: OutputMute,
+  onRead: (read: ReadScan) => void,
+): Promise<number> {
   // Level 3: CI and the key before anything else (SPEC.md section 7, Level 3).
   const key = (await isSealed(project, (await readGateFile(project)).level)) ? sealKey(process.env) : undefined
   const modelPlan = planOf(project.model)
@@ -264,32 +264,46 @@ async function promote(ctx: CommandContext, project: Project, mute: OutputMute):
   const weights = dequantize(decode(bytes), modelPlan)
   const dev = evaluate(project, weights, step.examples.dev)
   const gate = await readGateFile(project)
+  const testFiles = await listTestFiles(project, setPattern(project, 'test'))
   // A promotion read from sealed files is a level 3 promotion, whatever gate.json said (SPEC.md section 7, Level 3).
-  const level = (await listTestFiles(project, setPattern(project, 'test'))).sealed.length > 0 ? 3 : gate.level
+  const level = testFiles.sealed.length > 0 ? 3 : gate.level
+  const brotliBytes = brotliSize(bytes)
+  const data = lockData(step.lock)
+  const gateInput = {
+    noise: project.evaluation.gate.noise,
+    budgets: project.model.budgets,
+    promoted: gate.promoted,
+    spread: candidate.devSpread,
+    brotliBytes,
+    macsPerToken: modelPlan.macsPerToken,
+    data: { files: SET_KINDS.reduce((total, kind) => total + Object.keys(data[kind]).length, 0), changed: [] },
+  }
+  const baselines = Object.keys(project.evaluation.baselines)
+
+  // Every gate line that needs no test row, before the read, so a promotion that cannot pass costs no read.
+  const early = gateLines({ ...gateInput, scores: { dev } })
+  if (!gatePasses(early)) {
+    for (const line of formatTable('dev', dev, baselines)) ctx.print(line)
+    ctx.print('')
+    for (const line of early) ctx.print(formatGateLine(line))
+    ctx.print('')
+    ctx.print('not promoted: a gate line failed before the test set was read; nothing was read or written')
+    return 1
+  }
 
   // The one counted read. From here the package's output is muted, and every printed line, written file and error
   // message is scanned first.
   mute.start()
   const testSets = await readSealed(ctx, project, key)
   const scan = testInputScanner(testSets)
+  onRead({ scan, paths: testPaths([...testFiles.plain, ...testFiles.sealed]) })
   try {
     const rowFindings = checkTestRows(project, testSets)
     const inRows = scan(rowFindings.map(formatDiagnostic))
     if (inRows > 0) throw leaked(inRows, 'what promote was about to print or write')
     if (printDiagnostics(ctx, rowFindings)) return 1
     const test = await scoreTestSets(project, weights, testSets, mute)
-    const brotliBytes = brotliSize(bytes)
-    const data = lockData(step.lock)
-    const lines = gateLines({
-      noise: project.evaluation.gate.noise,
-      budgets: project.model.budgets,
-      promoted: gate.promoted,
-      scores: { dev, test },
-      spread: candidate.devSpread,
-      brotliBytes,
-      macsPerToken: modelPlan.macsPerToken,
-      data: { files: SET_KINDS.reduce((total, kind) => total + Object.keys(data[kind]).length, 0), changed: [] },
-    })
+    const lines = gateLines({ ...gateInput, scores: { dev, test } })
     const pass = gatePasses(lines)
     const report = buildReport({
       project,
@@ -306,7 +320,6 @@ async function promote(ctx: CommandContext, project: Project, mute: OutputMute):
       testReads: await countTestReads(project),
     })
     const parity = await readParity(project, report.weights.sha256)
-    const baselines = Object.keys(project.evaluation.baselines)
     const printed = [
       ...formatTable('dev', dev, baselines),
       '',
@@ -328,10 +341,14 @@ async function promote(ctx: CommandContext, project: Project, mute: OutputMute):
         `metric, decode or a baseline tried to print ${times(mute.attempts())} after the test sets were scored; nothing was printed or written`,
       )
     }
-    if (pass) {
-      await writeText(project, weightsPath(report.name), bytes)
-      for (const [path, content] of files) await writeText(project, path, content)
+    if (mute.errors() > 0) {
+      throw engineError(
+        'PROMOTE_SCORE_FAILED',
+        `the package code raised ${errorsText(mute.errors())} after the test sets were scored; nothing was printed or written`,
+      )
     }
+    // Each file goes to a temporary file first and is renamed into place, report.json last (SPEC.md section 6).
+    if (pass) await writeAtomically(project.dir, [[weightsPath(report.name), bytes], ...files])
     for (const line of printed) ctx.print(line)
     return pass ? 0 : 1
   } catch (error) {
@@ -393,7 +410,7 @@ function promotedEntry(report: Report): PromotedEntry {
   }
 }
 
-/** Every text file a promotion writes, with its path. The weights file itself is written beside them. */
+/** Every text file a promotion writes, with its path, `report.json` last. The weights file is written before them. */
 function outputs(
   report: Report,
   bytes: Uint8Array,
@@ -404,9 +421,9 @@ function outputs(
   return [
     [WEIGHTS_MODULE_FILE, renderWeightsModule(report.name, report.weights.sha256, bytes)],
     [GATE_FILE, gateText({ level, promoted: promotedEntry(report) })],
-    [REPORT_FILE, reportText(report)],
     [MODEL_CARD_FILE, renderModelCard(report, parity, definition)],
     [RESULTS_FILE, renderResults(report)],
+    [REPORT_FILE, reportText(report)],
   ]
 }
 
@@ -640,50 +657,131 @@ async function verify(ctx: CommandContext, project: Project): Promise<number> {
   return failures.length === 0 ? 0 : 1
 }
 
+/** `DATA_TEST_PRINTED` for what a scan of the committed files repaired. */
+function repairedText(cleaned: Cleaned): string {
+  const inputs = `${cleaned.inputs} test ${cleaned.inputs === 1 ? 'input' : 'inputs'}`
+  const files = `${cleaned.files} ${cleaned.files === 1 ? 'file' : 'files'}`
+  return `${inputs} appeared in ${files} the promote workflow commits; the lines holding them were removed and the other files put back to git HEAD`
+}
+
+/** The lock at git `HEAD`, else the working tree's, else `undefined`. */
+async function committedLock(dir: string): Promise<DataLock | undefined> {
+  try {
+    const { stdout } = await run('git', ['show', `HEAD:./${LOCK_FILE}`], { cwd: dir })
+    const lock = parseLock(stdout)
+    if (lock !== undefined) return lock
+  } catch {
+    // Outside git, or nothing committed yet: the working tree's lock.
+  }
+  const text = await readOptional(join(dir, LOCK_FILE))
+  return text === undefined ? undefined : parseLock(text)
+}
+
+/**
+ * `gpu-engine promote --scan`: scans the files the promote workflow commits for test inputs in a process of its own,
+ * without importing the package's code, and repairs them. When it cannot scan, it resets them (SPEC.md section 6).
+ */
+async function scanCommitted(ctx: CommandContext): Promise<number> {
+  const lock = await committedLock(ctx.dir)
+  const locked = lock?.test?.files ?? {}
+  const files = Object.keys(locked)
+  const paths = testPaths(files)
+  if (files.length === 0) {
+    throw engineError('PROMOTE_SCAN_FAILED', `${LOCK_FILE} names no test file, so there is nothing to scan with`, {
+      file: LOCK_FILE,
+    })
+  }
+  // Level 3: CI and a well-formed key first, as `promote` checks them before its read.
+  const key = files.some((file) => file.endsWith(SEALED_SUFFIX)) ? sealKey(process.env) : undefined
+  let scan: TestInputScan
+  try {
+    scan = await scanTestInputs(ctx, { dir: ctx.dir }, locked, key)
+  } catch (error) {
+    if (error instanceof GpuEngineError) ctx.printError(formatDiagnostic(error.diagnostic))
+    else ctx.printError('the scan stopped on an error that is not shown, since it can quote a test row')
+    await resetCommitted(ctx.dir, paths)
+    ctx.print('scan: could not open the test set; the files the promote workflow commits were put back to git HEAD')
+    return 1
+  }
+  const cleaned = await cleanCommitted(ctx.dir, scan, paths)
+  if (cleaned.inputs === 0) {
+    ctx.print('scan: no test input in the files the promote workflow commits')
+    return 0
+  }
+  ctx.printError(formatDiagnostic(diagnostic('DATA_TEST_PRINTED', repairedText(cleaned))))
+  return 1
+}
+
 /**
  * Promotes the candidate under the output mute (SPEC.md section 6, Output mute), installed before the package's code
- * loads. With `--verify` checks the committed promotion without reading test data; with `--seal` seals the test set.
+ * loads. With `--verify` checks the committed promotion without reading test data; with `--seal` seals the test set;
+ * with `--scan` scans the files the promote workflow commits.
  */
 export async function runPromote(ctx: CommandContext): Promise<number> {
   if (ctx.flags.seal === true) return sealTestSet(ctx, await loadProject(ctx.dir))
   if (ctx.flags.verify === true) return verify(ctx, await loadProject(ctx.dir))
+  if (ctx.flags.scan === true) return scanCommitted(ctx)
   const mute = muteOutput()
   const printing: CommandContext = {
     ...ctx,
     print: (line) => mute.own(() => ctx.print(line)),
     printError: (line) => mute.own(() => ctx.printError(line)),
   }
+  let read: ReadScan | undefined
+  const onRead = (found: ReadScan) => {
+    read = found
+  }
   let code: number
+  let failure: unknown
   try {
-    code = await promote(printing, await loadProject(ctx.dir), mute)
+    code = await promote(printing, await loadProject(ctx.dir), mute, onRead)
     await mute.settle()
     if (code === 0 && mute.attempts() > 0) {
       const message = `the package code tried to print ${times(mute.attempts())} after the promotion was written; nothing was printed`
       printing.printError(formatDiagnostic(diagnostic('DATA_TEST_PRINTED', message)))
       code = 1
     }
+    if (code === 0 && mute.errors() > 0) {
+      const message = `the package code raised ${errorsText(mute.errors())} after the promotion was written`
+      printing.printError(formatDiagnostic(diagnostic('PROMOTE_SCORE_FAILED', message)))
+      code = 1
+    }
   } catch (error) {
     await mute.settle()
+    failure = error
+    code = 1
+  }
+  // After any read, the files the promote workflow commits are scanned for test inputs the package code wrote there.
+  if (read !== undefined) {
+    const cleaned = await cleanCommitted(ctx.dir, read.scan, read.paths)
+    if (cleaned.inputs > 0) {
+      printing.printError(formatDiagnostic(diagnostic('DATA_TEST_PRINTED', repairedText(cleaned))))
+      code = 1
+    }
+  }
+  if (failure !== undefined) {
     if (ctx.ownsProcess !== true) {
       mute.restore()
-      throw error
+      throw failure
     }
     // The process keeps the mute until it exits, so the error is printed here, past it, and not by the CLI.
-    if (error instanceof GpuEngineError) printing.printError(formatDiagnostic(error.diagnostic))
-    else printing.printError(error instanceof Error ? error.message : String(error))
-    code = 1
+    if (failure instanceof GpuEngineError) printing.printError(formatDiagnostic(failure.diagnostic))
+    else printing.printError(failure instanceof Error ? failure.message : 'promote failed')
   }
   if (ctx.ownsProcess !== true) {
     mute.restore()
     return code
   }
-  let reported = false
-  mute.hold(() => {
+  const reported = new Set<LateKind>()
+  mute.hold((kind) => {
     process.exitCode = 1
-    if (reported) return
-    reported = true
-    const message = 'the package code tried to print after promote returned; nothing was printed'
-    printing.printError(formatDiagnostic(diagnostic('DATA_TEST_PRINTED', message)))
+    if (reported.has(kind)) return
+    reported.add(kind)
+    const entry =
+      kind === 'print'
+        ? diagnostic('DATA_TEST_PRINTED', 'the package code tried to print after promote returned; nothing was printed')
+        : diagnostic('PROMOTE_SCORE_FAILED', 'the package code raised an unhandled error after promote returned')
+    printing.printError(formatDiagnostic(entry))
   })
   return code
 }

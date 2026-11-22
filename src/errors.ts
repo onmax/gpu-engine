@@ -63,8 +63,8 @@ const harnessDiagnostics = {
     fix: "Remove the reference. Only the `sealed('data/test/...')` call in the eval file may name the test folder, and only `gpu-engine promote` reads it.",
   },
   DATA_TEST_PRINTED: {
-    why: 'A test example or a test-only field was about to be printed or written to a file.',
-    fix: 'Report test results as per-set aggregates only. Tries rows hold dev scores only.',
+    why: 'A test example or a test-only field was about to be printed or written to a file, or the package code wrote one into a file the promote workflow commits.',
+    fix: 'Report test results as per-set aggregates only. Tries rows hold dev scores only. Never print or write from `metric`, `decode` or a baseline.',
   },
   BUDGET_BYTES_EXCEEDED: {
     why: 'The Brotli-compressed weights are larger than `budgets.brotliBytes`.',
@@ -87,8 +87,8 @@ const harnessDiagnostics = {
     fix: 'Run `gpu-engine loop` to train a fresh candidate, then promote.',
   },
   PROMOTE_SCORE_FAILED: {
-    why: '`metric`, `decode` or a baseline threw while `promote` scored a test set. Its message is not shown, since it can quote a test example.',
-    fix: 'Make `metric`, `decode` and the baselines return a value for every input and gold the head can produce, check them on dev with `gpu-engine loop --fail`, then promote again.',
+    why: '`metric`, `decode` or a baseline threw while `promote` scored a test set, or the package code raised an unhandled promise rejection or an uncaught exception after the read. Its message is not shown, since it can quote a test example.',
+    fix: 'Make `metric`, `decode` and the baselines return a value for every input and gold the head can produce and start no promise they leave unhandled, check them on dev with `gpu-engine loop --fail`, then promote again.',
   },
   PROMOTE_OUTSIDE_CI: {
     why: 'The test set is sealed at level 3, so `promote` only runs in CI.',
@@ -119,8 +119,16 @@ const harnessDiagnostics = {
     fix: 'Remove `test` from `defineDataset({ generate })`, or move the generator to a script outside the package, then seal or run `doctor` again. The test set it already wrote stays.',
   },
   SEAL_WORKFLOW_MISSING: {
-    why: 'The package is sealed at level 3, but `.github/workflows/promote.yml` is missing or does not run `gpu-engine promote` with `GPU_ENGINE_TEST_KEY`, so nothing can promote it.',
-    fix: 'Restore `.github/workflows/promote.yml` from the commit that sealed the test set.',
+    why: 'The package is sealed at level 3, but `.github/workflows/promote.yml` is missing or does not run `gpu-engine promote` and `gpu-engine promote --scan` with `GPU_ENGINE_TEST_KEY`, so nothing can promote it safely.',
+    fix: 'Restore `.github/workflows/promote.yml` from the commit that sealed the test set. A workflow written before `promote --scan` existed: move it aside and run `promote --seal` on a fresh copy, or add the scan step before the commit step by hand.',
+  },
+  SEAL_HISTORY_PLAINTEXT: {
+    why: 'The test set is sealed now, but git history still holds the plaintext test files, so anyone with a clone can read the rows from an old commit.',
+    fix: 'Purge the plaintext files from every branch (`git filter-repo --invert-paths --path <file>`), force-push and replace every clone, or write a new test set that was never committed in plaintext and seal that. `docs/sealed-test-set.md` shows both.',
+  },
+  PROMOTE_SCAN_FAILED: {
+    why: '`data.lock.json` at git `HEAD` (or in the working tree outside git) names no test file, so `promote --scan` has nothing to scan the committed files with. It changed nothing.',
+    fix: 'Run `gpu-engine loop` so the data step records the test set in `data.lock.json`, commit the lock, then scan again.',
   },
   VERIFY_SCORE_CHANGED: {
     why: 'Re-scoring the committed weights on dev does not give the scores in `report.json`.',

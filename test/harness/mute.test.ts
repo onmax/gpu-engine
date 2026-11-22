@@ -1,4 +1,8 @@
 // The output mute promote puts around the package's code (SPEC.md section 6, Output mute).
+import fs, { writeSync } from 'node:fs'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { muteOutput } from '../../src/harness/mute.ts'
 
@@ -71,5 +75,61 @@ describe('muteOutput', () => {
     expect(late).toHaveBeenCalledTimes(1)
     expect(seen).toEqual([])
     expect(Reflect.get(process.stdout, 'write')).toBe(before)
+  })
+
+  it('mutes and counts fs writes to descriptors 1 and 2, process._rawDebug and stream end, and passes other descriptors through', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gpu-engine-mute-'))
+    const path = join(dir, 'kept.txt')
+    // Spies first, so the mute wraps them and nothing reaches the real descriptors even when it fails.
+    const descriptor = vi.spyOn(fs, 'writeSync').mockImplementation(() => 0)
+    const rawDebug = vi.fn()
+    const originalRawDebug: unknown = Reflect.get(process, '_rawDebug')
+    Reflect.set(process, '_rawDebug', rawDebug)
+    const end = vi.spyOn(process.stderr, 'end').mockImplementation(() => process.stderr)
+    const before: unknown = Reflect.get(fs, 'writeSync')
+    const mute = muteOutput()
+    const fd = fs.openSync(path, 'w')
+    try {
+      mute.start()
+      fs.writeSync(1, 'leak\n')
+      fs.writeSync(2, 'leak\n')
+      writeSync(2, 'named import\n')
+      fs.writeFileSync(2, 'leak\n')
+      fs.appendFileSync(1, 'leak\n')
+      await new Promise((resolve) => {
+        fs.write(2, 'leak\n', resolve)
+      })
+      Reflect.apply(Reflect.get(process, '_rawDebug'), process, ['leak'])
+      process.stderr.end('leak\n')
+      fs.writeFileSync(fd, 'kept')
+    } finally {
+      mute.restore()
+      fs.closeSync(fd)
+      Reflect.set(process, '_rawDebug', originalRawDebug)
+    }
+    expect(mute.attempts()).toBe(8)
+    expect(rawDebug).not.toHaveBeenCalled()
+    expect(end).not.toHaveBeenCalled()
+    expect(await readFile(path, 'utf8')).toBe('kept')
+    expect(descriptor).not.toHaveBeenCalled()
+    expect(Reflect.get(fs, 'writeSync')).toBe(before)
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  it('takes unhandled rejections and uncaught exceptions from start until restore, counting them unprinted', async () => {
+    const before = process.rawListeners('unhandledRejection')
+    const mute = muteOutput()
+    try {
+      mute.start()
+      void Promise.reject(new Error('leak'))
+      setTimeout(() => {
+        throw new Error('leak')
+      }, 0)
+      await mute.settle()
+    } finally {
+      mute.restore()
+    }
+    expect(mute.errors()).toBe(2)
+    expect(process.rawListeners('unhandledRejection')).toEqual(before)
   })
 })

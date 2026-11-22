@@ -65,7 +65,7 @@ const commands: Readonly<Record<CommandName, CommandSpec>> = {
   },
   promote: {
     run: runPromote,
-    usage: 'promote [--verify] [--seal [--key-out <path>]] [--dir <path>]',
+    usage: 'promote [--verify] [--seal [--key-out <path>]] [--scan] [--dir <path>]',
     summary: 'the only command that reads the test set: scores, gates and writes the promoted model',
     positionals: [],
     flags: {
@@ -78,6 +78,10 @@ const commands: Readonly<Record<CommandName, CommandSpec>> = {
         value: 'path',
         needs: 'seal',
         help: 'with --seal, where to write the key (default: outside the working tree)',
+      },
+      scan: {
+        excludes: ['verify', 'seal', 'key-out'],
+        help: 'scan the files the promote workflow commits for test inputs and repair them',
       },
       dir: dirFlag,
     },

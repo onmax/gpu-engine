@@ -4,18 +4,19 @@
 
 Exit codes: 0 when the command did what it says, 1 on any finding or failure. Every failure prints its diagnostic code with a why and a fix ([diagnostics.md](./diagnostics.md)). An unknown command is `CLI_COMMAND_UNKNOWN`; an unknown flag, a missing value, a missing argument, a flag given twice, or a flag the command would ignore or cannot combine is `CLI_FLAG_INVALID`, and nothing runs. Flags take their value as the next argument or after `=`, such as `--head=tag`.
 
-| Command            | Reads the test set | Writes                                                                                                                                                             |
-| ------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `new`              | no                 | a new package folder                                                                                                                                               |
-| `loop`             | no (digest only)   | missing data sets (`--regenerate`: the named train or dev files), `data.lock.json` entries, `.gpu-engine/`, one `tries.jsonl` row, the digest row in `reads.jsonl` |
-| `loop --fail`      | no (digest only)   | what the data step writes, the digest row in `reads.jsonl`; no try                                                                                                 |
-| `loop --mark`      | no                 | the `status` of the last row of `tries.jsonl`                                                                                                                      |
-| `promote`          | yes, once, counted | the digest and `examples` rows in `reads.jsonl`, pass or fail; on a pass weights, `src/weights.ts`, `gate.json`, `report.json`, `MODEL_CARD.md`, `RESULTS.md`      |
-| `promote --verify` | no (digest only)   | nothing but the digest row in `reads.jsonl`                                                                                                                        |
-| `promote --seal`   | no (digest only)   | sealed test files, the key file outside the tree, lock, `gate.json`, a promote workflow, two digest rows in `reads.jsonl`                                          |
-| `parity`           | no                 | `parity.json`, `MODEL_CARD.md`                                                                                                                                     |
-| `inspect`          | no                 | nothing                                                                                                                                                            |
-| `doctor`           | no (digest only)   | nothing but the digest row in `reads.jsonl`                                                                                                                        |
+| Command            | Reads the test set | Writes                                                                                                                                                                                                      |
+| ------------------ | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `new`              | no                 | a new package folder                                                                                                                                                                                        |
+| `loop`             | no (digest only)   | missing data sets (`--regenerate`: the named train or dev files), `data.lock.json` entries, `.gpu-engine/`, one `tries.jsonl` row, the digest row in `reads.jsonl`                                          |
+| `loop --fail`      | no (digest only)   | what the data step writes, the digest row in `reads.jsonl`; no try                                                                                                                                          |
+| `loop --mark`      | no                 | the `status` of the last row of `tries.jsonl`                                                                                                                                                               |
+| `promote`          | yes, once, counted | the digest row in `reads.jsonl`, and the `examples` row unless a dev, budget or data gate line failed first; on a pass weights, `src/weights.ts`, `gate.json`, `report.json`, `MODEL_CARD.md`, `RESULTS.md` |
+| `promote --verify` | no (digest only)   | nothing but the digest row in `reads.jsonl`                                                                                                                                                                 |
+| `promote --seal`   | no (digest only)   | sealed test files, the key file outside the tree, lock, `gate.json`, a promote workflow, two digest rows in `reads.jsonl`                                                                                   |
+| `promote --scan`   | no (digest only)   | the files the promote workflow commits, repaired when they hold a test input; one digest row in `reads.jsonl`                                                                                               |
+| `parity`           | no                 | `parity.json`, `MODEL_CARD.md`                                                                                                                                                                              |
+| `inspect`          | no                 | nothing                                                                                                                                                                                                     |
+| `doctor`           | no (digest only)   | nothing but the digest row in `reads.jsonl`                                                                                                                                                                 |
 
 A digest returns hashes, counts and fingerprints of the test set, never its text ([sealed-test-set.md](./sealed-test-set.md)).
 
@@ -62,18 +63,20 @@ One try: level 1 scan, data step, training, dev table with baselines and oracle,
 gpu-engine promote [--dir <path>]
 gpu-engine promote --verify [--dir <path>]
 gpu-engine promote --seal [--key-out <path>] [--dir <path>]
+gpu-engine promote --scan [--dir <path>]
 ```
 
-`promote` alone needs a fresh candidate from `loop`, reads the test set once, scores dev and test, gates them, and on a pass writes the promoted model. `--verify` is the CI gate: it checks the committed promotion without reading test data. `--seal` turns on level 3: it encrypts the test set so only CI can read it.
+`promote` alone needs a fresh candidate from `loop`, gates dev, the budgets and the data before it reads anything, then reads the test set once, scores and gates it, and on a pass writes the promoted model. `--verify` is the CI gate: it checks the committed promotion without reading test data. `--seal` turns on level 3: it encrypts the test set so only CI can read it. `--scan` checks the files the promote workflow commits for test inputs and repairs them; the workflow runs it before it commits.
 
-| Flag        | Value  | What it does                                                                                      |
-| ----------- | ------ | ------------------------------------------------------------------------------------------------- |
-| `--verify`  |        | Check the committed promotion without reading test data                                           |
-| `--seal`    |        | Encrypt the test set and require CI and the key for every later `promote`                         |
-| `--key-out` | a path | With `--seal`, where to write the key (default `~/.gpu-engine/keys/<name>.key`, outside the tree) |
-| `--dir`     | a path | The model package folder                                                                          |
+| Flag        | Value  | What it does                                                                                           |
+| ----------- | ------ | ------------------------------------------------------------------------------------------------------ |
+| `--verify`  |        | Check the committed promotion without reading test data                                                |
+| `--seal`    |        | Encrypt the test set and require CI and the key for every later `promote`                              |
+| `--key-out` | a path | With `--seal`, where to write the key (default `~/.gpu-engine/keys/<name>.key`, outside the tree)      |
+| `--scan`    |        | Scan the files the promote workflow commits for test inputs and repair them (needs the key at level 3) |
+| `--dir`     | a path | The model package folder                                                                               |
 
-`--verify` takes neither `--seal` nor `--key-out`, and `--key-out` needs `--seal`. `--seal` refuses while the eval file declares a test generator (`SEAL_GENERATOR_FOUND`).
+`--verify` takes neither `--seal` nor `--key-out`, `--scan` takes none of `--verify`, `--seal` and `--key-out`, and `--key-out` needs `--seal`. `--seal` refuses while the eval file declares a test generator (`SEAL_GENERATOR_FOUND`).
 
 At level 3, `promote` refuses outside CI (`PROMOTE_OUTSIDE_CI`) and without the key in `GPU_ENGINE_TEST_KEY` (`SEAL_KEY_MISSING`, `SEAL_KEY_INVALID`).
 

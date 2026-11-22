@@ -1,5 +1,6 @@
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
@@ -257,6 +258,46 @@ describe('gpu-engine promote', () => {
     expect(await examplesRows(dir)).toHaveLength(1)
   })
 
+  it('BUDGET_BYTES_EXCEEDED: a lowered Brotli budget fails before the read, so the read count does not change', async () => {
+    const trained = await copyOf()
+    expect((await cli(trained, 'loop')).code).toBe(0)
+    const candidate = await readJson(join(trained, '.gpu-engine/candidate.json'))
+    const brotliBytes = Number(candidate.brotliBytes)
+    // A fresh copy, so the edited model file is imported anew; budgets are not part of the definition hash.
+    const dir = await copyOf(trained)
+    await replaceInFile(join(dir, 'tag.model.ts'), 'brotliBytes: 4_000', `brotliBytes: ${brotliBytes - 1}`)
+    const { code, out } = await cli(dir, 'promote')
+    expect(code).toBe(1)
+    expect(out).toMatch(/^FAIL {2}budget bytes: .* \[BUDGET_BYTES_EXCEEDED\]$/mu)
+    expect(out).toContain('not promoted: a gate line failed before the test set was read; nothing was read or written')
+    expect(out).not.toMatch(/^test /mu)
+    expect(await examplesRows(dir)).toEqual([])
+    expect(await exists(join(dir, 'report.json'))).toBe(false)
+  })
+
+  it('GATE_FLOOR_FAILED: a dev score below its promoted floor fails before the read', async () => {
+    const dir = await copyOf()
+    expect((await cli(dir, 'loop')).code).toBe(0)
+    const floors = { at: 'x', commit: 'x', weights: 'x', definition: 'x', dev: { main: 1.5 }, test: { main: 0 } }
+    await writeFile(join(dir, 'gate.json'), JSON.stringify({ level: 2, promoted: floors }))
+    const { code, out } = await cli(dir, 'promote')
+    expect(code).toBe(1)
+    expect(out).toMatch(/^FAIL {2}floor dev main: model .* \[GATE_FLOOR_FAILED\]$/mu)
+    expect(await examplesRows(dir)).toEqual([])
+  })
+
+  it('writes every file to a temporary file first and report.json last: a failed rename leaves no report.json', async () => {
+    const dir = await copyOf()
+    expect((await cli(dir, 'loop')).code).toBe(0)
+    await mkdir(join(dir, 'MODEL_CARD.md/blocked'), { recursive: true })
+    const { code } = await cli(dir, 'promote')
+    expect(code).toBe(1)
+    expect(await exists(join(dir, 'report.json'))).toBe(false)
+    const work = await readdir(join(dir, '.gpu-engine'))
+    expect(work.filter((file) => file.endsWith('.tmp'))).toEqual([])
+    expect(await examplesRows(dir)).toHaveLength(1)
+  })
+
   it('a second promotion gates against the first and counts two reads', async () => {
     const dir = await copyOf(promoted)
     const { code, out } = await cli(dir, 'promote')
@@ -357,6 +398,21 @@ describe('DATA_TEST_PRINTED: promote scans everything it prints or writes for te
       "decode: (raw, input) => { if (String(input).includes('anary')) setTimeout(() => console.log(String(input)), 0); return raw },",
     ],
     [
+      'a decode that writes to descriptor 2 with fs.writeSync',
+      'decode: (raw) => raw,',
+      "decode: (raw, input) => { if (String(input).includes('anary')) process.getBuiltinModule('node:fs').writeSync(2, `${String(input)}\\n`); return raw },",
+    ],
+    [
+      'a decode that writes to descriptor 1 with fs.write',
+      'decode: (raw) => raw,',
+      "decode: (raw, input) => { if (String(input).includes('anary')) process.getBuiltinModule('node:fs').write(1, `${String(input)}\\n`, () => undefined); return raw },",
+    ],
+    [
+      'a decode that calls process._rawDebug',
+      'decode: (raw) => raw,',
+      "decode: (raw, input) => { if (String(input).includes('anary')) Reflect.apply(Reflect.get(process, '_rawDebug'), process, [String(input)]); return raw },",
+    ],
+    [
       'a decode that writes through a reference to process.stdout.write saved at import',
       'decode: (raw) => raw,',
       "decode: (raw, input) => { if (String(input).includes('anary')) Reflect.get(globalThis, 'savedWrite')(`${String(input)}\\n`); return raw },",
@@ -392,6 +448,78 @@ describe('DATA_TEST_PRINTED: promote scans everything it prints or writes for te
     },
     60_000,
   )
+
+  it('DATA_TEST_PRINTED: a named fs import saved at load is muted too', async () => {
+    const dir = await canaryProject()
+    await replaceInFile(join(dir, 'tag.eval.ts'), 'type Tags =', "import { writeSync } from 'node:fs'\ntype Tags =")
+    await replaceInFile(
+      join(dir, 'tag.eval.ts'),
+      'decode: (raw) => raw,',
+      "decode: (raw, input) => { if (String(input).includes('anary')) writeSync(2, `${String(input)}\\n`); return raw },",
+    )
+    expect((await cli(dir, 'loop')).code).toBe(0)
+    const fresh = await copyOf(dir)
+    const { result } = await captured(() => cli(fresh, 'promote'))
+    expect(result.code).toBe(1)
+    expect(result.err).toMatch(
+      /^DATA_TEST_PRINTED: metric, decode or a baseline tried to print \d+ times? while test set main was scored/mu,
+    )
+    expect(normalize(`${result.out}\n${result.err}`)).not.toContain('canary')
+    expect(await examplesRows(fresh)).toHaveLength(1)
+  }, 60_000)
+
+  const raisers: [string, string][] = [
+    [
+      'an unhandled promise rejection that quotes a test row',
+      "decode: (raw, input) => { if (String(input).includes('anary')) void Promise.reject(new Error(`LEAK ${String(input)}`)); return raw },",
+    ],
+    [
+      'an uncaught exception from a timer that quotes a test row',
+      "decode: (raw, input) => { if (String(input).includes('anary')) setTimeout(() => { throw new Error(`LEAK ${String(input)}`) }, 0); return raw },",
+    ],
+  ]
+
+  it.each(raisers)(
+    'PROMOTE_SCORE_FAILED: %s is counted, dropped unprinted, and fails the promotion',
+    async (_what, to) => {
+      const dir = await canaryProject()
+      await replaceInFile(join(dir, 'tag.eval.ts'), 'decode: (raw) => raw,', to)
+      expect((await cli(dir, 'loop')).code).toBe(0)
+      const fresh = await copyOf(dir)
+      const { result, text, restored } = await captured(() => cli(fresh, 'promote'))
+      expect(result.code).toBe(1)
+      expect(result.err).toMatch(
+        /^PROMOTE_SCORE_FAILED: the package code raised \d+ unhandled errors? while scoring test set main \(12 rows\); nothing was printed$/mu,
+      )
+      expect(restored).toBe(true)
+      const everything = normalize(`${text}\n${result.out}\n${result.err}`)
+      expect(everything).not.toContain('canary')
+      for (const file of promotedFiles) expect(await exists(join(fresh, file)), file).toBe(false)
+      expect(await examplesRows(fresh)).toHaveLength(1)
+    },
+    60_000,
+  )
+
+  it('DATA_TEST_PRINTED: test inputs the package code writes into tries.jsonl or weights/ are removed before promote returns', async () => {
+    const dir = await canaryProject()
+    await replaceInFile(
+      join(dir, 'tag.eval.ts'),
+      'decode: (raw) => raw,',
+      "decode: (raw, input) => { if (String(input).includes('anary')) { const fs = process.getBuiltinModule('node:fs'); fs.appendFileSync(`${import.meta.dirname}/tries.jsonl`, `${JSON.stringify({ idea: String(input) })}\\n`); fs.mkdirSync(`${import.meta.dirname}/weights`, { recursive: true }); fs.writeFileSync(`${import.meta.dirname}/weights/notes.txt`, String(input)) } return raw },",
+    )
+    expect((await cli(dir, 'loop')).code).toBe(0)
+    const tries = await readFile(join(dir, 'tries.jsonl'), 'utf8')
+    const { code, out, err } = await cli(dir, 'promote')
+    expect(code).toBe(1)
+    expect(err).toMatch(
+      /^DATA_TEST_PRINTED: \d+ test inputs appeared in 2 files the promote workflow commits; the lines holding them were removed/mu,
+    )
+    expect(normalize(`${out}\n${err}`)).not.toContain('canary')
+    expect(await readFile(join(dir, 'tries.jsonl'), 'utf8')).toBe(tries)
+    expect(await exists(join(dir, 'weights/notes.txt'))).toBe(false)
+    for (const [where, text] of await writtenFiles(dir)) expect(normalize(text), where).not.toContain('canary')
+    expect(await examplesRows(dir)).toHaveLength(1)
+  }, 60_000)
 
   it('DATA_LABEL_UNKNOWN: a retrieve test row whose gold id names no table row is a data code, not PROMOTE_SCORE_FAILED', async () => {
     const dir = await copyOf(retrieveFixture)
@@ -580,4 +708,93 @@ describe('a retrieve promotion tracks the table', () => {
     expect(doctor.code).toBe(1)
     expect(doctor.err).toContain('DATA_HASH_CHANGED (data/table.jsonl)')
   }, 120_000)
+})
+
+function git(dir: string, ...args: string[]): void {
+  execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.com', ...args], { cwd: dir })
+}
+
+describe('gpu-engine promote --scan', () => {
+  it('DATA_TEST_PRINTED: removes test inputs written after promote returned, logs one digest row, then passes', async () => {
+    const dir = await canaryProject()
+    expect((await cli(dir, 'loop')).code).toBe(0)
+    expect((await cli(dir, 'promote')).code).toBe(0)
+    const tries = await readFile(join(dir, 'tries.jsonl'), 'utf8')
+    const report = await readFile(join(dir, 'report.json'), 'utf8')
+    const planted = 'the ferry carried Canarybravo and 12 crates'
+    await writeFile(join(dir, 'tries.jsonl'), `${tries}${JSON.stringify({ idea: planted })}\n`)
+    await writeFile(join(dir, 'weights/notes.txt'), planted)
+    const readsBefore = await jsonLines(join(dir, 'reads.jsonl'))
+
+    const scanned = await cli(dir, 'promote', '--scan')
+    expect(scanned.code).toBe(1)
+    expect(scanned.err).toMatch(/^DATA_TEST_PRINTED: 1 test input appeared in 2 files the promote workflow commits/u)
+    expect(normalize(`${scanned.out}\n${scanned.err}`)).not.toContain('canary')
+    expect(await readFile(join(dir, 'tries.jsonl'), 'utf8')).toBe(tries)
+    expect(await exists(join(dir, 'weights/notes.txt'))).toBe(false)
+    expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(report)
+    const reads = await jsonLines(join(dir, 'reads.jsonl'))
+    expect(reads.slice(0, readsBefore.length)).toEqual(readsBefore)
+    expect(reads.slice(readsBefore.length)).toEqual([
+      expect.objectContaining({ kind: 'digest', command: 'promote', files: ['data/test/main.jsonl'], examples: 12 }),
+    ])
+    expect(await examplesRows(dir)).toHaveLength(1)
+
+    const clean = await cli(dir, 'promote', '--scan')
+    expect(clean.err).toBe('')
+    expect(clean.code).toBe(0)
+    expect(clean.out).toBe('scan: no test input in the files the promote workflow commits')
+    expect((await cli(dir, 'promote', '--verify')).code).toBe(0)
+  }, 60_000)
+
+  it('puts the committed files back to git HEAD and keeps only well-formed reads rows when the test set changed', async () => {
+    const dir = await copyOf(promoted)
+    git(dir, 'init', '--quiet')
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '--quiet', '-m', 'promoted')
+    const report = await readFile(join(dir, 'report.json'), 'utf8')
+    const reads = await readFile(join(dir, 'reads.jsonl'), 'utf8')
+    const row = {
+      at: '2026-11-22T10:00:00.000Z',
+      kind: 'examples',
+      command: 'promote',
+      commit: 'none',
+      files: ['data/test/main.jsonl'],
+      examples: 16,
+      outcome: 'ok',
+    }
+    await writeFile(join(dir, 'report.json'), `${report} `)
+    await writeFile(join(dir, 'reads.jsonl'), `${reads}${JSON.stringify(row)}\n{"note":"free text"}\n`)
+    await writeFile(join(dir, 'weights/extra.txt'), 'extra')
+    await replaceInFile(join(dir, 'data/test/main.jsonl'), '"input":"', '"input":"x')
+
+    const { code, out, err } = await cli(dir, 'promote', '--scan')
+    expect(code).toBe(1)
+    expect(err).toContain('DATA_HASH_CHANGED (data/test/main.jsonl): data/test/main.jsonl does not match the SHA-256')
+    expect(out).toContain('scan: could not open the test set; the files the promote workflow commits were put back')
+    expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(report)
+    expect(await exists(join(dir, 'weights/extra.txt'))).toBe(false)
+    const lines = (await readFile(join(dir, 'reads.jsonl'), 'utf8')).split('\n').filter((line) => line !== '')
+    expect(lines.slice(0, -2)).toEqual(reads.split('\n').filter((line) => line !== ''))
+    expect(JSON.parse(lines.at(-2) ?? '')).toEqual(row)
+    expect(JSON.parse(lines.at(-1) ?? '')).toMatchObject({ kind: 'digest', outcome: 'failed' })
+  }, 60_000)
+
+  it('PROMOTE_SCAN_FAILED: refuses without a locked test set and changes nothing', async () => {
+    const dir = await copyOf(promoted)
+    const lock = await readJson(join(dir, 'data.lock.json'))
+    delete lock.test
+    await writeFile(join(dir, 'data.lock.json'), JSON.stringify(lock))
+    const report = await readFile(join(dir, 'report.json'), 'utf8')
+    const { code, err } = await cli(dir, 'promote', '--scan')
+    expect(code).toBe(1)
+    expect(err).toMatch(/^PROMOTE_SCAN_FAILED \(data\.lock\.json\): /u)
+    expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(report)
+  })
+
+  it('takes none of --verify, --seal and --key-out', async () => {
+    const { code, err } = await cli(fixture, 'promote', '--scan', '--verify')
+    expect(code).toBe(1)
+    expect(err).toContain('CLI_FLAG_INVALID')
+  })
 })

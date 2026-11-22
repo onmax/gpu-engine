@@ -46,6 +46,32 @@ export function inputText(input: ModelInput): string {
   return typeof input === 'string' ? input : input.text
 }
 
+/** Test inputs shorter than this after normalising are not scanned: they look like ordinary words and numbers. */
+export const SCAN_MIN_LENGTH = 8
+
+/** How many distinct test inputs appear in `texts`. */
+export type TestInputScan = (texts: readonly string[]) => number
+
+/**
+ * The scan every outgoing string of `promote` goes through: returns how many distinct test inputs appear in `texts`,
+ * comparing lowercased text with whitespace collapsed. Inputs shorter than `SCAN_MIN_LENGTH` are not scanned.
+ */
+export function testInputScanner(sets: Readonly<Record<string, readonly Example[]>>): TestInputScan {
+  const inputs = new Set<string>()
+  for (const examples of Object.values(sets)) {
+    for (const example of examples) {
+      const text = normalize(inputText(example.input))
+      if (text.length >= SCAN_MIN_LENGTH) inputs.add(text)
+    }
+  }
+  return (texts) => {
+    const haystacks = texts.map(normalize)
+    let found = 0
+    for (const input of inputs) if (haystacks.some((haystack) => haystack.includes(input))) found++
+    return found
+  }
+}
+
 function sha256(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex')
 }
@@ -63,7 +89,7 @@ async function headCommit(dir: string): Promise<string> {
 
 async function logRead(
   ctx: CommandContext,
-  project: Project,
+  project: Pick<Project, 'dir'>,
   row: Pick<ReadsRow, 'kind' | 'files' | 'examples' | 'outcome'>,
 ) {
   const entry: ReadsRow = {
@@ -241,8 +267,12 @@ export async function digestSealed(ctx: CommandContext, project: Project): Promi
 }
 
 /** The plaintext of a test file, decrypted in memory when it is sealed. */
-async function testText(project: Project, file: string, key: Uint8Array | undefined): Promise<string> {
-  const bytes = await testFiles.read(project, file)
+async function testText(project: Pick<Project, 'dir'>, file: string, key: Uint8Array | undefined): Promise<string> {
+  return plaintextOf(file, await testFiles.read(project, file), key)
+}
+
+/** The plaintext of a test file's bytes, decrypted in memory when it is sealed. */
+function plaintextOf(file: string, bytes: Uint8Array, key: Uint8Array | undefined): string {
   if (!file.endsWith(SEALED_SUFFIX)) return decoder.decode(bytes)
   if (key === undefined) throw engineError('SEAL_KEY_MISSING', `${file} is sealed and no key was given`, { file })
   const opened = openSealedBytes(key, file.slice(0, -SEALED_SUFFIX.length), bytes)
@@ -252,7 +282,7 @@ async function testText(project: Project, file: string, key: Uint8Array | undefi
 
 /**
  * Reads the test set: examples per named set (one file is one set, named after the file). Throws `DATA_TEST_READ`
- * unless the command is `promote` without `--verify` or `--seal`. Every read appends an `examples` line to `reads.jsonl`. When
+ * unless the command is `promote` without `--verify`, `--seal` or `--scan`. Every read appends an `examples` line to `reads.jsonl`. When
  * the set is sealed, it reads the sealed files only and decrypts them in memory with `key` (SPEC.md section 7, Level 3).
  */
 export async function readSealed(
@@ -260,7 +290,7 @@ export async function readSealed(
   project: Project,
   key?: Uint8Array,
 ): Promise<Record<string, Example[]>> {
-  const mode = ['verify', 'seal'].find((flag) => ctx.flags[flag] === true)
+  const mode = ['verify', 'seal', 'scan'].find((flag) => ctx.flags[flag] === true)
   if (ctx.command !== 'promote' || mode !== undefined) {
     const command = ctx.command === 'promote' ? `promote --${mode}` : ctx.command
     throw engineError('DATA_TEST_READ', `\`${command}\` asked to read the test set; only \`promote\` reads it`)
@@ -282,6 +312,51 @@ export async function readSealed(
     await logRead(ctx, project, { kind: 'examples', files, examples: decoded, outcome })
   }
   return sets
+}
+
+/**
+ * `promote --scan`: opens each test file `locked` names inside the guard, checks it against its locked SHA-256,
+ * decrypts a sealed one in memory with `key`, and returns a scan that answers counts only. Calls no function the
+ * package supplies and logs one `digest` row (SPEC.md section 6, Promote).
+ */
+export async function scanTestInputs(
+  ctx: CommandContext,
+  project: Pick<Project, 'dir'>,
+  locked: Readonly<Record<string, { readonly sha256: string }>>,
+  key: Uint8Array | undefined,
+): Promise<TestInputScan> {
+  if (ctx.command !== 'promote' || ctx.flags.scan !== true) {
+    throw engineError(
+      'DATA_TEST_READ',
+      `\`${ctx.command}\` asked to scan for test inputs; only \`promote --scan\` does`,
+    )
+  }
+  const files = Object.keys(locked).toSorted()
+  const sets: Record<string, Example[]> = {}
+  let touched = 0
+  let outcome: ReadsRow['outcome'] = 'failed'
+  try {
+    for (const file of files) {
+      let bytes: Uint8Array
+      try {
+        bytes = await testFiles.read(project, file)
+      } catch {
+        throw engineError('DATA_HASH_CHANGED', `${file} is in data.lock.json but cannot be read`, { file })
+      }
+      if (sha256(bytes) !== locked[file]?.sha256) {
+        throw engineError('DATA_HASH_CHANGED', `${file} does not match the SHA-256 in data.lock.json`, { file })
+      }
+      const text = plaintextOf(file, bytes, key)
+      const name = file.endsWith(SEALED_SUFFIX) ? file.slice(0, -SEALED_SUFFIX.length) : file
+      const rows = parseRows(name, text)
+      sets[name] = rows
+      touched += rows.length
+    }
+    outcome = 'ok'
+  } finally {
+    await logRead(ctx, project, { kind: 'digest', files, examples: touched, outcome })
+  }
+  return testInputScanner(sets)
 }
 
 const codeExtensions = new Set(['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '.cjs', '.jsx', '.vue', '.svelte'])

@@ -1,6 +1,7 @@
 // Level 3 end to end through the CLI: `promote --seal` encrypts the test set, every other command keeps working
 // without the key, and `promote` runs only with CI=true and the key (SPEC.md section 7, Level 3).
 // Vitest sets CI=true in CI, so every test here sets CI and GPU_ENGINE_TEST_KEY itself.
+import { execFileSync } from 'node:child_process'
 import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -166,7 +167,12 @@ describe('gpu-engine promote --seal', () => {
     expect(workflow).toContain('workflow_dispatch:')
     expect(workflow).toContain(`${KEY_VARIABLE}: \${{ secrets.${KEY_VARIABLE} }}`)
     expect(workflow).toContain('gpu-engine loop --log "promote workflow"')
-    expect(workflow).toContain('gpu-engine promote')
+    expect(workflow).toContain('./node_modules/.bin/gpu-engine promote\n')
+    expect(workflow).toContain('./node_modules/.bin/gpu-engine promote --scan || scan=$?')
+    expect(workflow).toContain(
+      'for path in weights src/weights.ts gate.json report.json MODEL_CARD.md RESULTS.md reads.jsonl tries.jsonl; do',
+    )
+    expect(workflow).toContain('exit "$scan"')
     expect(workflow.match(/set -euo pipefail/gu)?.length).toBe(4)
   })
 
@@ -214,6 +220,28 @@ describe('gpu-engine promote --seal', () => {
     expect(await readFile(join(dir, 'data.lock.json'), 'utf8')).toBe(
       await readFile(join(fixture, 'data.lock.json'), 'utf8'),
     )
+  })
+
+  it('SEAL_HISTORY_PLAINTEXT: warns, and still seals, when git history holds the plaintext test file', async () => {
+    const dir = await copyOf(fixture)
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.com', ...args], { cwd: dir })
+    git('init', '--quiet')
+    git('add', '-A')
+    git('commit', '--quiet', '-m', 'test set in plaintext')
+    const { code, out, err } = await cli(
+      dir,
+      'promote',
+      '--seal',
+      '--key-out',
+      join(await tempDir('gpu-engine-key-'), 'k'),
+    )
+    expect(code).toBe(0)
+    expect(err).toMatch(
+      /^SEAL_HISTORY_PLAINTEXT \(data\/test\/main\.jsonl\): git history holds 1 plaintext test file in 1 commit; the seal stands/u,
+    )
+    expect(out).toContain('sealed: data/test/main.jsonl -> data/test/main.jsonl.enc')
+    expectClean(`${out}\n${err}`)
   })
 
   it('SEAL_GENERATOR_FOUND: refuses while the eval file declares a test generator, and writes nothing', async () => {
@@ -314,6 +342,32 @@ describe('a package sealed at level 3', () => {
     },
     60_000,
   )
+
+  it('promote --scan refuses outside CI and without the key, changing nothing, and scans with them', async () => {
+    const dir = await copyOf(sealed)
+    expect((await cli(dir, 'loop')).code).toBe(0)
+    const tries = await readFile(join(dir, 'tries.jsonl'), 'utf8')
+    await writeFile(join(dir, 'tries.jsonl'), `${tries}${JSON.stringify({ idea: testInputs[0] })}\n`)
+
+    setEnv('false', key)
+    const outside = await cli(dir, 'promote', '--scan')
+    expect(outside.code).toBe(1)
+    expect(outside.err).toMatch(/^PROMOTE_OUTSIDE_CI: /u)
+    setEnv('true', '')
+    const missing = await cli(dir, 'promote', '--scan')
+    expect(missing.code).toBe(1)
+    expect(missing.err).toMatch(/^SEAL_KEY_MISSING: /u)
+    expect(await readFile(join(dir, 'tries.jsonl'), 'utf8')).not.toBe(tries)
+
+    setEnv('true', key)
+    const scanned = await cli(dir, 'promote', '--scan')
+    expect(scanned.code).toBe(1)
+    expect(scanned.err).toMatch(/^DATA_TEST_PRINTED: 1 test input appeared in 1 file the promote workflow commits/u)
+    expect(await readFile(join(dir, 'tries.jsonl'), 'utf8')).toBe(tries)
+    expectClean([outside, missing, scanned].map((result) => `${result.out}\n${result.err}`).join('\n'))
+    const clean = await cli(dir, 'promote', '--scan')
+    expect(clean.code).toBe(0)
+  }, 60_000)
 
   it('SEAL_KEY_INVALID: a wrong key fails without printing data, and the failed read is counted', async () => {
     const dir = await copyOf(sealed)

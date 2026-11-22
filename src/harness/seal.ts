@@ -14,6 +14,7 @@ import { LOCK_FILE, lockText, parseLock, runDataStep, setPattern } from './datas
 import type { DataLock, LockedFile } from './dataset.ts'
 import { GATE_FILE, gateText, readGateFile } from './gate.ts'
 import { readDataFile, writeDataFile } from './io.ts'
+import { WORKFLOW_PATHS } from './outputs.ts'
 import { KEY_BYTES, listTestFiles, removePlaintext, SEALED_SUFFIX, sealTestFiles } from './sealed.ts'
 
 /** The workflow `promote --seal` writes, relative to the package. */
@@ -167,20 +168,37 @@ jobs:
         run: |
           set -euo pipefail
           ./node_modules/.bin/gpu-engine promote
-      # Runs after a failed promote too, so every read of the test set stays counted in reads.jsonl.
-      - name: Commit the promotion and the read log
+      # Runs after a failed promote too, so every read of the test set stays counted in reads.jsonl. The scan first
+      # removes any test input the package's code wrote into these files, or puts them back when it cannot scan, so
+      # they are safe to commit either way; the job then fails with the scan's exit code.
+      - name: Scan and commit the promotion and the read log
         if: \${{ !cancelled() && steps.promote.outcome != 'skipped' }}
+        env:
+          ${KEY_VARIABLE}: \${{ secrets.${KEY_VARIABLE} }}
         run: |
           set -euo pipefail
+          scan=0
+          ./node_modules/.bin/gpu-engine promote --scan || scan=$?
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for path in weights src/weights.ts gate.json report.json MODEL_CARD.md RESULTS.md reads.jsonl tries.jsonl; do
+          for path in ${WORKFLOW_PATHS.join(' ')}; do
             if [ -e "$path" ]; then git add -- "$path"; fi
           done
-          if git diff --cached --quiet; then exit 0; fi
+          if git diff --cached --quiet; then exit "$scan"; fi
           git commit -m "chore: promote in CI (\${{ steps.promote.outcome }})"
           git push
+          exit "$scan"
 `
+}
+
+/** How many commits on any ref touch `files` (relative to the package); 0 outside git. */
+async function plaintextHistory(dir: string, files: readonly string[]): Promise<number> {
+  try {
+    const { stdout } = await run('git', ['rev-list', '--all', '--', ...files], { cwd: dir })
+    return stdout.split('\n').filter((line) => line.trim() !== '').length
+  } catch {
+    return 0
+  }
 }
 
 /** Where the key goes: `--key-out` resolved against the package, or `~/.gpu-engine/keys/<model name>.key`. */
@@ -247,6 +265,13 @@ export async function sealTestSet(ctx: CommandContext, project: Project): Promis
   const plaintext = Object.keys(entry.files).toSorted()
   await removePlaintext(project, plaintext)
 
+  const history = await plaintextHistory(project.dir, plaintext)
+  if (history > 0) {
+    const files = `${plaintext.length} plaintext test ${plaintext.length === 1 ? 'file' : 'files'}`
+    const message = `git history holds ${files} in ${history} ${history === 1 ? 'commit' : 'commits'}; the seal stands, but a clone still reads those rows`
+    ctx.printError(formatDiagnostic(diagnostic('SEAL_HISTORY_PLAINTEXT', message, { file: plaintext[0] })))
+  }
+
   for (const file of plaintext) {
     const rows = entry.files[file]?.examples ?? 0
     ctx.print(
@@ -309,8 +334,12 @@ export async function checkSeal(project: Project): Promise<Diagnostic[]> {
   }
   if (workflow === undefined) {
     found.push(diagnostic('SEAL_WORKFLOW_MISSING', `${PROMOTE_WORKFLOW} does not exist`, { file: PROMOTE_WORKFLOW }))
-  } else if (!workflow.includes(KEY_VARIABLE) || !workflow.includes('gpu-engine promote')) {
-    const message = `${PROMOTE_WORKFLOW} does not run \`gpu-engine promote\` with ${KEY_VARIABLE}`
+  } else if (
+    !workflow.includes(KEY_VARIABLE) ||
+    !workflow.includes('gpu-engine promote\n') ||
+    !workflow.includes('gpu-engine promote --scan')
+  ) {
+    const message = `${PROMOTE_WORKFLOW} does not run \`gpu-engine promote\` and \`gpu-engine promote --scan\` with ${KEY_VARIABLE}`
     found.push(diagnostic('SEAL_WORKFLOW_MISSING', message, { file: PROMOTE_WORKFLOW }))
   }
 
