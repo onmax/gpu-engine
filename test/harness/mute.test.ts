@@ -66,9 +66,15 @@ describe('muteOutput', () => {
     const late = vi.fn()
     try {
       mute.start()
-      mute.hold(late)
-      setTimeout(() => process.stdout.write('late\n'), 5)
-      await new Promise((resolve) => setTimeout(resolve, 20))
+      // Resolves on the report itself, so no timer has to outlast the late write.
+      const reported = new Promise((resolve) => {
+        mute.hold((kind) => {
+          late(kind)
+          resolve(kind)
+        })
+      })
+      setTimeout(() => process.stdout.write('late\n'), 0)
+      expect(await reported).toBe('print')
     } finally {
       mute.restore()
     }

@@ -389,27 +389,199 @@ function m4(): void {
   writeFileSync(join(runner, 'package.json'), '{ "private": true }\n')
   expectExit(run('pnpm', ['add', tarball], runner, 600_000), 0, 'installing the packed gpu-engine to run `new`')
   const packedCli = join(runner, 'node_modules/gpu-engine/dist/cli.mjs')
-  for (const head of headKinds) {
-    const name = `demo-${head}`
-    expectExit(
-      run('node', [packedCli, 'new', name, '--head', head], work, 120_000),
-      0,
-      `gpu-engine new ${name} --head ${head}`,
-    )
-    const demo = join(work, name)
-    check(existsSync(demo), `gpu-engine new did not create ${name}/`)
-    expectExit(
-      run('pnpm', ['add', '--save-dev', tarball], demo, 600_000),
-      0,
-      `installing the packed gpu-engine in ${name}/`,
-    )
-    const installedCli = join(demo, 'node_modules/gpu-engine/dist/cli.mjs')
-    expectExit(run('node', [installedCli, 'doctor'], demo, 120_000), 0, `gpu-engine doctor in ${name}/`)
-    expectExit(
-      run('node', [installedCli, 'loop', '--log', 'scaffold'], demo, 120_000),
-      0,
-      `gpu-engine loop in ${name}/`,
-    )
+  for (const head of headKinds) shipHead(head, packedCli, tarball, work)
+}
+
+/** Where a scaffolded retrieve package keeps its table in M4: a path other than the template's `data/table.jsonl`. */
+const M4_TABLE = 'data/menu.jsonl'
+
+/** The `{ id, text }` rows of a JSON Lines table. */
+function tableRows(path: string): { readonly id: string; readonly text: string }[] {
+  return jsonLines(path).map((row) => {
+    const id = at(row, 'id')
+    const text = at(row, 'text')
+    check(typeof id === 'string' && typeof text === 'string', `${path} has a row without a string id and text`)
+    return { id, text }
+  })
+}
+
+/**
+ * Moves a retrieve package's table to {@link M4_TABLE} and renames every row id, so a build that shipped the
+ * template's table instead of the one the eval names would show in the ids the shipped module returns.
+ */
+function moveTable(demo: string, evalFile: string): void {
+  const before = join(demo, 'data/table.jsonl')
+  check(existsSync(before), 'the retrieve scaffold has no data/table.jsonl')
+  const rows = tableRows(before).map((row) => JSON.stringify({ id: `menu-${row.id}`, text: row.text }))
+  writeFileSync(join(demo, M4_TABLE), `${rows.join('\n')}\n`)
+  rmSync(before)
+  const source = readText(evalFile)
+  check(source.includes("table: 'data/table.jsonl'"), `${basename(evalFile)} does not name data/table.jsonl`)
+  writeFileSync(evalFile, source.replaceAll('data/table.jsonl', M4_TABLE))
+}
+
+/** Lines of `reads.jsonl` that count a read of the test set. */
+function countedReads(demo: string): number {
+  return jsonLines(join(demo, 'reads.jsonl')).filter((row) => at(row, 'kind') === 'examples').length
+}
+
+/**
+ * A promote that fails a gate line needing no test row reads nothing: the size budget one byte below the candidate's
+ * Brotli bytes (budgets are not part of the definition hash, so the candidate stays current). Then the real promote.
+ */
+function promoteAfterBudgetFailure(demo: string, engineCli: string, modelFile: string): void {
+  const brotliBytes = at(parseJson(readText(join(demo, '.gpu-engine/candidate.json'))), 'brotliBytes')
+  check(typeof brotliBytes === 'number', `${basename(demo)}/.gpu-engine/candidate.json has no brotliBytes`)
+  const model = readText(modelFile)
+  const budget = /(budgets:\s*\{\s*brotliBytes:\s*)[\d_]+/u
+  check(budget.test(model), `${basename(modelFile)} has no budgets.brotliBytes to lower`)
+  writeFileSync(
+    modelFile,
+    model.replace(budget, (_, start: string) => `${start}${brotliBytes - 1}`),
+  )
+  const over = run('node', [engineCli, 'promote'], demo, 300_000)
+  expectExit(over, 1, `gpu-engine promote with budgets.brotliBytes ${brotliBytes - 1} in ${basename(demo)}/`)
+  check(
+    over.output.includes('BUDGET_BYTES_EXCEEDED'),
+    `promote over the size budget did not report BUDGET_BYTES_EXCEEDED: ${lastLines(over.output)}`,
+  )
+  check(
+    countedReads(demo) === 0 && !existsSync(join(demo, 'report.json')),
+    `promote over the size budget in ${basename(demo)}/ counted a test read or wrote report.json`,
+  )
+  writeFileSync(modelFile, model)
+  expectExit(run('node', [engineCli, 'promote'], demo, 300_000), 0, `gpu-engine promote in ${basename(demo)}/`)
+  check(countedReads(demo) === 1, `promote in ${basename(demo)}/ left ${countedReads(demo)} counted reads, expected 1`)
+}
+
+/** The input of the first dev row: what M4 runs through the shipped module. Never a test row. */
+function firstDevInput(demo: string): string {
+  const dir = join(demo, 'data/dev')
+  const file = readdirSync(dir)
+    .filter((name) => name.endsWith('.jsonl'))
+    .toSorted()[0]
+  check(file !== undefined, `${basename(demo)}/data/dev has no .jsonl file`)
+  const input = at(jsonLines(join(dir, file))[0], 'input')
+  check(typeof input === 'string', `${basename(demo)}/data/dev/${file} has no first row with an input`)
+  return input
+}
+
+/** What `gpu-engine inspect` decodes for `input`, as JSON. */
+function inspectedResult(demo: string, engineCli: string, input: string): string {
+  const inspect = run('node', [engineCli, 'inspect', '--', input], demo, 120_000)
+  expectExit(inspect, 0, `gpu-engine inspect in ${basename(demo)}/`)
+  const line = inspect.stdout.split('\n').find((text) => text.startsWith('decoded result: '))
+  check(line !== undefined, `gpu-engine inspect in ${basename(demo)}/ printed no decoded result`)
+  return JSON.stringify(parseJson(line.slice('decoded result: '.length)))
+}
+
+/** An app that imports the built package by name, typechecks against its declarations and runs one input. */
+function consumerSource(name: string, input: string): string {
+  return `import { load } from '${name}'
+import type { Loaded, LoadOptions, Result } from '${name}'
+
+const input = ${JSON.stringify(input)}
+const options: LoadOptions = { backend: 'cpu' }
+const model: Loaded = await load(options)
+const [error, result] = await model.run(input)
+if (error !== undefined) throw new Error(\`\${error.code}: \${error.message}\`)
+const decoded: Result = result
+const { backend, head } = model.inspect()
+await model.destroy()
+const [after] = await model.run(input)
+console.log(JSON.stringify({ result: decoded, backend, head, afterDestroy: after?.code ?? null }))
+`
+}
+
+/** A strict tsconfig with `skipLibCheck` off, for Node only (`lib` without DOM, Node's types) or for a browser. */
+function consumerConfig(lib: readonly string[], types: readonly string[]): string {
+  const compilerOptions = {
+    target: 'es2023',
+    lib,
+    module: 'nodenext',
+    moduleResolution: 'nodenext',
+    strict: true,
+    noUncheckedIndexedAccess: true,
+    exactOptionalPropertyTypes: true,
+    skipLibCheck: false,
+    noEmit: true,
+    types,
+    typeRoots: [join(repo, 'node_modules/@types')],
+  }
+  return `${JSON.stringify({ compilerOptions, files: ['main.ts'] }, null, 2)}\n`
+}
+
+/**
+ * One head through a package's whole life from the packed engine: `new`, install, `loop`, a promote that fails before
+ * the read, `promote`, `npm run build`, `doctor` with the ship checks, `npm pack`, then a second app that installs the
+ * packed model, typechecks strictly for Node and for the DOM, runs one dev input and destroys the model.
+ */
+function shipHead(head: string, packedCli: string, tarball: string, work: string): void {
+  const name = `demo-${head}`
+  expectExit(
+    run('node', [packedCli, 'new', name, '--head', head], work, 120_000),
+    0,
+    `gpu-engine new ${name} --head ${head}`,
+  )
+  const demo = join(work, name)
+  check(existsSync(demo), `gpu-engine new did not create ${name}/`)
+  if (head === 'retrieve') moveTable(demo, join(demo, `${name}.eval.ts`))
+  expectExit(
+    run('pnpm', ['add', '--save-dev', tarball], demo, 600_000),
+    0,
+    `installing the packed gpu-engine in ${name}/`,
+  )
+  const installedCli = join(demo, 'node_modules/gpu-engine/dist/cli.mjs')
+  expectExit(run('node', [installedCli, 'doctor'], demo, 120_000), 0, `gpu-engine doctor in ${name}/`)
+  expectExit(run('node', [installedCli, 'loop', '--log', 'scaffold'], demo, 120_000), 0, `gpu-engine loop in ${name}/`)
+  promoteAfterBudgetFailure(demo, installedCli, join(demo, `${name}.model.ts`))
+  expectExit(run('npm', ['run', 'build'], demo, 300_000), 0, `npm run build in ${name}/`)
+  expectExit(run('node', [installedCli, 'doctor'], demo, 120_000), 0, `gpu-engine doctor after the build in ${name}/`)
+  const built = readText(join(demo, 'dist/index.mjs'))
+  let ids: readonly string[] = []
+  if (head === 'retrieve') {
+    const tablePath = join(demo, M4_TABLE)
+    ids = tableRows(tablePath).map((row) => row.id)
+    const recorded = at(parseJson(readText(join(demo, 'report.json'))), 'data', 'table', M4_TABLE, 'sha256')
+    const hash = createHash('sha256').update(readFileSync(tablePath)).digest('hex')
+    check(recorded === hash, `report.json records ${String(recorded)} for ${M4_TABLE}, the file hashes to ${hash}`)
+    const unshipped = ids.filter((id) => !built.includes(id))
+    check(unshipped.length === 0, `${name}/dist/index.mjs does not hold the ids ${unshipped.join(', ')} of ${M4_TABLE}`)
+  }
+  const packDir = tempDir('m4-model')
+  const pack = run('npm', ['pack', '--pack-destination', packDir, '--json'], demo, 120_000)
+  expectExit(pack, 0, `npm pack in ${name}/`)
+  const report = parseJson(pack.stdout)
+  const filename = at(Array.isArray(report) ? report[0] : undefined, 'filename')
+  check(typeof filename === 'string', `npm pack in ${name}/ did not report the tarball name`)
+  const app = tempDir('m4-app')
+  writeFileSync(join(app, 'package.json'), '{ "private": true, "type": "module" }\n')
+  expectExit(run('pnpm', ['add', join(packDir, filename)], app, 300_000), 0, `installing the packed ${name} in an app`)
+  const input = firstDevInput(demo)
+  writeFileSync(join(app, 'main.ts'), consumerSource(name, input))
+  writeFileSync(join(app, 'tsconfig.node.json'), consumerConfig(['es2023'], ['node']))
+  writeFileSync(join(app, 'tsconfig.dom.json'), consumerConfig(['es2023', 'dom'], []))
+  const tsc = join(repo, 'node_modules/typescript/bin/tsc')
+  for (const config of ['tsconfig.node.json', 'tsconfig.dom.json']) {
+    expectExit(run('node', [tsc, '-p', config], app, 120_000), 0, `tsc -p ${config} in an app importing ${name}`)
+  }
+  const ran = run('node', ['main.ts'], app, 120_000)
+  expectExit(ran, 0, `node main.ts in an app importing ${name}`)
+  const output = parseJson(ran.stdout.trim().split('\n').at(-1) ?? '{}')
+  check(at(output, 'backend') === 'cpu', `${name} ran on ${String(at(output, 'backend'))}, expected cpu`)
+  check(at(output, 'head') === head, `${name} reports head ${String(at(output, 'head'))}, expected ${head}`)
+  check(
+    at(output, 'afterDestroy') === 'RUN_MODEL_DESTROYED',
+    `a run of ${name} after destroy returned ${String(at(output, 'afterDestroy'))}, expected RUN_MODEL_DESTROYED`,
+  )
+  const result = JSON.stringify(at(output, 'result'))
+  const expected = inspectedResult(demo, installedCli, input)
+  check(
+    result === expected,
+    `${name} in an app decoded ${JSON.stringify(input)} as ${result}, gpu-engine inspect as ${expected}`,
+  )
+  if (head === 'retrieve') {
+    check(ids.includes(String(at(output, 'result'))), `${name} returned ${result}, not an id of ${M4_TABLE}`)
   }
 }
 
@@ -483,13 +655,34 @@ function parseRequire(argv: readonly string[]): Milestone[] {
   return names.filter(isMilestone)
 }
 
+/** `--only M4,M5`: the milestones to run; the others print `skip`. Every milestone runs without it. */
+function parseOnly(argv: readonly string[]): readonly Milestone[] {
+  const index = argv.findIndex((arg) => arg === '--only' || arg.startsWith('--only='))
+  if (index === -1) return milestones
+  const arg = argv[index] ?? ''
+  const names = (arg.startsWith('--only=') ? arg.slice('--only='.length) : (argv[index + 1] ?? ''))
+    .split(',')
+    .map((name) => name.trim())
+  const unknown = names.filter((name) => !isMilestone(name))
+  if (unknown.length > 0 || names.length === 0) {
+    process.stderr.write(`unknown milestone(s) in --only: ${unknown.join(', ')}\n`)
+    process.exit(1)
+  }
+  return names.filter(isMilestone)
+}
+
 const required = parseRequire(process.argv.slice(2))
+const only = parseOnly(process.argv.slice(2))
 const failed: Milestone[] = []
 
 try {
   const build = run('pnpm', ['build'], repo, 600_000)
   const buildError = build.status === 0 ? undefined : `pnpm build exited ${build.status}: ${lastLines(build.output)}`
   for (const milestone of milestones) {
+    if (!only.includes(milestone)) {
+      process.stdout.write(`${milestone} skip\n`)
+      continue
+    }
     let error = buildError
     if (error === undefined) {
       try {
@@ -512,11 +705,12 @@ try {
   for (const dir of temps) rmSync(dir, { recursive: true, force: true })
 }
 
-const requiredFailed = required.filter((milestone) => failed.includes(milestone))
+// A required milestone that `--only` skipped counts as failed.
+const requiredFailed = required.filter((milestone) => failed.includes(milestone) || !only.includes(milestone))
 process.stdout.write(
-  `${milestones.length - failed.length}/${milestones.length} milestones pass; required: ${required.length === 0 ? 'none' : required.join(',')}\n`,
+  `${only.length - failed.length}/${milestones.length} milestones pass; required: ${required.length === 0 ? 'none' : required.join(',')}\n`,
 )
 if (requiredFailed.length > 0) {
-  process.stderr.write(`required milestone(s) failed: ${requiredFailed.join(', ')}\n`)
+  process.stderr.write(`required milestone(s) failed or skipped: ${requiredFailed.join(', ')}\n`)
   process.exitCode = 1
 }
