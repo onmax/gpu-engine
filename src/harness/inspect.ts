@@ -7,7 +7,9 @@ import { join } from 'node:path'
 import * as v from 'valibot'
 import { engineError, formatDiagnostic } from '../errors.ts'
 import { featurize, rowLayout } from '../kit/featurize.ts'
+import { definitionHash } from '../kit/plan.ts'
 import { tokenize } from '../kit/tokenize.ts'
+import { decode as decodeWeights } from '../kit/weights.ts'
 import { loadModel, runLogits } from '../runtime/load.ts'
 import type {
   CommandContext,
@@ -158,6 +160,19 @@ function rawLines(
   ]
 }
 
+/** The definition hash the weights file carries, and the model file's when the two differ. None for an unreadable file. */
+function definitionLine(bytes: Uint8Array, definition: ModelDefinition): string | undefined {
+  let carried: string
+  try {
+    carried = decodeWeights(bytes).hash
+  } catch {
+    // loadModel reports the same file with its diagnostic.
+    return undefined
+  }
+  const own = definitionHash(definition)
+  return carried === own ? `definition: ${carried}` : `definition: ${carried}; the model file hashes to ${own}`
+}
+
 function json(data: unknown): string {
   return JSON.stringify(data) ?? String(data)
 }
@@ -181,6 +196,8 @@ export async function runInspect(ctx: CommandContext): Promise<number> {
       `note: nothing is promoted (${weightsPath(definition.name)} does not exist); running the candidate of the last \`gpu-engine loop\``,
     )
   }
+  const hashLine = definitionLine(source.bytes, definition)
+  if (hashLine !== undefined) ctx.print(hashLine)
   const table = await readTable(project)
   const model = await loadModel(source.bytes, {
     backend: 'auto',

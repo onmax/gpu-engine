@@ -147,7 +147,7 @@ Verify cannot re-measure test scores without a read, so it checks that the repor
 
 ## Inspect
 
-`gpu-engine inspect "<text>"` shows what the model does with one input: the tokens with offsets, the feature rows of each token, the raw logits, the head output and the decoded result, the backend and the reason it was chosen. It runs the promoted weights, else the last candidate. It never touches the test set.
+`gpu-engine inspect "<text>"` shows what the model does with one input: the tokens with offsets, the feature rows of each token, the weights file it runs and the definition hash that file carries, the raw logits, the head output and the decoded result, the backend and the reason it was chosen. It runs the promoted weights, else the last candidate. It never touches the test set.
 
 ## Parity
 

@@ -49,7 +49,7 @@ One symmetric scale per tensor: `scale = float32(max |w| / 31)`, `level = clamp(
 
 The JSON is the object `{ head, input, name, net, quant }` (`quant` only when the model has one; `budgets` is never part of it), keys sorted by code unit at every level, no whitespace, as `JSON.stringify` writes it. It is the definition as the builders return it, such as `{"kind":"embed","size":2}` for `layers.embed(2)`.
 
-The hash is two 32-bit FNV-1a lanes over the JSON's UTF-8 bytes, without the padding. Lane `j` starts at `basis_j = (2166136261 + j * 2654435769) mod 2^32`, so lane 0 starts at `0x811c9dc5` and lane 1 at `0x1f54177e`; then for each byte `h = (h XOR byte) * 16777619 mod 2^32`. As text it is 16 lowercase hex characters, lane 0 then lane 1, which is what `inspect`, `report.json` and `tries.jsonl` print as the definition hash.
+The hash is two 32-bit FNV-1a lanes over the JSON's UTF-8 bytes, without the padding. Lane `j` starts at `basis_j = (2166136261 + j * 2654435769) mod 2^32`, so lane 0 starts at `0x811c9dc5` and lane 1 at `0x1f54177e`; then for each byte `h = (h XOR byte) * 16777619 mod 2^32`. As text it is 16 lowercase hex characters, lane 0 then lane 1, which is what `gpu-engine inspect`, `report.json` and `tries.jsonl` print as the definition hash.
 
 ## Tensor names and order
 

@@ -86,7 +86,7 @@ Compares the promoted weights on the trainer's forward pass, the CPU runtime and
 gpu-engine inspect "<text>" [--dir <path>]
 ```
 
-Tokens, feature rows, raw logits, head output, decoded result, backend and reason for one input, on the promoted weights or else the last candidate. Every flag is off. Flags: `--dir`.
+Tokens, feature rows, the weights file and the definition hash it carries, raw logits, head output, decoded result, backend and reason for one input, on the promoted weights or else the last candidate. Every flag is off. Flags: `--dir`.
 
 ## doctor
 
