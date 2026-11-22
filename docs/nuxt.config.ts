@@ -49,9 +49,12 @@ export default defineNuxtConfig({
     host: 'cloudflare',
     // Signed Console calls name this origin, never the Host of a request.
     publicUrl: 'https://gpu-engine.dev',
+    // The pages get the tools pill with a Console link for the people that Site access in the Console signs in.
     console: true,
-    // The CMS editor sessions. .github/workflows/deploy.yml applies server/databases/default/migrations before each
-    // deploy.
+    // Site access keeps those browsers as Auth sessions (server/auth.ts). Nobody signs up.
+    auth: true,
+    // The CMS editor sessions and the Auth tables. .github/workflows/docs.yml applies server/databases/default/migrations
+    // before each deploy.
     database: {
       driver: 'cloudflare',
       databaseId: '94cc6f1b-88ab-49d0-92d9-a45da5e541bf',

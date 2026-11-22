@@ -551,16 +551,21 @@ describe('one quick start and one docs index', () => {
     }
   })
 
-  it('llms.txt, the skill and the README link every doc directly in docs/', () => {
+  it('llms.txt and the skill link every doc directly in docs/', () => {
     const library = markdownIn('docs').map((path) => path.slice('docs/'.length))
     expect(library).toEqual(expect.arrayContaining(['data.md', 'apps.md']))
-    for (const doc of ['llms.txt', 'skills/gpu-engine/SKILL.md', 'README.md']) {
+    for (const doc of ['llms.txt', 'skills/gpu-engine/SKILL.md']) {
       const text = read(doc)
       expect(
         library.filter((file) => !text.includes(`docs/${file}`)),
         `${doc} misses`,
       ).toEqual([])
     }
+  })
+
+  it('the README links the site for the docs and has no docs index', () => {
+    expect(readme).toContain('[gpu-engine.dev](https://gpu-engine.dev)')
+    expect(readme).not.toMatch(/^## Docs$/mu)
   })
 
   it('package.json points its homepage at the site', () => {

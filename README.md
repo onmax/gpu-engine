@@ -2,7 +2,7 @@
   <img src="https://gpu-engine.dev/banner.svg" alt="gpu-engine: small neural networks you train from scratch and run locally" width="100%">
 </h1>
 
-gpu-engine is a TypeScript library for tiny models you define, train and ship yourself. You list the layers of a small neural network in a model file, train it on your own data on a laptop in seconds to minutes, tune it against a dev set while a sealed test set stays locked until promotion, and ship the int6 weights (a few kilobytes up to about 1 MB) inside your own package, which runs on the CPU or WebGPU with zero runtime dependencies. A model reads short text and tags its tokens, labels or scores the whole input, or ranks the rows of a table; your own plain code turns that into a result. The API is low-level and written for coding agents: `net` is always an explicit list, and there are no presets. [SPEC.md](./SPEC.md) is the source of truth.
+gpu-engine is a TypeScript library for tiny models you define, train and ship yourself. You list the layers of a small neural network in a model file, train it on your own data on a laptop in seconds to minutes, tune it against a dev set while a sealed test set stays locked until promotion, and ship the int6 weights (a few kilobytes up to about 1 MB) inside your own package, which runs on the CPU or WebGPU with zero runtime dependencies. A model reads short text and tags its tokens, labels or scores the whole input, or ranks the rows of a table; your own plain code turns that into a result. The API is low-level and written for coding agents: `net` is always an explicit list, and there are no presets. The docs are at [gpu-engine.dev](https://gpu-engine.dev), and [SPEC.md](./SPEC.md) is the source of truth.
 
 ## Requirements
 
@@ -86,22 +86,6 @@ await model.destroy()
 - Three examples are promoted, each with parity on a software adapter (llvmpipe) and a report CI verifies. On their test sets: [examples/tag](./examples/tag/RESULTS.md) 0.418 against 0.093 for its rule baseline (the second attempt; [both attempts](./examples/tag/SPEC.md#attempt-2)), [examples/pooled](./examples/pooled/RESULTS.md) 0.688 against 0.521, [examples/retrieve](./examples/retrieve/RESULTS.md) 0.877 against 0.610.
 - The WGSL tests, `parity` and the `auto` threshold ran on a software adapter (llvmpipe) through Dawn in Node. One real GPU in a real browser: [examples/browser-demo](./examples/browser-demo) in Chrome 155 on an Apple M1 (Metal 3) matched the CPU within 5.72e-6 and decoded the same on 40 of 40 dev inputs ([measurement](./docs/measurements/real-gpu-2026-11-22.md)); Safari 17.4 has no WebGPU. The `auto` threshold is a placeholder until someone measures real devices ([measurements](./docs/measurements/auto-threshold.md)).
 - Level 3 of the sealed test set is built and tested but not switched on for an example.
-
-## Docs
-
-The [site](https://gpu-engine.dev) has guides and a playground. The library docs ship in the package:
-
-- [Skill](./skills/gpu-engine/SKILL.md): starting layouts, tuning, the agent rules
-- [Data](./docs/data.md): bring your own rows, groups, vocab, splitting, the lock
-- [Apps](./docs/apps.md): use a built model in a bundler app, Node, a worker or a browser
-- [Layers](./docs/layers.md): what each layer costs and when it helps
-- [Harness](./docs/harness.md): the model package, loop, gate, promote, verify, parity, ship
-- [CLI](./docs/cli.md): every command and flag
-- [Runtime](./docs/runtime.md): `loadModel`, backends and the `auto` rule
-- [Sealed test set](./docs/sealed-test-set.md): the three levels and what level 3 trusts
-- [Weights format](./docs/weights-format.md): the byte layout, for exporters
-- [Diagnostics](./docs/diagnostics.md): every code with its fix
-- [llms.txt](./llms.txt): the same index for agents
 
 ## Develop
 
