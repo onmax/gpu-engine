@@ -20,6 +20,8 @@ export interface Loaded {
   /** Never throws: `[error, undefined]` or `[undefined, result]`. */
   run(text: string): Promise<RunResult<Result>>
   inspect(): Inspection
+  /** Frees the GPU buffers and device once started runs finish; later runs return `RUN_MODEL_DESTROYED`. */
+  destroy(): Promise<void>
 }
 
 function bytes(hex: string): Uint8Array {
@@ -37,5 +39,6 @@ export async function load(options: LoadOptions): Promise<Loaded> {
       return error === undefined ? [undefined, decode(label)] : [error, undefined]
     },
     inspect: () => runtime.inspect(),
+    destroy: () => runtime.destroy(),
   }
 }

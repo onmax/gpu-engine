@@ -10,7 +10,7 @@ The harness takes a model from definition to release: data, training, the dev lo
 <name>.model.ts     defineModel: input, net, head, quant, budgets
 <name>.eval.ts      defineEval: sets, data, train, metric, decode, baselines, gate, parity, ship
 src/decode.ts       your decode step, shared by the eval and the shipped entry
-src/index.ts        the shipped entry: load({ backend, gpu? }) and run(text)
+src/index.ts        the shipped entry: load({ backend, gpu? }), then run(text), inspect() and destroy()
 src/weights.ts      the promoted weights as lowercase hex, written by promote
 data/train/*.jsonl  data/dev/*.jsonl  data/test/*.jsonl    one file is one named set
 data.lock.json      file hashes, row counts and test fingerprints
