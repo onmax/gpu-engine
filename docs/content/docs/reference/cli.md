@@ -5,7 +5,7 @@ navigation.order: 2
 icon: i-lucide-terminal
 ---
 
-The `gpu-engine` executable is defined in `package.json` (`bin`). The package is marked `private: true` and is not published on npm yet; build and install a local tarball as shown in [Quick start](/docs/start/quick-start). All seven commands work today. The CLI needs Node 24 or later.
+The `gpu-engine` executable is defined in `package.json` (`bin`). Install it from npm as shown in [Quick start](/docs/start/quick-start). All seven commands work today. The CLI needs Node 24 or later.
 
 ## Command overview
 
@@ -43,7 +43,7 @@ Scaffolds a model package into `<dir>/<name>` from `templates/`: `<name>.model.t
 
 The `package.json` is `private`, has no `dependencies`, packs only `dist`, and exports `dist/index.mjs` with `types: ./dist/index.d.mts`. Its devDependencies are `gpu-engine`, `typescript` and `@types/node`, and its scripts are `build` (`gpu-engine build`), `typecheck` (`tsc -p .`), `doctor`, `loop`, `promote`, `verify` (`gpu-engine promote --verify`) and `parity`.
 
-It then prints the next steps: `cd` into the package, install gpu-engine, `npx gpu-engine doctor` and `npx gpu-engine loop --log "starter"`. While gpu-engine is not on npm, the install step is `npm install --save-dev <path>/gpu-engine-<version>.tgz`, with a note that `npm pack` in a gpu-engine checkout writes that file.
+It then prints the next steps: `cd` into the package, install gpu-engine, `npx gpu-engine doctor` and `npx gpu-engine loop --log "starter"`. The install step is `npm install`.
 
 ```txt
 gpu-engine new <name> --head tag|pooled|retrieve [--dir <path>]

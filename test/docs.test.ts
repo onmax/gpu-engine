@@ -515,11 +515,12 @@ describe('one quick start and one docs index', () => {
   const skill = read('skills/gpu-engine/SKILL.md')
   const quickStart = readme.split(/^## Quick start$/mu)[1]?.split(/^## /mu)[0] ?? ''
 
-  it('the README quick start starts from npm and notes the tarball install until the first release', () => {
+  it('the quick start installs gpu-engine from npm, with no tarball step', () => {
     expect(quickStart).toContain('npx gpu-engine@latest new my-model --head tag')
-    expect(quickStart).toMatch(/npm pack|pnpm pack/u)
-    for (const doc of ['skills/gpu-engine/SKILL.md', 'docs/cli.md']) {
-      expect(read(doc), doc).toContain('npx gpu-engine@latest new')
+    for (const doc of ['README.md', 'skills/gpu-engine/SKILL.md', 'docs/cli.md', 'llms.txt']) {
+      const text = read(doc)
+      expect(text, doc).toContain('npx gpu-engine@latest new')
+      expect(text, doc).not.toMatch(/not on npm|first release|gpu-engine-[^\s]*\.tgz/u)
     }
   })
 

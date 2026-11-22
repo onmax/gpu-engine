@@ -6,7 +6,7 @@ seo.title: Tiny local models in TypeScript
 ---
 
 ::product-hero
-[Pre-release: M0 to M6 pass in CI; not on npm yet. WebGPU ran on llvmpipe in CI and on one real GPU in Chrome.](/docs/start/status)
+[Pre-release on npm: M0 to M6 pass in CI. WebGPU ran on llvmpipe in CI and on one real GPU in Chrome.](/docs/start/status)
 
 # Build, tune and ship tiny local models
 
@@ -17,7 +17,7 @@ Define a small neural network in TypeScript, train it in seconds to minutes, and
   ::
 
 > [!NOTE]
-> gpu-engine is pre-release and not published on npm yet (`package.json` is marked `private: true`; install from a local tarball). All v1 milestones (M0 through M6) pass in CI: the seven commands `gpu-engine new`, `loop` (with `--fail`, `--mark` and `--regenerate`), `promote` (with `--verify`, `--seal` and `--scan`), `parity`, `inspect`, `doctor` and `build`, ship checks, all four layers and all three heads (`tag`, `pooled`, `retrieve`) work on CPU and WebGPU. The CPU is the v0.1 runtime and WebGPU is experimental. Every WebGPU test, `parity` run and the `auto` threshold ran on a software adapter (llvmpipe); one real GPU in a real browser (Chrome on an Apple M1) matched the CPU on the browser demo. See [Status](/docs/start/status).
+> gpu-engine is pre-release and on npm (`npx gpu-engine@latest new my-model --head tag`). All v1 milestones (M0 through M6) pass in CI: the seven commands `gpu-engine new`, `loop` (with `--fail`, `--mark` and `--regenerate`), `promote` (with `--verify`, `--seal` and `--scan`), `parity`, `inspect`, `doctor` and `build`, ship checks, all four layers and all three heads (`tag`, `pooled`, `retrieve`) work on CPU and WebGPU. The CPU is the v0.1 runtime and WebGPU is experimental. Every WebGPU test, `parity` run and the `auto` threshold ran on a software adapter (llvmpipe); one real GPU in a real browser (Chrome on an Apple M1) matched the CPU on the browser demo. See [Status](/docs/start/status).
 
 ## Write the model in TypeScript
 

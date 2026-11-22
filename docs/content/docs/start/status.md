@@ -5,7 +5,7 @@ navigation.order: 4
 icon: i-lucide-milestone
 ---
 
-gpu-engine is pre-release. `package.json` is marked `private: true` and the package is not published on npm yet (install from a local tarball built from the repository).
+gpu-engine is pre-release. It is published on npm as `gpu-engine`, and the API can change between 0.0.x releases.
 
 All v1 milestones M0 through M6 are done, and CI requires M1 through M6 (`pnpm milestones --require M1,M2,M3,M4,M5,M6`). All seven CLI commands (`new`, `loop`, `promote`, `parity`, `inspect`, `doctor`, `build`), all four layers (`embed`, `conv`, `biScan`, `dense`), all three heads (`tag`, `pooled`, `retrieve`), level 3 test-set sealing (`promote --seal`), the scan of the files a promotion commits (`promote --scan`) and ship checks are implemented. Nothing in `src/` throws `not implemented:`.
 

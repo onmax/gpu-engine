@@ -1,6 +1,6 @@
 ---
 title: Quick start
-description: End-to-end workflow from tarball install and gpu-engine new through model and eval definitions, loop, promote, verify, parity, build and loadModel.
+description: End-to-end workflow from gpu-engine new and npm install through model and eval definitions, loop, promote, verify, parity, build and loadModel.
 navigation.order: 2
 layout: tutorial
 tutorial: quickstart
@@ -8,11 +8,11 @@ icon: i-lucide-play
 ---
 
 > [!NOTE]
-> gpu-engine is pre-release and not published on npm yet (`package.json` is marked `private: true`). Pack a local tarball from the repository as shown in step 1; every step below runs today. `gpu-engine parity` has run on a software adapter (llvmpipe) only; one real GPU in a real browser (Chrome on an Apple M1) matched the CPU on the browser demo. You can also run two trained models in the browser on the [playground](/playground). See [Status](/docs/start/status).
+> gpu-engine is pre-release: it is on npm, and the API can change between 0.0.x releases. Every step below runs today. `gpu-engine parity` has run on a software adapter (llvmpipe) only; one real GPU in a real browser (Chrome on an Apple M1) matched the CPU on the browser demo. You can also run two trained models in the browser on the [playground](/playground). See [Status](/docs/start/status).
 
 | Step                   | What it does                                                                                                                                                                       |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1. Pack and scaffold   | Packs gpu-engine locally, runs `gpu-engine new` for a `tag`, `pooled` or `retrieve` starter, installs the tarball and checks with `doctor`                                         |
+| 1. Scaffold            | Runs `gpu-engine new` for a `tag`, `pooled` or `retrieve` starter, installs gpu-engine from npm and checks with `doctor`                                                           |
 | 2. Define the model    | Declares features, `net`, head, int6 QAT and budgets; validates at define time                                                                                                     |
 | 3. Define evaluation   | Declares data folders, dataset rules, training options, metric, baselines, gate, parity and optional ship options                                                                  |
 | 4. Tune on dev         | Runs level 1 scan, data checks, training and dev gate; writes `.gpu-engine/candidate.bin` and logs one try                                                                         |
@@ -20,26 +20,19 @@ icon: i-lucide-play
 | 6. Check parity        | Compares trainer, CPU and WGSL on dev and edge fixtures and writes `parity.json`                                                                                                   |
 | 7. Build, load and run | `gpu-engine build` writes `dist/index.mjs` with zero dependencies and `dist/index.d.mts`; an app installs the package, or loads the weights file with `loadModel` on CPU or WebGPU |
 
-::tutorial-step{title="Pack the tarball and scaffold a model package"}
+::tutorial-step{title="Scaffold a model package"}
 
-## Pack the tarball and scaffold a model package
+## Scaffold a model package
 
-Until gpu-engine is published on npm, pack a local tarball from the repository, scaffold a package with `gpu-engine new`, and install the tarball as a devDependency:
+Scaffold a package with `gpu-engine new` (Node 24 or later) and install its devDependencies, gpu-engine among them:
 
 ```sh
-# pack gpu-engine (Node 24 or later)
-git clone https://github.com/onmax/gpu-engine && cd gpu-engine
-pnpm install && pnpm pack --pack-destination ..   # writes ../gpu-engine-0.0.0.tgz
-cd ..
-
-# scaffold a model package (head: tag, pooled or retrieve)
-npx --package "$PWD/gpu-engine-0.0.0.tgz" gpu-engine new my-model --head tag
+# head: tag, pooled or retrieve
+npx gpu-engine@latest new my-model --head tag
 cd my-model
-npm install --save-dev ../gpu-engine-0.0.0.tgz
+npm install
 npx gpu-engine doctor
 ```
-
-`npx --package` needs the absolute path to the tarball; a relative one fails with `ENOENT`. Once gpu-engine is on npm, `npx gpu-engine@latest new my-model --head tag` and a plain `npm install` replace the tarball steps.
 
 `gpu-engine new` creates `<name>.model.ts`, `<name>.eval.ts`, `src/decode.ts`, `src/index.ts`, `src/weights.ts`, `AGENTS.md`, `SPEC.md`, `skills/gpu-engine/SKILL.md`, `.github/workflows/ci.yml`, `package.json`, `tsconfig.json` and `.gitignore` (plus `data/table.jsonl` and `src/table.ts` for `--head retrieve`). The `package.json` scripts call the CLI: `build` is `gpu-engine build`, and `doctor`, `loop`, `promote`, `verify` (`promote --verify`), `parity` and `typecheck` (`tsc -p .`) are there too. It writes no data files: the starter's generators run on the first `loop`, and a fresh package passes `doctor`. The first `loop` of a starter trains three seeds in a few seconds, beats its rule baseline on dev and leaves room to tune: the starter's `SPEC.md` names the layer its data needs.
 

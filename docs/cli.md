@@ -41,8 +41,6 @@ npx gpu-engine promote
 npm run build
 ```
 
-Until gpu-engine is on npm, run `new` from a tarball packed in a gpu-engine checkout (`pnpm pack`), `npx --package "$PWD/gpu-engine-0.0.0.tgz" gpu-engine new my-model --head tag`, and the install step `new` prints is `npm install --save-dev <path>/gpu-engine-<version>.tgz`, since a plain `npm install` would fetch the placeholder published under the name.
-
 | Flag     | Value                         | What it does                                       |
 | -------- | ----------------------------- | -------------------------------------------------- |
 | `--head` | `tag`, `pooled` or `retrieve` | Required. The head kind of the starter             |

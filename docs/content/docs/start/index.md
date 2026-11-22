@@ -6,7 +6,7 @@ icon: i-lucide-compass
 ---
 
 > [!NOTE]
-> gpu-engine is pre-release and not published on npm yet (`package.json` is marked `private: true`). All v1 milestones (M0 through M6) are done: the seven commands `new`, `loop` (with `--regenerate`), `promote` (with `--verify`, `--seal` and `--scan`), `parity`, `inspect`, `doctor` and `build`, ship checks, all four layers and all three heads (`tag`, `pooled`, `retrieve`) work on CPU and WebGPU. WebGPU tests, `parity` and the `auto` threshold ran on a software adapter (llvmpipe); one real GPU in a real browser (Chrome on an Apple M1) matched the CPU on the browser demo, and Safari 17.4 has no WebGPU. Later-version features in SPEC section 6 (provenance, blind second labels, warm start, distillation and sweeps) are not implemented yet. See [Status](/docs/start/status).
+> gpu-engine is pre-release and on npm; the API can change between 0.0.x releases. All v1 milestones (M0 through M6) are done: the seven commands `new`, `loop` (with `--regenerate`), `promote` (with `--verify`, `--seal` and `--scan`), `parity`, `inspect`, `doctor` and `build`, ship checks, all four layers and all three heads (`tag`, `pooled`, `retrieve`) work on CPU and WebGPU. WebGPU tests, `parity` and the `auto` threshold ran on a software adapter (llvmpipe); one real GPU in a real browser (Chrome on an Apple M1) matched the CPU on the browser demo, and Safari 17.4 has no WebGPU. Later-version features in SPEC section 6 (provenance, blind second labels, warm start, distillation and sweeps) are not implemented yet. See [Status](/docs/start/status).
 
 ## Goal
 

@@ -19,8 +19,6 @@ npx gpu-engine doctor
 npx gpu-engine loop --log "starter"
 ```
 
-Until gpu-engine's first release it is not on npm: run `pnpm pack` in a gpu-engine checkout, then `npx --package "$PWD/gpu-engine-0.0.0.tgz" gpu-engine new my-model --head tag` and, in the package, `npm install --save-dev <path>/gpu-engine-0.0.0.tgz` instead of `npm install`. `new` prints the steps that apply.
-
 ## Rules
 
 - Tune on dev.

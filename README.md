@@ -22,17 +22,6 @@ npx gpu-engine promote                   # the one command that reads the test s
 npm run build                            # gpu-engine build: dist/index.mjs and dist/index.d.mts
 ```
 
-gpu-engine is not on npm yet. Until the first release, pack it from a checkout and install the tarball instead of the first three lines:
-
-```sh
-git clone https://github.com/onmax/gpu-engine && cd gpu-engine
-pnpm install && pnpm pack --pack-destination ..   # writes ../gpu-engine-0.0.0.tgz
-cd ..
-npx --package "$PWD/gpu-engine-0.0.0.tgz" gpu-engine new my-model --head tag
-cd my-model
-npm install --save-dev ../gpu-engine-0.0.0.tgz
-```
-
 The package holds the model file, the eval file (data generators, training options, a rule baseline, the gate), `src/decode.ts` and an `AGENTS.md` for the agent that tunes it. The model file of the tag starter:
 
 ```ts
@@ -82,7 +71,7 @@ await model.destroy()
 
 ## Status
 
-- Not on npm yet; the package is private at version 0.0.0.
+- Pre-release on npm (`gpu-engine`, 0.0.x): the API can still change between releases.
 - Three examples are promoted, each with parity on a software adapter (llvmpipe) and a report CI verifies. On their test sets: [examples/tag](./examples/tag/RESULTS.md) 0.418 against 0.093 for its rule baseline (the second attempt; [both attempts](./examples/tag/SPEC.md#attempt-2)), [examples/pooled](./examples/pooled/RESULTS.md) 0.688 against 0.521, [examples/retrieve](./examples/retrieve/RESULTS.md) 0.877 against 0.610.
 - The WGSL tests, `parity` and the `auto` threshold ran on a software adapter (llvmpipe) through Dawn in Node. One real GPU in a real browser: [examples/browser-demo](./examples/browser-demo) in Chrome 155 on an Apple M1 (Metal 3) matched the CPU within 5.72e-6 and decoded the same on 40 of 40 dev inputs ([measurement](./docs/measurements/real-gpu-2026-11-22.md)); Safari 17.4 has no WebGPU. The `auto` threshold is a placeholder until someone measures real devices ([measurements](./docs/measurements/auto-threshold.md)).
 - Level 3 of the sealed test set is built and tested but not switched on for an example.
