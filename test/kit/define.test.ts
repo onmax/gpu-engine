@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vite-plus/test'
 import { defineEval, defineModel, features, heads, layers } from '../../src/define.ts'
 import { diagnostics, GpuEngineError, type DiagnosticCode } from '../../src/errors.ts'
-import type { Layer, ModelDefinition } from '../../src/types.ts'
+import type { EvalDefinition, Layer, ModelDefinition } from '../../src/types.ts'
 
 // One flag row: 1 slot, 1 embedding row. embed size 4: 4 + 4 params, dense size 4: 16 + 4, tag 2 x 4 + 2; macs 4 + 16 + 8 = 28.
 const base: ModelDefinition = {
@@ -373,5 +373,11 @@ describe('defineEval types', () => {
       baselines: { none: () => false },
     })
     expectTypeOf(decoded.metric).parameter(0).toEqualTypeOf<boolean>()
+  })
+
+  it('accepts an eval already typed with the head output, whose decode is optional', () => {
+    const typed: EvalDefinition<number[], string, number[]> = { sets, ...validEval, baselines: {} }
+    const accepted = defineEval(values, typed)
+    expectTypeOf(accepted.metric).parameter(0).toEqualTypeOf<number[]>()
   })
 })

@@ -196,7 +196,8 @@ function checkFunctions(metric: unknown, decode: unknown, baselines: unknown): v
 /**
  * Types an evaluation definition from its model and checks it with `checkEval`. `model` is the model file's default
  * export: it types `decode`'s head output and the input of `decode` and the baselines. With `decode`, its return type
- * types `metric`, the baselines and the generators; without it, the head output does. Returns `definition` unchanged.
+ * types `metric`, the baselines and the generators; without it, or with one that returns the head output, the head
+ * output does. Returns `definition` unchanged.
  */
 export function defineEval<const D extends ModelDefinition, Output>(
   model: D,
@@ -206,7 +207,7 @@ export function defineEval<const D extends ModelDefinition, Output>(
 ): EvalDefinition<Output, EvalInput<D>, ModelOutput<D>>
 export function defineEval<const D extends ModelDefinition>(
   model: D,
-  definition: EvalDefinition<ModelOutput<D>, EvalInput<D>, ModelOutput<D>> & { readonly decode?: undefined },
+  definition: EvalDefinition<ModelOutput<D>, EvalInput<D>, ModelOutput<D>>,
 ): EvalDefinition<ModelOutput<D>, EvalInput<D>, ModelOutput<D>>
 export function defineEval<const D extends ModelDefinition, Output>(
   model: D,
