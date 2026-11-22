@@ -9,7 +9,7 @@
 // changed the model, and the result is an issue that says the model needs training.
 
 import { loadModel, tokenize } from 'gpu-engine'
-import type { Model, RetrieveMatch, TableRow } from 'gpu-engine'
+import type { Head, Model, RetrieveMatch, TableRow } from 'gpu-engine'
 
 export type Files = Readonly<Record<string, string | Uint8Array>>
 
@@ -152,8 +152,13 @@ function renderTags(text: string, tags: readonly string[]): string {
     .join(' ')
 }
 
-function renderOutput(text: string, output: unknown, table: readonly TableRow[]): string {
-  if (Array.isArray(output) && output.every(isMatch)) {
+function renderOutput(
+  head: Head['kind'] | undefined,
+  text: string,
+  output: unknown,
+  table: readonly TableRow[],
+): string {
+  if (head === 'retrieve' && Array.isArray(output) && output.every(isMatch)) {
     const items = output.slice(0, TOP).map((match) => {
       const row = table.find((candidate) => candidate.id === match.id)
       const label = row === undefined ? '' : ` ${escape(row.text)}`
@@ -161,11 +166,11 @@ function renderOutput(text: string, output: unknown, table: readonly TableRow[])
     })
     return `<ol data-ranking>${items.join('')}</ol>`
   }
-  if (Array.isArray(output) && output.every((tag) => typeof tag === 'string')) {
+  if (head === 'tag' && Array.isArray(output) && output.every((tag) => typeof tag === 'string')) {
     return `<p data-tags>${renderTags(text, output)}</p>`
   }
-  if (typeof output === 'string') return `<p data-class>${escape(output)}</p>`
-  if (Array.isArray(output) && output.every((value) => typeof value === 'number')) {
+  if (head === 'pooled' && typeof output === 'string') return `<p data-class>${escape(output)}</p>`
+  if (head === 'pooled' && Array.isArray(output) && output.every((value) => typeof value === 'number')) {
     return `<ol data-values>${output.map((value) => `<li><data value="${value}">${value.toFixed(3)}</data></li>`).join('')}</ol>`
   }
   return `<pre>${escape(JSON.stringify(output))}</pre>`
@@ -219,7 +224,7 @@ async function run(files: Files): Promise<Rendered> {
   }
 
   const model: Model = await loadModel(weights, { backend: 'cpu', ...(table.length > 0 ? { table } : {}) })
-  const { inputMax } = model.inspect()
+  const { inputMax, head } = model.inspect()
   const parts: string[] = []
   for (const { text, line } of lines) {
     const [error, output] = await model.run(text)
@@ -242,7 +247,7 @@ async function run(files: Files): Promise<Rendered> {
       })
     }
     parts.push(
-      `<section data-line="${line}"><p><q>${escape(text)}</q></p>${renderOutput(text, output, table)}</section>`,
+      `<section data-line="${line}"><p><q>${escape(text)}</q></p>${renderOutput(head, text, output, table)}</section>`,
     )
   }
   const html = parts.join('\n')

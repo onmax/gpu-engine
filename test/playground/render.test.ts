@@ -75,6 +75,14 @@ describe('render, tag head', () => {
     expect(after.html).toContain('<ruby data-tag="unit">cups<rt>unit</rt></ruby>')
   })
 
+  it('renders a line with no tokens as empty tags, not as a ranking', async () => {
+    // U+0085 is not whitespace to `trim`, so the line runs, and it is no token, so the tag head returns [].
+    const result = await render({ ...filesOf('recipe-quantities'), 'input.txt': '\u0085' })
+    expect(result.issues).toBeUndefined()
+    expect(result.html).toContain('<p data-tags></p>')
+    expect(result.html).not.toContain('data-ranking')
+  })
+
   it('escapes the input', async () => {
     const result = await render({ ...filesOf('recipe-quantities'), 'input.txt': '<b>2 g</b>' })
     expect(result.html).not.toContain('<b>')

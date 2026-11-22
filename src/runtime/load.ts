@@ -267,6 +267,7 @@ function inspectionOf(state: LoadState): Inspection {
     bytes: state.bytes,
     macs: state.plan.macsPerToken,
     inputMax: state.plan.definition.input.max,
+    head: state.plan.definition.head.kind,
   }
 }
 

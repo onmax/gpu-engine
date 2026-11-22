@@ -408,6 +408,8 @@ export interface Inspection {
   readonly bytes: number
   readonly macs: number
   readonly inputMax?: number
+  /** The loaded definition's head kind. Absent when loading failed. */
+  readonly head?: Head['kind']
 }
 
 /** Which backend would run, before anything loads. */

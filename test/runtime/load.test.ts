@@ -148,6 +148,7 @@ describe('a model that failed to load', () => {
     const model = await loadModel(new Uint8Array(5), { backend: 'cpu' })
     expect(model.inspect()).toMatchObject({ backend: 'cpu', bytes: 5, macs: 0 })
     expect(model.inspect()).not.toHaveProperty('inputMax')
+    expect(model.inspect()).not.toHaveProperty('head')
   })
 })
 
@@ -253,7 +254,7 @@ describe('backends', () => {
 })
 
 describe('inspect', () => {
-  it('reports the backend, the rule, the file bytes, the multiply-adds per token and the token limit', async () => {
+  it('reports the backend, the rule, the file bytes, the multiply-adds per token, the token limit and the head kind', async () => {
     const model = await loadModel(bytes, { backend: 'cpu' })
     const modelPlan = plan(tagModel)
     // embed 5 slots * 6, conv 3 * 6, biScan 4 * 4 * 6 + 2 * 4, dense 5 * 8, tag 5 * 3
@@ -264,7 +265,13 @@ describe('inspect', () => {
       bytes: bytes.byteLength,
       macs: modelPlan.macsPerToken,
       inputMax: tagModel.input.max,
+      head: 'tag',
     })
+  })
+
+  it('reports the head kind of a pooled model', async () => {
+    const pooled = seededWeights({ ...tagModel, head: { kind: 'pooled', outputs: 2 } })
+    expect((await loadModel(pooled.bytes, { backend: 'cpu' })).inspect().head).toBe('pooled')
   })
 })
 
