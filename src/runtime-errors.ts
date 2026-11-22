@@ -56,7 +56,7 @@ export const runtimeDiagnostics = {
     fix: "Write `gate: { floors: 'promoted', noise }` with `noise` at or above the measured seed spread, such as 0.05.",
   },
   DEFINE_PARITY_INVALID: {
-    why: '`parity.tolerance` is not a finite number of at least 0, so no logit difference can be compared with it.',
+    why: '`parity` is not an object, or its `tolerance` is not a finite number of at least 0, so no logit difference can be compared with it.',
     fix: 'Write `parity: { tolerance: 1e-3 }`, and raise it only with a measured reason.',
   },
   DEFINE_SHIP_INVALID: {

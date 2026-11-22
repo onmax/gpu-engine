@@ -152,7 +152,10 @@ function checkGate(gate: unknown): void {
 }
 
 function checkParity(parity: unknown): void {
-  const tolerance = isRecord(parity) ? parity.tolerance : parity
+  if (!isRecord(parity)) {
+    throw engineError('DEFINE_PARITY_INVALID', `parity is ${shown(parity)}, expected { tolerance }`)
+  }
+  const { tolerance } = parity
   if (!isNonNegativeFinite(tolerance)) {
     throw engineError(
       'DEFINE_PARITY_INVALID',

@@ -72,7 +72,7 @@ Fix: Write `gate: { floors: 'promoted', noise }` with `noise` at or above the me
 
 ### DEFINE_PARITY_INVALID
 
-Why: `parity.tolerance` is not a finite number of at least 0, so no logit difference can be compared with it.
+Why: `parity` is not an object, or its `tolerance` is not a finite number of at least 0, so no logit difference can be compared with it.
 
 Fix: Write `parity: { tolerance: 1e-3 }`, and raise it only with a measured reason.
 

@@ -314,6 +314,7 @@ describe('defineEval option checks', () => {
     ['a negative tolerance', { tolerance: -1 }, /parity.tolerance is -1/],
     ['a NaN tolerance', { tolerance: Number.NaN }, /parity.tolerance is NaN/],
     ['no tolerance', {}, /parity.tolerance is undefined/],
+    ['a bare number', 0.1, /parity is 0.1, expected \{ tolerance \}/],
   ])('throws DEFINE_PARITY_INVALID for %s', (_case, parity, message) => {
     expectCode(evalWith('parity', parity), 'DEFINE_PARITY_INVALID', message, 'tolerance: 1e-3')
   })
