@@ -588,6 +588,14 @@ describe('DATA_TEST_PRINTED: promote scans everything it prints or writes for te
     expect(scan([JSON.stringify({ note: row })])).toBe(1)
     expect(scan([`${JSON.stringify({ idea: 'unrelated "quoted" text' })}\n{"bad":"\\x"}`])).toBe(0)
   })
+
+  it('the scanner finds an escaped input in JSON after an unmatched quote in the surrounding prose', () => {
+    const input = 'she said "two lanterns" by the\nharbor'
+    const scan = testInputScanner({ main: [{ input, gold: [] }] })
+    const row = JSON.stringify({ idea: input })
+    expect(scan([`A 5" board: ${row}`])).toBe(1)
+    expect(scan([`| 5" | ${row} |`])).toBe(1)
+  })
 })
 
 describe('gpu-engine promote --verify', () => {

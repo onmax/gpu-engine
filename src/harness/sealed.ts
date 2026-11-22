@@ -52,14 +52,20 @@ export const SCAN_MIN_LENGTH = 8
 /** How many distinct test inputs appear in `texts`. */
 export type TestInputScan = (texts: readonly string[]) => number
 
-/** A double-quoted string literal with its escapes, as `JSON.stringify` writes one. */
-const stringLiteral = /"(?:[^"\\\n]|\\.)*"/gu
+/** A double-quoted string literal with its escapes, as `JSON.stringify` writes one, read from `lastIndex`. */
+const stringLiteral = /"(?:[^"\\\n]|\\.)*"/uy
 
-/** `text`, and the decoded value of each JSON string literal in it that holds an escape, nested literals included. */
+/**
+ * `text`, and the decoded value of each JSON string literal in it that holds an escape, nested literals included. A
+ * literal is read from every quote, not from quotes paired across the text, so a stray quote in prose before the JSON
+ * does not shift the pairs.
+ */
 function decodedTexts(text: string): string[] {
   const found = [text]
-  for (const [literal] of text.matchAll(stringLiteral)) {
-    if (!literal.includes('\\')) continue
+  for (let quote = text.indexOf('"'); quote !== -1; quote = text.indexOf('"', quote + 1)) {
+    stringLiteral.lastIndex = quote
+    const literal = stringLiteral.exec(text)?.[0]
+    if (literal === undefined || !literal.includes('\\')) continue
     let value: unknown
     try {
       value = JSON.parse(literal)
