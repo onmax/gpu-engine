@@ -7,11 +7,20 @@
 import { createHash } from 'node:crypto'
 import { basename, dirname, extname } from 'node:path'
 import * as v from 'valibot'
-import { diagnostic } from '../errors.ts'
+import { diagnostic, GpuEngineError } from '../errors.ts'
 import { featurize } from '../kit/featurize.ts'
 import { createRandom } from '../kit/rng.ts'
 import { tokenize } from '../kit/tokenize.ts'
-import type { CommandContext, Diagnostic, Example, ModelDefinition, Project, SetKind, TableRow } from '../types.ts'
+import type {
+  CommandContext,
+  DatasetGenerator,
+  Diagnostic,
+  Example,
+  ModelDefinition,
+  Project,
+  SetKind,
+  TableRow,
+} from '../types.ts'
 import { hasAnyFile, listSetFiles, parseRow, readDataBytes, readDataFile, rowLines, writeDataFile } from './io.ts'
 import { nonNegativeInteger, object, readJson, record, sha256Hex, strictObject } from './json.ts'
 import { digestSealed, fingerprint, inputText } from './sealed.ts'
@@ -70,6 +79,8 @@ export interface TableFacts {
   readonly files: Readonly<Record<string, LockedFile>>
   /** The ids of the rows that parse, or `undefined` when there is no table to check gold against. */
   readonly ids?: ReadonlySet<string>
+  /** The rows that parse. */
+  readonly rows: readonly TableRow[]
   readonly diagnostics: readonly Diagnostic[]
 }
 
@@ -103,18 +114,77 @@ export function generatedFile(pattern: string): string {
  * with any file is left alone, and the write fails rather than replace a file. Returns the files written.
  */
 export async function generateData(project: Project): Promise<string[]> {
-  const { generate, seed } = project.evaluation.data
+  const { generate } = project.evaluation.data
   if (generate === undefined) return []
   const written: string[] = []
   for (const kind of SET_KINDS) {
     const generator = generate[kind]
     const pattern = setPattern(project, kind)
     if (generator === undefined || (await hasAnyFile(project, dirname(pattern)))) continue
-    const examples = generator(createRandom(setSeed(seed, kind)))
     const file = generatedFile(pattern)
-    const text = examples.map((example) => `${JSON.stringify(example)}\n`).join('')
-    await writeDataFile(project, file, text, 'create')
+    await writeDataFile(project, file, generatedText(project, kind, generator), 'create')
     written.push(file)
+  }
+  return written
+}
+
+/** What a set's generator writes: one `JSON.stringify(example)` per line, seeded for the set. */
+function generatedText(project: Project, kind: SetKind, generator: DatasetGenerator): string {
+  const examples = generator(createRandom(setSeed(project.evaluation.data.seed, kind)))
+  return examples.map((example) => `${JSON.stringify(example)}\n`).join('')
+}
+
+/** The sets `loop --regenerate` may rewrite. The test set is written once and never again. */
+export const REGENERATE_KINDS = ['train', 'dev'] as const
+
+export type RegenerateKind = (typeof REGENERATE_KINDS)[number]
+
+/**
+ * `DATA_GENERATOR_CHANGED`: a train or dev generated file that is not what its generator writes now. Runs the train
+ * and dev generators in memory; never the test generator. A set whose generated file does not exist is not compared.
+ */
+export async function checkGenerators(project: Project): Promise<Diagnostic[]> {
+  const { generate } = project.evaluation.data
+  const found: Diagnostic[] = []
+  for (const kind of REGENERATE_KINDS) {
+    const generator = generate?.[kind]
+    if (generator === undefined) continue
+    const file = generatedFile(setPattern(project, kind))
+    let bytes: Uint8Array
+    try {
+      bytes = await readDataBytes(project, file)
+    } catch (error) {
+      if (isMissingFile(error)) continue
+      throw error
+    }
+    const now = generatedText(project, kind, generator)
+    const before = new TextDecoder().decode(bytes)
+    if (now === before) continue
+    const counts = `${rowLines(now).length} rows now, ${rowLines(before).length} in the file`
+    const message = `${file} is not what the ${kind} generator writes now (${counts})`
+    found.push(diagnostic('DATA_GENERATOR_CHANGED', message, { file }))
+  }
+  return found
+}
+
+/**
+ * `loop --regenerate`: rewrites the generated file of each set in `kinds` from its generator and deletes the set's
+ * entry from `data.lock.json`, so the next data step records it again. Leaves the lock alone when it does not parse
+ * (the data step reports that). Returns the files written. The caller checks that each set has a generator.
+ */
+export async function regenerateData(project: Project, kinds: readonly RegenerateKind[]): Promise<string[]> {
+  const written: string[] = []
+  for (const kind of kinds) {
+    const generator = project.evaluation.data.generate?.[kind]
+    if (generator === undefined) continue
+    const file = generatedFile(setPattern(project, kind))
+    await writeDataFile(project, file, generatedText(project, kind, generator), 'replace')
+    written.push(file)
+  }
+  const { lock, problem } = await readLock(project)
+  if (problem === undefined && kinds.some((kind) => lock[kind] !== undefined)) {
+    const kept: DataLock = Object.fromEntries(Object.entries(lock).filter(([kind]) => !kinds.some((k) => k === kind)))
+    await writeDataFile(project, LOCK_FILE, lockText(kept), 'replace')
   }
   return written
 }
@@ -268,7 +338,7 @@ async function readTableFacts(project: Project): Promise<TableFacts | undefined>
   const file = project.evaluation.table
   if (file === undefined) {
     const message = 'a retrieve head needs eval.table, a JSONL file of { id, text } rows, and the eval has none'
-    return { files: {}, diagnostics: [diagnostic('DATA_SET_MISSING', message)] }
+    return { files: {}, rows: [], diagnostics: [diagnostic('DATA_SET_MISSING', message)] }
   }
   let bytes: Uint8Array
   try {
@@ -276,7 +346,7 @@ async function readTableFacts(project: Project): Promise<TableFacts | undefined>
   } catch (error) {
     if (!isMissingFile(error)) throw error
     const message = `0 files match ${file}, so the retrieve head has no table`
-    return { files: {}, diagnostics: [diagnostic('DATA_SET_MISSING', message, { file })] }
+    return { files: {}, rows: [], diagnostics: [diagnostic('DATA_SET_MISSING', message, { file })] }
   }
   const { rows, invalid } = parseTable(new TextDecoder().decode(bytes))
   const diagnostics: Diagnostic[] = []
@@ -287,8 +357,20 @@ async function readTableFacts(project: Project): Promise<TableFacts | undefined>
   return {
     files: { [file]: { sha256: sha256(bytes), examples: rows.length + invalid.length } },
     ids: new Set(rows.map((row) => row.id)),
+    rows,
     diagnostics,
   }
+}
+
+/**
+ * A retrieve head's table rows for a command that runs the model without a data step (`inspect`), checked by the
+ * data step's rules: `DATA_SET_MISSING` or `DATA_ROW_INVALID` is thrown. `undefined` for another head.
+ */
+export async function readTableRows(project: Project): Promise<readonly TableRow[] | undefined> {
+  const facts = await readTableFacts(project)
+  const [problem] = facts?.diagnostics ?? []
+  if (problem !== undefined) throw new GpuEngineError(problem)
+  return facts?.rows
 }
 
 /** Reads and checks the rows of the train or dev set; a retrieve head's gold ids against the table's `ids`. */
@@ -595,18 +677,20 @@ export async function checkData(ctx: CommandContext, project: Project): Promise<
 }
 
 /**
- * The data step of a command that trains: generate the empty sets, run every check, and when all pass record the
- * sets `data.lock.json` does not hold yet. Returns the diagnostics and the decoded train and dev examples.
+ * The data step of a command that trains: generate the empty sets, compare the train and dev generated files with
+ * their generators, run every check, and when all pass record the sets `data.lock.json` does not hold yet. Returns the diagnostics and the decoded train and dev examples.
  */
 export async function runDataStep(ctx: CommandContext, project: Project): Promise<DataStep> {
   const written = await generateData(project)
+  const changed = await checkGenerators(project)
   const inspected = await inspectData(ctx, project)
+  const diagnostics = [...changed, ...inspected.diagnostics]
   let { lock } = inspected
   const tableFiles = inspected.table?.files
   const missing = SET_KINDS.some((kind) => lock[kind] === undefined) || (tableFiles !== undefined && !lock.table)
-  if (inspected.diagnostics.length === 0 && missing) {
+  if (diagnostics.length === 0 && missing) {
     lock = recordLock(lock, inspected.facts, inspected.testFingerprints, tableFiles)
     await writeDataFile(project, LOCK_FILE, lockText(lock), 'replace')
   }
-  return { diagnostics: inspected.diagnostics, lock, written, examples: inspected.examples }
+  return { diagnostics, lock, written, examples: inspected.examples }
 }

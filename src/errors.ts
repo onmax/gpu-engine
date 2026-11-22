@@ -22,6 +22,14 @@ const harnessDiagnostics = {
     why: 'The model or eval file does not default-export the result of `defineModel` or `defineEval`.',
     fix: 'Write `export default defineModel({ ... })` in the model file and `export default defineEval({ ... })` in the eval file.',
   },
+  PROJECT_IMPORT_FAILED: {
+    why: 'The model or eval file threw while it was imported: a syntax error, a missing import, or code at the top level that fails.',
+    fix: 'Run `node <file>` to see the full error, fix the file, then run the command again.',
+  },
+  PROJECT_STATE_INVALID: {
+    why: 'A file the harness keeps for itself, `tries.jsonl` or `.gpu-engine/candidate.json`, does not parse or has another shape: a line a killed `loop` left half-written, a hand edit, or a file written by an older version.',
+    fix: 'For `tries.jsonl`, restore it from git or delete the broken line; the harness only appends to it. For `.gpu-engine/candidate.json`, run `gpu-engine loop` to write a fresh candidate.',
+  },
   DATA_SET_MISSING: {
     why: 'One of the train, dev or test sets has no files.',
     fix: 'Add JSONL files to the set folder, or declare a generator in `defineDataset` and run `gpu-engine loop` to write them.',
@@ -45,6 +53,10 @@ const harnessDiagnostics = {
   DATA_HASH_CHANGED: {
     why: 'A data file no longer matches the hash recorded in `data.lock.json`.',
     fix: 'Restore the file. If the change is intended, delete that set from `data.lock.json` by hand and rerun to record the new hash.',
+  },
+  DATA_GENERATOR_CHANGED: {
+    why: 'A train or dev generator no longer writes the file it wrote before. Generators only run into an empty folder, so without this check `loop` would keep training on the old rows and ignore the edit.',
+    fix: 'Run `gpu-engine loop --regenerate train` (or `dev`, or `train,dev`) to rewrite the file and its lock entry, or undo the generator change. The test set is never regenerated.',
   },
   DATA_TEST_READ: {
     why: 'Something other than `promote` read or referenced the sealed test set.',

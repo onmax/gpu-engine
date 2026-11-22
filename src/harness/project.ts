@@ -5,7 +5,7 @@ import { readdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { defineEval, defineModel } from '../define.ts'
-import { engineError } from '../errors.ts'
+import { engineError, GpuEngineError } from '../errors.ts'
 import type { EvalDefinition, ModelDefinition, Project } from '../types.ts'
 import { readTable } from './dataset.ts'
 
@@ -55,14 +55,22 @@ function isEvalDefinition(value: unknown): value is EvalDefinition {
   )
 }
 
+/** The file's default export. A `DEFINE_*` error keeps its code; anything else thrown by the import is `PROJECT_IMPORT_FAILED`. */
 async function defaultExport(file: string): Promise<unknown> {
-  const module: unknown = await import(pathToFileURL(file).href)
+  let module: unknown
+  try {
+    module = await import(pathToFileURL(file).href)
+  } catch (error) {
+    if (error instanceof GpuEngineError) throw error
+    const message = error instanceof Error ? error.message : String(error)
+    throw engineError('PROJECT_IMPORT_FAILED', `${file} threw while it was imported: ${message}`)
+  }
   return isRecord(module) ? module.default : undefined
 }
 
 /**
  * Loads the one `*.model.ts` and one `*.eval.ts` in `dir`. Throws `PROJECT_FILE_MISSING`, `PROJECT_FILE_AMBIGUOUS`,
- * `PROJECT_EXPORT_INVALID`, or a `DEFINE_*` code when an export skipped `defineModel` or `defineEval`. A retrieve head
+ * `PROJECT_IMPORT_FAILED`, `PROJECT_EXPORT_INVALID`, or a `DEFINE_*` code when an export skipped `defineModel` or `defineEval`. A retrieve head
  * also gets the rows of its `eval.table` that parse (RH1); the data step reports a missing or broken table.
  */
 export async function loadProject(dir: string): Promise<Project> {

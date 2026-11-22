@@ -39,6 +39,18 @@ npm run build                                # dist/index.mjs, one module with n
 
 `loop` exits 1 when a gate line fails: a dev score below the promoted floor, a budget, or a changed data file. The candidate and the try are written either way.
 
+After a promotion, keep tuning the same way. Once the model file changes, `inspect` runs the candidate trained from it, `doctor` prints a note, and `promote --verify` (so CI) fails with `WEIGHTS_DEFINITION_MISMATCH`. That is expected while tuning: promote once when dev says the new model is done, never just to clear the message.
+
+## Changing the data
+
+Generators write a set only into an empty folder, so `loop` checks that the train and dev files are still what their generators write. After you edit a generator, `loop` stops with `DATA_GENERATOR_CHANGED`. Accept the change with:
+
+```sh
+npx gpu-engine loop --regenerate train --log "<the data change>"   # or dev, or train,dev
+```
+
+It rewrites the named files from their generators, drops their entries from `data.lock.json`, records the new hashes and trains. Commit the new files and lock with the change. A changed dev set moves every dev score, so compare tries only within one dev set, and a promoted floor measured on the old dev set may fail. The test set is never regenerated: to change it, write new rows by hand in new groups, delete its lock entry, and say so in `SPEC.md`. Rows you write by hand go in another file of the set, never in the generated one.
+
 ## Starting layouts
 
 Every `net` is an explicit list; there are no presets. Start from the row that matches the task, run `loop`, then tune. All rows use `rows: [f.shape(), f.hash({ buckets: 256, k: 2 })]` and `quant: int6({ qatFrom: 0.7 })`, with `f`, `l`, `h` and `int6` from `gpu-engine` (`features`, `layers`, `heads`). Costs are from `plan()`: multiply-adds per token, and int6 bytes before Brotli (the trained file is smaller, since unused hash rows stay zero).

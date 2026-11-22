@@ -157,7 +157,30 @@ describe('gpu-engine inspect', () => {
     expect(err).toMatch(/^PROMOTE_CANDIDATE_MISSING: /u)
   })
 
-  it('exits 1 with WEIGHTS_DEFINITION_MISMATCH when the model file changed after promotion', async () => {
+  it('runs the candidate trained from a model changed after promotion, with no mismatch', async () => {
+    const dir = await copyOf(promoted)
+    const path = join(dir, 'tag.model.ts')
+    await writeFile(
+      path,
+      (await readFile(path, 'utf8')).replace(
+        "l.dense({ size: 8, activation: 'relu' })",
+        "l.dense({ size: 6, activation: 'relu' })",
+      ),
+    )
+    // The gate may fail against the promoted floor; the candidate is written either way.
+    expect((await cli(dir, 'loop')).out).toContain('candidate: .gpu-engine/candidate.bin')
+    const { code, out, err } = await cli(dir, 'inspect', text)
+    expect(err).toBe('')
+    expect(code).toBe(0)
+    expectSixParts(out)
+    expect(out).toContain('weights: .gpu-engine/candidate.bin (')
+    expect(out).toContain(
+      'note: weights/project-tag.bin was promoted from another model definition; running the candidate of the last `gpu-engine loop`, trained from the model file',
+    )
+    expect(out).toMatch(/^definition: [0-9a-f]{16}$/mu)
+  })
+
+  it('exits 1 with WEIGHTS_DEFINITION_MISMATCH, saying a changed model is expected while tuning, before a loop', async () => {
     const dir = await copyOf(promoted)
     const path = join(dir, 'tag.model.ts')
     await writeFile(
@@ -173,5 +196,57 @@ describe('gpu-engine inspect', () => {
     const { definition } = JSON.parse(await readFile(join(dir, 'report.json'), 'utf8'))
     expect(out).toMatch(new RegExp(`^definition: ${definition}; the model file hashes to [0-9a-f]{16}$`, 'mu'))
     expect(err).toMatch(/^WEIGHTS_DEFINITION_MISMATCH: /u)
+    expect(err).toContain('expected while tuning')
+    expect(err).toContain('promote once')
+  })
+
+  it('names the promoted file when the candidate is the promoted weights, and runs a newer matching candidate', async () => {
+    const dir = await copyOf(promoted)
+    const same = await cli(dir, 'inspect', text)
+    expect(same.out).toContain('weights: weights/project-tag.bin (promoted, ')
+    const latest = join(dir, '.gpu-engine/candidate.bin')
+    await writeFile(latest, await readFile(join(dir, '.gpu-engine/checkpoints/seed-1-last.bin')))
+    const bytes = await readFile(latest)
+    expect(bytes.equals(await readFile(join(dir, 'weights/project-tag.bin')))).toBe(false)
+    const { code, out } = await cli(dir, 'inspect', text)
+    expect(code).toBe(0)
+    expect(out).toContain(`weights: .gpu-engine/candidate.bin (${bytes.byteLength} bytes)`)
+    expect(out).toContain(
+      'note: running the candidate of the last `gpu-engine loop`, not the promoted weights/project-tag.bin',
+    )
+  })
+})
+
+describe('gpu-engine inspect on a retrieve package', () => {
+  const retrieve = join(import.meta.dirname, '../fixtures/project-retrieve')
+  let trained = ''
+
+  beforeAll(async () => {
+    trained = await copyOf(retrieve)
+    expect((await cli(trained, 'loop')).code).toBe(0)
+  }, 120_000)
+
+  it('DATA_SET_MISSING: exits 1 with a coded error when the table file is gone', async () => {
+    const dir = await copyOf(trained)
+    const path = join(dir, 'retrieve.eval.ts')
+    const source = await readFile(path, 'utf8')
+    expect(source).toContain("table: 'data/table.jsonl',")
+    await writeFile(path, source.replace("table: 'data/table.jsonl',", "table: 'data/gone.jsonl',"))
+    const { code, err } = await cli(dir, 'inspect', 'open the settings')
+    expect(code).toBe(1)
+    expect(err).toMatch(/^DATA_SET_MISSING \(data\/gone\.jsonl\): /u)
+  })
+
+  it('DATA_ROW_INVALID: refuses a table with an empty or repeated id, as the data step does', async () => {
+    for (const row of ['{"id":"","text":"nothing"}', 'REPEAT']) {
+      const dir = await copyOf(trained)
+      const path = join(dir, 'data/table.jsonl')
+      const body = await readFile(path, 'utf8')
+      const [first = ''] = body.split('\n')
+      await writeFile(path, `${body}${row === 'REPEAT' ? first : row}\n`)
+      const { code, err } = await cli(dir, 'inspect', 'open the settings')
+      expect(code, row).toBe(1)
+      expect(err, row).toMatch(/^DATA_ROW_INVALID \(data\/table\.jsonl:\d+\): /u)
+    }
   })
 })

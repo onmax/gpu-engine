@@ -253,7 +253,8 @@ function invalid(field: string): never {
 
 const numbers = record(finite)
 
-const scoreTableSchema = record(
+/** A score table as `report.json` and `candidate.json` hold it. */
+export const scoreTableSchema = record(
   object({ examples: nonNegativeInteger, model: finite, baselines: numbers, oracle: finite }),
 )
 

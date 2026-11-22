@@ -46,13 +46,18 @@ const commands: Readonly<Record<CommandName, CommandSpec>> = {
   },
   loop: {
     run: runLoop,
-    usage: 'loop [--log "<idea>"] [--status kept|dropped] [--fail [--set <name>]] [--mark kept|dropped] [--dir <path>]',
+    usage:
+      'loop [--log "<idea>"] [--status kept|dropped] [--regenerate train|dev|train,dev] [--fail [--set <name>]] [--mark kept|dropped] [--dir <path>]',
     summary: 'data, checks, train, dev table with baselines and oracle, gate; appends a try',
     positionals: [],
     flags: {
       log: { value: 'idea', help: 'what this try changes, written to tries.jsonl' },
       status: { value: 'status', values: ['kept', 'dropped'], help: 'mark the try as kept or dropped' },
-      fail: { excludes: ['log', 'status'], help: 'list dev misses only' },
+      regenerate: {
+        value: 'sets',
+        help: 'rewrite train and/or dev from their generators and lock entries, never test',
+      },
+      fail: { excludes: ['log', 'status', 'regenerate'], help: 'list dev misses only' },
       set: { value: 'name', needs: 'fail', help: 'with --fail, one dev set' },
       mark: { value: 'status', values: ['kept', 'dropped'], help: 'train nothing; mark the last try kept or dropped' },
       dir: dirFlag,

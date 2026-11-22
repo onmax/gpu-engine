@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import * as v from 'valibot'
 import { engineError, formatDiagnostic } from '../errors.ts'
 import { plan as planOf } from '../kit/plan.ts'
 import { decode, dequantize, encode, toWeightsFile } from '../kit/weights.ts'
@@ -19,19 +20,22 @@ import type {
   SetKind,
   TrainResult,
 } from '../types.ts'
-import { LOCK_KINDS, runDataStep, SET_KINDS } from './dataset.ts'
-import type { DataLock, LockKind, SetExamples } from './dataset.ts'
+import { LOCK_KINDS, REGENERATE_KINDS, regenerateData, runDataStep, SET_KINDS } from './dataset.ts'
+import type { DataLock, LockKind, RegenerateKind, SetExamples } from './dataset.ts'
 import { evaluate, meanScore, modelScores, scoreExamples } from './evaluate.ts'
 import { brotliSize, formatGateLine, gateLines, gatePasses, readGateFile } from './gate.ts'
+import { finite, nonNegativeInteger, object, readJson, record, sha256Hex } from './json.ts'
 import { loadProject } from './project.ts'
+import { scoreTableSchema } from './report.ts'
 import { scanTestReferences } from './sealed.ts'
-import { appendTry, markLastTry } from './tries.ts'
+import { appendTry, markLastTry, readTries, TRIES_FILE } from './tries.ts'
 
 /** Gitignored working folder of a package: the candidate and every seed's checkpoints. */
 export const WORK_DIR = '.gpu-engine'
 export const CANDIDATE_WEIGHTS = `${WORK_DIR}/candidate.bin`
 export const CANDIDATE_FILE = `${WORK_DIR}/candidate.json`
 const CHECKPOINT_DIR = `${WORK_DIR}/checkpoints`
+const READS_FILE = 'reads.jsonl'
 
 /** `candidate.json`: what the candidate was trained from and how it scored on dev. */
 export interface Candidate {
@@ -60,11 +64,15 @@ export interface Candidate {
 
 const run = promisify(execFile)
 
-/** The HEAD commit and whether the working tree has uncommitted changes; `none` outside a repository. */
+/**
+ * The HEAD commit and whether the working tree has uncommitted changes; `none` outside a repository. The package's
+ * `tries.jsonl` and `reads.jsonl` do not count: every command appends to them, so they would make every try dirty.
+ */
 async function gitState(dir: string): Promise<{ readonly commit: string; readonly dirty: boolean }> {
   try {
     const head = await run('git', ['rev-parse', 'HEAD'], { cwd: dir })
-    const status = await run('git', ['status', '--porcelain'], { cwd: dir })
+    const pathspec = [':(top)', `:(exclude)${TRIES_FILE}`, `:(exclude)${READS_FILE}`]
+    const status = await run('git', ['status', '--porcelain', '--', ...pathspec], { cwd: dir })
     return { commit: head.stdout.trim(), dirty: status.stdout.trim() !== '' }
   } catch {
     return { commit: 'none', dirty: false }
@@ -79,42 +87,67 @@ export function lockHashes(lock: DataLock): Candidate['data'] {
   return lock.table === undefined ? sets : { ...sets, table: entry('table') }
 }
 
+/** Whether two file-to-hash maps hold the same files with the same hashes, in any key order. */
+function sameHashes(
+  a: Readonly<Record<string, string>> | undefined,
+  b: Readonly<Record<string, string>> | undefined,
+): boolean {
+  const left = Object.entries(a ?? {})
+  const right = b ?? {}
+  return left.length === Object.keys(right).length && left.every(([file, hash]) => right[file] === hash)
+}
+
 /** Why a candidate no longer matches the package, or `undefined` when it is fresh. */
 export function staleReason(candidate: Candidate, definition: string, data: Candidate['data']): string | undefined {
   if (candidate.definition !== definition) {
     return `the candidate was trained from definition ${candidate.definition}, the model file now hashes to ${definition}`
   }
-  const changed = LOCK_KINDS.filter((kind) => JSON.stringify(candidate.data[kind]) !== JSON.stringify(data[kind]))
+  const changed = LOCK_KINDS.filter((kind) => !sameHashes(candidate.data[kind], data[kind]))
   return changed.length === 0 ? undefined : `the ${changed.join(', ')} data changed after the candidate was trained`
 }
 
-function isCandidate(value: unknown): value is Candidate {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'definition' in value &&
-    typeof value.definition === 'string' &&
-    'data' in value &&
-    typeof value.data === 'object' &&
-    value.data !== null
-  )
-}
+const hashes = record(sha256Hex)
+
+const candidateSchema: v.GenericSchema<unknown, Candidate> = object({
+  at: v.string(),
+  commit: v.string(),
+  dirty: v.boolean(),
+  definition: v.string(),
+  data: object({ train: hashes, dev: hashes, test: hashes, table: v.optional(hashes) }),
+  seeds: v.array(nonNegativeInteger),
+  seed: nonNegativeInteger,
+  checkpoint: v.picklist(['best', 'last']),
+  steps: nonNegativeInteger,
+  trainSeconds: finite,
+  stoppedBy: v.picklist(['epochs', 'budget']),
+  devBySeed: record(finite),
+  dev: scoreTableSchema,
+  devScore: finite,
+  devSpread: finite,
+  brotliBytes: nonNegativeInteger,
+  macsPerToken: nonNegativeInteger,
+})
 
 function isMissingFile(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
 }
 
-/** The candidate's metadata and weights, or `PROMOTE_CANDIDATE_MISSING`. */
+/** The candidate's metadata and weights, `PROMOTE_CANDIDATE_MISSING`, or `PROJECT_STATE_INVALID` for a broken or old `candidate.json`. */
 export async function readCandidate(
   project: Pick<Project, 'dir'>,
 ): Promise<{ readonly candidate: Candidate; readonly bytes: Uint8Array }> {
   try {
     const text = await readFile(join(project.dir, CANDIDATE_FILE), 'utf8')
     const bytes = await readFile(join(project.dir, CANDIDATE_WEIGHTS))
-    const candidate: unknown = JSON.parse(text)
-    if (!isCandidate(candidate))
-      throw new TypeError(`${CANDIDATE_FILE} is not a candidate; run \`gpu-engine loop\` again`)
-    return { candidate, bytes }
+    const parsed = readJson(candidateSchema, text)
+    if (!parsed.ok) {
+      const where =
+        parsed.field === undefined ? 'it is not JSON' : `${parsed.field || 'the file'} is missing or has the wrong type`
+      throw engineError('PROJECT_STATE_INVALID', `${CANDIDATE_FILE} is not a candidate: ${where}`, {
+        file: CANDIDATE_FILE,
+      })
+    }
+    return { candidate: parsed.value, bytes }
   } catch (error) {
     if (isMissingFile(error)) {
       throw engineError('PROMOTE_CANDIDATE_MISSING', `${CANDIDATE_FILE} or ${CANDIDATE_WEIGHTS} does not exist`)
@@ -219,6 +252,29 @@ async function listMisses(ctx: CommandContext, project: Project, modelPlan: Mode
   return 0
 }
 
+/**
+ * The sets `--regenerate` names: `train`, `dev` or `train,dev`, each with a generator. `CLI_FLAG_INVALID` for the
+ * test set, another name, a repeat or a set without a generator.
+ */
+function regenerateKinds(value: string, project: Project): RegenerateKind[] {
+  const kinds: RegenerateKind[] = []
+  for (const name of value.split(',')) {
+    const kind = REGENERATE_KINDS.find((known) => known === name)
+    if (kind === undefined || kinds.includes(kind)) {
+      const why =
+        name === 'test'
+          ? 'the test set is written once and never regenerated'
+          : `'${name}' is not one of them or repeats`
+      throw engineError('CLI_FLAG_INVALID', `--regenerate takes train, dev or train,dev; ${why}`)
+    }
+    if (project.evaluation.data.generate?.[kind] === undefined) {
+      throw engineError('CLI_FLAG_INVALID', `--regenerate ${kind}: the eval file declares no ${kind} generator`)
+    }
+    kinds.push(kind)
+  }
+  return kinds
+}
+
 /** Runs one try, with `--fail` lists the candidate's dev misses, or with `--mark` marks the last try. */
 export async function runLoop(ctx: CommandContext): Promise<number> {
   const mark = ctx.flags.mark
@@ -236,6 +292,14 @@ export async function runLoop(ctx: CommandContext): Promise<number> {
   if (reported(ctx, await scanTestReferences(project.dir))) return 1
   if (ctx.flags.fail === true) return listMisses(ctx, project, modelPlan)
 
+  await readTries(project)
+  if (typeof ctx.flags.regenerate === 'string') {
+    const kinds = regenerateKinds(ctx.flags.regenerate, project)
+    const written = await regenerateData(project, kinds)
+    for (const [index, file] of written.entries()) {
+      ctx.print(`data: regenerated ${file} and removed the ${kinds[index] ?? ''} entry of data.lock.json`)
+    }
+  }
   const step = await runDataStep(ctx, project)
   if (reported(ctx, step.diagnostics)) return 1
   for (const file of step.written) ctx.print(`data: wrote ${file}`)

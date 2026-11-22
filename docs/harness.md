@@ -62,10 +62,11 @@ A row is one JSON object per line:
 Every command that trains runs the data step first:
 
 1. Generate. Each `generate.<set>` is `(random) => rows`, seeded from `data.seed`. It runs only when the set's folder holds no file, and never rewrites a file, so an existing test set is never touched. Each generator is optional. Before `promote --seal`, remove `generate.test` (`SEAL_GENERATOR_FOUND`): with it and the seed, anyone could rebuild the sealed rows.
-2. Check. The section 7 checks: every set exists and meets `minSize`, rows fit the head, no example is in two sets after normalising case and whitespace, no `group` or `vocab` word is shared by sets, and every file matches its hash in `data.lock.json`. Each failure names files and counts, never examples.
-3. Record. A set without an entry in `data.lock.json` gets one once every check passes.
+2. Compare. The train and dev generators run again in memory, and a generated file that is not what its generator writes now is `DATA_GENERATOR_CHANGED`, so an edited generator is never silently ignored. Accept the edit with `loop --regenerate train`, `dev` or `train,dev`: it rewrites those files and drops their lock entries, which the data step records again. The test generator is never run again. `doctor` runs no generator and skips this check.
+3. Check. The section 7 checks: every set exists and meets `minSize`, rows fit the head, no example is in two sets after normalising case and whitespace, no `group` or `vocab` word is shared by sets, and every file matches its hash in `data.lock.json`. Each failure names files and counts, never examples.
+4. Record. A set without an entry in `data.lock.json` gets one once every check passes.
 
-The lock is never rewritten. To accept a changed file, delete that set's entry by hand and rerun `loop`; the change then shows in the diff.
+The lock is never rewritten, except that `loop --regenerate` drops the entries of the sets it rewrites. To accept a changed file you wrote by hand, delete that set's entry by hand and rerun `loop`; the change then shows in the diff.
 
 Split by group, not by row: if dev and test hold sentences from the frames train learned, a model that memorised the frames scores well and generalises to nothing. Give each set its own groups, and its own `vocab` when the model must handle words it never saw.
 
@@ -112,7 +113,7 @@ The reference is `expect` when the row has one, else `decode(gold, input)`. The 
 }
 ```
 
-`idea` is `--log`, `status` is `kept` or `dropped` from `--status` or a later `loop --mark` (null until then), `definition` the model's hash, `devScore` the mean over dev sets, `devSpread` the best minus the worst seed's dev score. The key list is closed and any key matching `/test/i` is refused, so a try never carries a test score.
+`idea` is `--log`, `status` is `kept` or `dropped` from `--status` or a later `loop --mark` (null until then), `definition` the model's hash, `devScore` the mean over dev sets, `devSpread` the best minus the worst seed's dev score, `dirty` whether the git working tree had uncommitted changes (the harness's own `tries.jsonl` and `reads.jsonl` do not count). A line that is not a tries row, such as half a line a killed `loop` left, stops `loop` and `loop --mark` with `PROJECT_STATE_INVALID`; so does a `.gpu-engine/candidate.json` that does not parse, which the next `loop` replaces. The key list is closed and any key matching `/test/i` is refused, so a try never carries a test score.
 
 ## Gate
 
@@ -139,15 +140,17 @@ The test set leaves `promote` as per-set aggregates only. Every string it prints
 
 `gpu-engine promote --verify` is the CI gate. It reads no test data. It checks the level 1 scan, the data checks and hashes against the report, the model file's hash, the weights file, a fresh dev score against the report's dev table, `gate.json`, the budgets and dev floors, the read count in `reads.jsonl`, and that `MODEL_CARD.md`, `RESULTS.md` and `src/weights.ts` regenerate byte-identical. Any difference exits 1 with its code (`VERIFY_*`, `DATA_HASH_CHANGED`, `WEIGHTS_DEFINITION_MISMATCH`, `GATE_FLOOR_FAILED`, the budget codes).
 
+After a promotion, a changed model file fails verify with `WEIGHTS_DEFINITION_MISMATCH` until the tuned model is promoted. That is expected while tuning: promote once when the tuning is done.
+
 Verify cannot re-measure test scores without a read, so it checks that the report, `gate.json` and the generated files agree on them. An edit to all of them together shows only in the repository history.
 
 ## Doctor
 
-`gpu-engine doctor` runs every check that needs no training and no test read: the model and eval files load with their definition checks, the level 1 scan, the data checks with a digest of the test set, `gate.json`, the promoted weights against the byte budget, the report against the package, the ship checks when `dist/` exists, and the level 3 checks when sealed. It prints each finding with its code, why and fix, a `pass` or `note` line for every clean check, and exits 1 on any finding. It writes no data and runs no function the package supplies. A fresh package from `new` passes.
+`gpu-engine doctor` runs every check that needs no training and no test read: the model and eval files load with their definition checks, the level 1 scan, the data checks with a digest of the test set, `gate.json`, the promoted weights against the byte budget, the report against the package, the ship checks when `dist/` exists, and the level 3 checks when sealed. It prints each finding with its code, why and fix, a `pass` or `note` line for every clean check, and exits 1 on any finding. It writes no data and runs no function the package supplies. A fresh package from `new` passes. A model file changed after the promotion is a note, not a finding: it is the normal state while tuning, and the note says that `promote --verify` fails until you promote once.
 
 ## Inspect
 
-`gpu-engine inspect "<text>"` shows what the model does with one input: the tokens with offsets, the feature rows of each token, the weights file it runs and the definition hash that file carries, the raw logits, the head output and the decoded result, the backend and the reason it was chosen. It runs the promoted weights, else the last candidate. It never touches the test set.
+`gpu-engine inspect "<text>"` shows what the model does with one input: the tokens with offsets, the feature rows of each token, the weights file it runs and the definition hash that file carries, the raw logits, the head output and the decoded result, the backend and the reason it was chosen. It runs the weights trained from the model file as it is now: the last candidate when it was, else the promoted weights, with a note saying which and why. When neither was, it exits 1 with `WEIGHTS_DEFINITION_MISMATCH`. A `retrieve` table is checked by the data step's rules (`DATA_SET_MISSING`, `DATA_ROW_INVALID`). It never touches the test set.
 
 ## Parity
 

@@ -70,7 +70,7 @@ Fix: Upgrade gpu-engine, or re-export the weights with the format version this r
 
 Why: The definition hash or a tensor shape in the file does not match the definition the file carries.
 
-Fix: Re-export the weights from the same definition, or run `gpu-engine promote` again to write a fresh file.
+Fix: Load weights trained from this definition. In a model package a changed model file is expected while tuning: run `gpu-engine loop` to train a candidate from it, and promote once when the tuning is done, not after every try.
 
 ## Runtime, returned by `run`
 
@@ -130,6 +130,18 @@ Why: The model or eval file does not default-export the result of `defineModel` 
 
 Fix: Write `export default defineModel({ ... })` in the model file and `export default defineEval({ ... })` in the eval file.
 
+### PROJECT_IMPORT_FAILED
+
+Why: The model or eval file threw while it was imported: a syntax error, a missing import, or code at the top level that fails.
+
+Fix: Run `node <file>` to see the full error, fix the file, then run the command again.
+
+### PROJECT_STATE_INVALID
+
+Why: A file the harness keeps for itself, `tries.jsonl` or `.gpu-engine/candidate.json`, does not parse or has another shape: a line a killed `loop` left half-written, a hand edit, or a file written by an older version.
+
+Fix: For `tries.jsonl`, restore it from git or delete the broken line; the harness only appends to it. For `.gpu-engine/candidate.json`, run `gpu-engine loop` to write a fresh candidate.
+
 ## Data and the sealed test set
 
 ### DATA_ROW_INVALID
@@ -179,6 +191,12 @@ Fix: Split the vocabulary so each word belongs to one set, or drop the word from
 Why: A data file no longer matches the hash recorded in `data.lock.json`.
 
 Fix: Restore the file. If the change is intended, delete that set from `data.lock.json` by hand and rerun to record the new hash.
+
+### DATA_GENERATOR_CHANGED
+
+Why: A train or dev generator no longer writes the file it wrote before. Generators only run into an empty folder, so without this check `loop` would keep training on the old rows and ignore the edit.
+
+Fix: Run `gpu-engine loop --regenerate train` (or `dev`, or `train,dev`) to rewrite the file and its lock entry, or undo the generator change. The test set is never regenerated.
 
 ### DATA_TEST_READ
 

@@ -53,7 +53,7 @@ export const runtimeDiagnostics = {
   },
   WEIGHTS_DEFINITION_MISMATCH: {
     why: 'The definition hash or a tensor shape in the file does not match the definition the file carries.',
-    fix: 'Re-export the weights from the same definition, or run `gpu-engine promote` again to write a fresh file.',
+    fix: 'Load weights trained from this definition. In a model package a changed model file is expected while tuning: run `gpu-engine loop` to train a candidate from it, and promote once when the tuning is done, not after every try.',
   },
   RUN_BACKEND_UNAVAILABLE: {
     why: 'The requested backend cannot run here: WebGPU is missing or no adapter was found.',

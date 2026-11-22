@@ -4,18 +4,18 @@
 
 Exit codes: 0 when the command did what it says, 1 on any finding or failure. Every failure prints its diagnostic code with a why and a fix ([diagnostics.md](./diagnostics.md)). An unknown command is `CLI_COMMAND_UNKNOWN`; an unknown flag, a missing value, a missing argument, a flag given twice, or a flag the command would ignore or cannot combine is `CLI_FLAG_INVALID`, and nothing runs. Flags take their value as the next argument or after `=`, such as `--head=tag`.
 
-| Command            | Reads the test set | Writes                                                                                                                                                        |
-| ------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `new`              | no                 | a new package folder                                                                                                                                          |
-| `loop`             | no (digest only)   | missing data sets, `data.lock.json` entries, `.gpu-engine/`, one `tries.jsonl` row, the digest row in `reads.jsonl`                                           |
-| `loop --fail`      | no (digest only)   | what the data step writes, the digest row in `reads.jsonl`; no try                                                                                            |
-| `loop --mark`      | no                 | the `status` of the last row of `tries.jsonl`                                                                                                                 |
-| `promote`          | yes, once, counted | the digest and `examples` rows in `reads.jsonl`, pass or fail; on a pass weights, `src/weights.ts`, `gate.json`, `report.json`, `MODEL_CARD.md`, `RESULTS.md` |
-| `promote --verify` | no (digest only)   | nothing but the digest row in `reads.jsonl`                                                                                                                   |
-| `promote --seal`   | no (digest only)   | sealed test files, the key file outside the tree, lock, `gate.json`, a promote workflow, two digest rows in `reads.jsonl`                                     |
-| `parity`           | no                 | `parity.json`, `MODEL_CARD.md`                                                                                                                                |
-| `inspect`          | no                 | nothing                                                                                                                                                       |
-| `doctor`           | no (digest only)   | nothing but the digest row in `reads.jsonl`                                                                                                                   |
+| Command            | Reads the test set | Writes                                                                                                                                                             |
+| ------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `new`              | no                 | a new package folder                                                                                                                                               |
+| `loop`             | no (digest only)   | missing data sets (`--regenerate`: the named train or dev files), `data.lock.json` entries, `.gpu-engine/`, one `tries.jsonl` row, the digest row in `reads.jsonl` |
+| `loop --fail`      | no (digest only)   | what the data step writes, the digest row in `reads.jsonl`; no try                                                                                                 |
+| `loop --mark`      | no                 | the `status` of the last row of `tries.jsonl`                                                                                                                      |
+| `promote`          | yes, once, counted | the digest and `examples` rows in `reads.jsonl`, pass or fail; on a pass weights, `src/weights.ts`, `gate.json`, `report.json`, `MODEL_CARD.md`, `RESULTS.md`      |
+| `promote --verify` | no (digest only)   | nothing but the digest row in `reads.jsonl`                                                                                                                        |
+| `promote --seal`   | no (digest only)   | sealed test files, the key file outside the tree, lock, `gate.json`, a promote workflow, two digest rows in `reads.jsonl`                                          |
+| `parity`           | no                 | `parity.json`, `MODEL_CARD.md`                                                                                                                                     |
+| `inspect`          | no                 | nothing                                                                                                                                                            |
+| `doctor`           | no (digest only)   | nothing but the digest row in `reads.jsonl`                                                                                                                        |
 
 A digest returns hashes, counts and fingerprints of the test set, never its text ([sealed-test-set.md](./sealed-test-set.md)).
 
@@ -37,23 +37,24 @@ The name must match `^[a-z][a-z0-9-]{0,63}$` (`NEW_NAME_INVALID`). It never over
 ## loop
 
 ```sh
-gpu-engine loop [--log "<idea>"] [--status kept|dropped] [--dir <path>]
+gpu-engine loop [--log "<idea>"] [--status kept|dropped] [--regenerate train|dev|train,dev] [--dir <path>]
 gpu-engine loop --fail [--set <name>] [--dir <path>]
 gpu-engine loop --mark kept|dropped [--dir <path>]
 ```
 
 One try: level 1 scan, data step, training, dev table with baselines and oracle, gate lines, candidate in `.gpu-engine/`, one row in `tries.jsonl`. Exit 1 when a check or a gate line fails.
 
-| Flag       | Value               | What it does                                                   |
-| ---------- | ------------------- | -------------------------------------------------------------- |
-| `--log`    | the idea, quoted    | What this try changes, written to the try's `idea`             |
-| `--status` | `kept` or `dropped` | Marks this try before it runs; `--mark` records it after       |
-| `--fail`   |                     | Train nothing; list every dev example the candidate gets wrong |
-| `--set`    | a dev set name      | With `--fail`, only that dev set                               |
-| `--mark`   | `kept` or `dropped` | Train nothing; record the decision on the last try, once       |
-| `--dir`    | a path              | The model package folder                                       |
+| Flag           | Value                         | What it does                                                                                                          |
+| -------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `--log`        | the idea, quoted              | What this try changes, written to the try's `idea`                                                                    |
+| `--status`     | `kept` or `dropped`           | Marks this try before it runs; `--mark` records it after                                                              |
+| `--regenerate` | `train`, `dev` or `train,dev` | Rewrite those generated files from their generators and drop their lock entries, then run the try; never the test set |
+| `--fail`       |                               | Train nothing; list every dev example the candidate gets wrong                                                        |
+| `--set`        | a dev set name                | With `--fail`, only that dev set                                                                                      |
+| `--mark`       | `kept` or `dropped`           | Train nothing; record the decision on the last try, once                                                              |
+| `--dir`        | a path                        | The model package folder                                                                                              |
 
-`--set` needs `--fail`. `--fail` takes neither `--log` nor `--status`, since it appends no try. `--mark` takes no other flag but `--dir`.
+`--set` needs `--fail`. `--fail` takes neither `--log`, `--status` nor `--regenerate`, since it appends no try. `--mark` takes no other flag but `--dir`.
 
 ## promote
 
@@ -90,7 +91,7 @@ Compares the promoted weights on the trainer's forward pass, the CPU runtime and
 gpu-engine inspect "<text>" [--dir <path>]
 ```
 
-Tokens, feature rows, the weights file and the definition hash it carries, raw logits, head output, decoded result, backend and reason for one input, on the promoted weights or else the last candidate. Every flag is off. Flags: `--dir`.
+Tokens, feature rows, the weights file and the definition hash it carries, raw logits, head output, decoded result, backend and reason for one input, on the weights trained from the model file as it is now: the last candidate when it was, else the promoted weights. Every flag is off. Flags: `--dir`.
 
 ## doctor
 

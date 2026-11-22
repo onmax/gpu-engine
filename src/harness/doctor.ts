@@ -200,10 +200,13 @@ async function checkReport(project: Project, inputs: ReportInputs, result: Docto
   }
   const before = findings.length
 
+  // A model changed after the promotion is the normal state while tuning: a note, so doctor never pushes a promote.
   const definition = planOf(project.model).hash
-  if (definition !== report.definition) {
-    const message = `the model file hashes to ${definition}; ${REPORT_FILE} was promoted from ${report.definition}`
-    findings.push(diagnostic('WEIGHTS_DEFINITION_MISMATCH', message, { file: REPORT_FILE }))
+  const tuning = definition !== report.definition
+  if (tuning) {
+    lines.push(
+      `note  ${REPORT_FILE}: the model file hashes to ${definition}, the promotion was from ${report.definition}; expected while tuning. \`promote --verify\` (CI) fails with WEIGHTS_DEFINITION_MISMATCH until you promote once when the tuning is done`,
+    )
   }
 
   const path = weightsPath(report.name)
@@ -238,10 +241,9 @@ async function checkReport(project: Project, inputs: ReportInputs, result: Docto
   const parityText = await readOptionalText(join(project.dir, PARITY_FILE))
   const parsed = parityText === undefined ? null : parseParity(parityText)
   const parity = parsed !== null && parsed.weights === report.weights.sha256 ? parsed : null
-  const expected: [string, string][] = [
-    [MODEL_CARD_FILE, renderModelCard(report, parity, project.model)],
-    [RESULTS_FILE, renderResults(report)],
-  ]
+  // The model card renders parts of the model file, so it is compared only while the model is the promoted one.
+  const expected: [string, string][] = [[RESULTS_FILE, renderResults(report)]]
+  if (!tuning) expected.unshift([MODEL_CARD_FILE, renderModelCard(report, parity, project.model)])
   if (bytes !== undefined) {
     expected.push([WEIGHTS_MODULE_FILE, renderWeightsModule(report.name, report.weights.sha256, bytes)])
   }
@@ -252,7 +254,7 @@ async function checkReport(project: Project, inputs: ReportInputs, result: Docto
 
   if (findings.length === before) {
     lines.push(
-      `pass  ${REPORT_FILE}: agrees with the model file, ${path}, ${LOCK_FILE}, ${GATE_FILE}, ${READS_FILE} and ${expected.map(([file]) => file).join(', ')}`,
+      `pass  ${REPORT_FILE}: agrees with ${tuning ? '' : 'the model file, '}${path}, ${LOCK_FILE}, ${GATE_FILE}, ${READS_FILE} and ${expected.map(([file]) => file).join(', ')}`,
     )
   }
 }

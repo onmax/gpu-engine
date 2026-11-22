@@ -450,6 +450,33 @@ describe('generators', () => {
     expect((await runDataStep(context, project)).written).toEqual([])
   })
 
+  it('DATA_GENERATOR_CHANGED: a train or dev generator that no longer writes its file stops the data step', async () => {
+    const project = await generatedProject(3)
+    expect((await runDataStep(context, project)).diagnostics).toEqual([])
+    const lock = await readText(project, LOCK_FILE)
+    const { generate } = project.evaluation.data
+    const edited = {
+      ...project,
+      evaluation: {
+        ...project.evaluation,
+        data: {
+          ...project.evaluation.data,
+          generate: { ...generate, train: generator('train', 51), test: generator('test', 15) },
+        },
+      },
+    }
+    const step = await runDataStep(context, edited)
+    expect(step.diagnostics.map((entry) => [entry.code, entry.file])).toEqual([
+      ['DATA_GENERATOR_CHANGED', 'data/train/main.jsonl'],
+    ])
+    expect(step.diagnostics[0]?.message).toBe(
+      'data/train/main.jsonl is not what the train generator writes now (51 rows now, 50 in the file)',
+    )
+    expect(await readText(project, LOCK_FILE)).toBe(lock)
+    expect(await readText(project, 'data/train/main.jsonl')).toHaveLength((await setBytes(project))[0]?.length ?? 0)
+    expect((await checkData(context, edited)).filter((entry) => entry.code === 'DATA_GENERATOR_CHANGED')).toEqual([])
+  })
+
   it('never rewrite an existing test set: a folder with any file is left alone', async () => {
     const dir = await tempDir()
     await mkdir(join(dir, 'data/test'), { recursive: true })

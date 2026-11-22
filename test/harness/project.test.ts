@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
@@ -54,6 +54,22 @@ describe('loadProject', () => {
     )
     const evals = await tempPackage({ 'a.model.ts': '', 'a.eval.ts': '', 'b.eval.ts': '' })
     await expect(loadProject(evals)).rejects.toThrow('PROJECT_FILE_AMBIGUOUS: 2 *.eval.ts files')
+  })
+
+  it('reports PROJECT_IMPORT_FAILED with the file and message when a file throws while it is imported', async () => {
+    const model = await readFile(join(fixture, 'tag.model.ts'), 'utf8')
+    const dir = await tempPackage({ 'a.model.ts': model, 'a.eval.ts': "throw new Error('no eval today')\n" })
+    await expect(loadProject(dir)).rejects.toThrow(
+      `PROJECT_IMPORT_FAILED: ${join(dir, 'a.eval.ts')} threw while it was imported: no eval today`,
+    )
+    const syntax = await tempPackage({ 'a.model.ts': 'export default {\n', 'a.eval.ts': '' })
+    await expect(loadProject(syntax)).rejects.toThrow(`PROJECT_IMPORT_FAILED: ${join(syntax, 'a.model.ts')} threw`)
+  })
+
+  it('keeps the DEFINE_* code of a definition that defineModel refuses while the file is imported', async () => {
+    const model = (await readFile(join(fixture, 'tag.model.ts'), 'utf8')).replace('taps: 3', 'taps: 2')
+    const dir = await tempPackage({ 'a.model.ts': model, 'a.eval.ts': '' })
+    await expect(loadProject(dir)).rejects.toThrow('DEFINE_LAYER_SHAPE')
   })
 
   it('reports PROJECT_EXPORT_INVALID when a file has no definition as its default export', async () => {

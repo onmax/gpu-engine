@@ -69,30 +69,84 @@ export async function appendTry(project: Pick<Project, 'dir'>, row: TriesRow): P
   await appendFile(join(project.dir, TRIES_FILE), `${JSON.stringify(ordered)}\n`)
 }
 
+function isMissingFile(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
+}
+
+/** One parsed line of `tries.jsonl`: its 1-based line number and row. */
+interface TriesLine {
+  readonly line: number
+  readonly row: TriesRow
+}
+
+/** The row on one line of `tries.jsonl`, or why it is not one. */
+function triesRow(line: string): TriesRow | string {
+  let row: unknown
+  try {
+    row = JSON.parse(line)
+  } catch {
+    return 'it is not JSON'
+  }
+  try {
+    checkTriesRow(row)
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error)
+  }
+  return row.status === null || row.status === 'kept' || row.status === 'dropped'
+    ? row
+    : 'its status is not kept, dropped or null'
+}
+
+/** Parses `tries.jsonl` text. A line that is not a tries row, such as half a line a killed `loop` left, is `PROJECT_STATE_INVALID`. */
+export function parseTries(text: string): TriesLine[] {
+  const found: TriesLine[] = []
+  for (const [index, line] of text.split('\n').entries()) {
+    if (line.trim() === '') continue
+    const row = triesRow(line)
+    if (typeof row === 'string') {
+      const message = `line ${index + 1} of ${TRIES_FILE} is not a tries row: ${row}`
+      throw engineError('PROJECT_STATE_INVALID', message, { file: TRIES_FILE, line: index + 1 })
+    }
+    found.push({ line: index + 1, row })
+  }
+  return found
+}
+
+/** The rows of `tries.jsonl`, none when it does not exist, else `PROJECT_STATE_INVALID` at the first broken line. */
+export async function readTries(project: Pick<Project, 'dir'>): Promise<TriesRow[]> {
+  try {
+    return parseTries(await readFile(join(project.dir, TRIES_FILE), 'utf8')).map(({ row }) => row)
+  } catch (error) {
+    if (isMissingFile(error)) return []
+    throw error
+  }
+}
+
 /**
  * Sets the `status` of the last row of `tries.jsonl`, once: `CLI_FLAG_INVALID` when there is no row or the last row
- * already has a status, and the file is left as it was. Every other row and field keeps its bytes.
+ * already has a status, `PROJECT_STATE_INVALID` when a line is not a tries row, and the file is left as it was. Every
+ * other row and field keeps its bytes.
  */
 export async function markLastTry(project: Pick<Project, 'dir'>, status: 'kept' | 'dropped'): Promise<TriesRow> {
   const path = join(project.dir, TRIES_FILE)
+  const none = () =>
+    engineError('CLI_FLAG_INVALID', `--mark needs a try to mark, and ${TRIES_FILE} has none; run a try first`)
   let text: string
   try {
     text = await readFile(path, 'utf8')
-  } catch {
-    throw engineError('CLI_FLAG_INVALID', `--mark needs a try to mark, and ${TRIES_FILE} has none; run a try first`)
+  } catch (error) {
+    if (isMissingFile(error)) throw none()
+    throw error
   }
-  const lines = text.split('\n')
-  const last = lines.findLastIndex((line) => line.trim() !== '')
-  if (last === -1) {
-    throw engineError('CLI_FLAG_INVALID', `--mark needs a try to mark, and ${TRIES_FILE} has none; run a try first`)
-  }
-  const row: unknown = JSON.parse(lines[last] ?? '')
-  checkTriesRow(row)
+  const last = parseTries(text).at(-1)
+  if (last === undefined) throw none()
+  const { row } = last
   if (row.status !== null) {
     throw engineError('CLI_FLAG_INVALID', `the last try is already marked ${row.status}; --mark sets a status once`)
   }
   const marked: TriesRow = { ...row, status }
-  lines[last] = JSON.stringify(Object.fromEntries(TRIES_KEYS.map((key) => [key, marked[key]])))
+  const lines = text.split('\n')
+  lines[last.line - 1] = JSON.stringify(Object.fromEntries(TRIES_KEYS.map((key) => [key, marked[key]])))
   await writeFile(path, lines.join('\n'))
   return marked
 }

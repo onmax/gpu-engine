@@ -4,7 +4,6 @@
 
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import * as v from 'valibot'
 import { engineError, formatDiagnostic } from '../errors.ts'
 import { featurize, rowLayout } from '../kit/featurize.ts'
 import { definitionHash } from '../kit/plan.ts'
@@ -21,8 +20,7 @@ import type {
   TableRow,
   Token,
 } from '../types.ts'
-import { readDataFile, rowLines } from './io.ts'
-import { object, readJson } from './json.ts'
+import { readTableRows } from './dataset.ts'
 import { CANDIDATE_WEIGHTS } from './loop.ts'
 import { loadProject } from './project.ts'
 import { weightsPath } from './report.ts'
@@ -31,6 +29,8 @@ interface WeightsSource {
   readonly path: string
   readonly bytes: Uint8Array
   readonly promoted: boolean
+  /** Why this file runs, when it is not simply the promoted file. */
+  readonly note?: string
 }
 
 function isMissingFile(error: unknown): boolean {
@@ -46,37 +46,54 @@ async function readOptional(path: string): Promise<Uint8Array | undefined> {
   }
 }
 
-/** The promoted weights, else the candidate of the last `loop`, else `PROMOTE_CANDIDATE_MISSING`. */
-async function weightsSource(project: Project): Promise<WeightsSource> {
-  const promoted = weightsPath(project.model.name)
-  const bytes = await readOptional(join(project.dir, promoted))
-  if (bytes !== undefined) return { path: promoted, bytes, promoted: true }
-  const candidate = await readOptional(join(project.dir, CANDIDATE_WEIGHTS))
-  if (candidate !== undefined) return { path: CANDIDATE_WEIGHTS, bytes: candidate, promoted: false }
-  throw engineError(
-    'PROMOTE_CANDIDATE_MISSING',
-    `nothing is promoted (${promoted} does not exist) and there is no candidate (${CANDIDATE_WEIGHTS})`,
-  )
+/** The definition hash a weights file carries, or `undefined` when the file does not decode. */
+function carriedHash(bytes: Uint8Array): string | undefined {
+  try {
+    return decodeWeights(bytes).hash
+  } catch {
+    return undefined
+  }
 }
 
-const tableRow: v.GenericSchema<unknown, TableRow> = object({ id: v.string(), text: v.string() })
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.byteLength === b.byteLength && a.every((byte, index) => byte === b[index])
+}
 
-/** The `{ id, text }` rows of a retrieve model's table, or `undefined` for other heads. */
-async function readTable(project: Project): Promise<TableRow[] | undefined> {
-  const path = project.evaluation.table
-  if (project.model.head.kind !== 'retrieve' || path === undefined) return undefined
-  const table: TableRow[] = []
-  for (const { line, text } of rowLines(await readDataFile(project, path))) {
-    const row = readJson(tableRow, text)
-    if (!row.ok) {
-      throw engineError('DATA_ROW_INVALID', `${path}:${line} is not a JSON { id, text } table row`, {
-        file: path,
-        line,
-      })
+/**
+ * The weights that belong to the model file: the candidate of the last `loop` when it was trained from it, else the
+ * promoted file when that one was. When neither was, the candidate, else the promoted file, so the run reports
+ * `WEIGHTS_DEFINITION_MISMATCH`. Without either, `PROMOTE_CANDIDATE_MISSING`.
+ */
+async function weightsSource(project: Project): Promise<WeightsSource> {
+  const own = definitionHash(project.model)
+  const promotedPath = weightsPath(project.model.name)
+  const promoted = await readOptional(join(project.dir, promotedPath))
+  const candidate = await readOptional(join(project.dir, CANDIDATE_WEIGHTS))
+  const loopNote = 'running the candidate of the last `gpu-engine loop`'
+  if (candidate !== undefined && carriedHash(candidate) === own) {
+    if (promoted !== undefined && sameBytes(candidate, promoted)) {
+      return { path: promotedPath, bytes: promoted, promoted: true }
     }
-    table.push(row.value)
+    let note = `nothing is promoted (${promotedPath} does not exist); ${loopNote}`
+    if (promoted !== undefined) {
+      note =
+        carriedHash(promoted) === own
+          ? `${loopNote}, not the promoted ${promotedPath}`
+          : `${promotedPath} was promoted from another model definition; ${loopNote}, trained from the model file`
+    }
+    return { path: CANDIDATE_WEIGHTS, bytes: candidate, promoted: false, note }
   }
-  return table
+  if (promoted !== undefined && (carriedHash(promoted) === own || candidate === undefined)) {
+    return { path: promotedPath, bytes: promoted, promoted: true }
+  }
+  if (candidate !== undefined) {
+    const note = promoted === undefined ? `nothing is promoted (${promotedPath} does not exist); ${loopNote}` : loopNote
+    return { path: CANDIDATE_WEIGHTS, bytes: candidate, promoted: false, note }
+  }
+  throw engineError(
+    'PROMOTE_CANDIDATE_MISSING',
+    `nothing is promoted (${promotedPath} does not exist) and there is no candidate (${CANDIDATE_WEIGHTS})`,
+  )
 }
 
 const quote = (text: string) => JSON.stringify(text)
@@ -162,13 +179,9 @@ function rawLines(
 
 /** The definition hash the weights file carries, and the model file's when the two differ. None for an unreadable file. */
 function definitionLine(bytes: Uint8Array, definition: ModelDefinition): string | undefined {
-  let carried: string
-  try {
-    carried = decodeWeights(bytes).hash
-  } catch {
-    // loadModel reports the same file with its diagnostic.
-    return undefined
-  }
+  // An unreadable file: loadModel reports it with its diagnostic.
+  const carried = carriedHash(bytes)
+  if (carried === undefined) return undefined
   const own = definitionHash(definition)
   return carried === own ? `definition: ${carried}` : `definition: ${carried}; the model file hashes to ${own}`
 }
@@ -189,16 +202,12 @@ export async function runInspect(ctx: CommandContext): Promise<number> {
   for (const line of featureLines(definition, tokens, rows)) ctx.print(line)
 
   const source = await weightsSource(project)
-  if (source.promoted) ctx.print(`weights: ${source.path} (promoted, ${source.bytes.byteLength} bytes)`)
-  else {
-    ctx.print(`weights: ${source.path} (${source.bytes.byteLength} bytes)`)
-    ctx.print(
-      `note: nothing is promoted (${weightsPath(definition.name)} does not exist); running the candidate of the last \`gpu-engine loop\``,
-    )
-  }
+  const kind = source.promoted ? 'promoted, ' : ''
+  ctx.print(`weights: ${source.path} (${kind}${source.bytes.byteLength} bytes)`)
+  if (source.note !== undefined) ctx.print(`note: ${source.note}`)
   const hashLine = definitionLine(source.bytes, definition)
   if (hashLine !== undefined) ctx.print(hashLine)
-  const table = await readTable(project)
+  const table = await readTableRows(project)
   const model = await loadModel(source.bytes, {
     backend: 'auto',
     definition,

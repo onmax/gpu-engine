@@ -150,6 +150,7 @@ const cases: [DiagnosticCode, Base, (dir: string) => Promise<void>][] = [
   ['PROJECT_FILE_MISSING', 'fixture', (dir) => rm(join(dir, model))],
   ['PROJECT_FILE_AMBIGUOUS', 'fixture', (dir) => cp(join(dir, model), join(dir, 'other.model.ts'))],
   ['PROJECT_EXPORT_INVALID', 'fixture', (dir) => writeFile(join(dir, model), 'export default 1\n')],
+  ['PROJECT_IMPORT_FAILED', 'fixture', (dir) => writeFile(join(dir, evaluation), "throw new Error('broken')\n")],
   [
     'DEFINE_NET_ORDER',
     'fixture',
@@ -206,12 +207,6 @@ const cases: [DiagnosticCode, Base, (dir: string) => Promise<void>][] = [
   ['GATE_FILE_INVALID', 'fixture', (dir) => writeFile(join(dir, 'gate.json'), '{\n')],
   ['BUDGET_BYTES_EXCEEDED', 'promoted', (dir) => edit(join(dir, model), 'brotliBytes: 4_000', 'brotliBytes: 100')],
   ['VERIFY_REPORT_INVALID', 'promoted', (dir) => writeFile(join(dir, 'report.json'), '{}\n')],
-  [
-    'WEIGHTS_DEFINITION_MISMATCH',
-    'promoted',
-    (dir) =>
-      edit(join(dir, model), "l.dense({ size: 8, activation: 'relu' })", "l.dense({ size: 6, activation: 'relu' })"),
-  ],
   [
     'VERIFY_WEIGHTS_CHANGED',
     'promoted',
@@ -278,6 +273,22 @@ describe('gpu-engine doctor', () => {
     expect(result.err).toMatch(new RegExp(`^${code}\\b.*\\n {2}why: ${escape(why)}\\n {2}fix: ${escape(fix)}$`, 'mu'))
     expect(result.out.split('\n').at(-1)).toMatch(/^doctor: \d+ findings?$/u)
     expect(found(examples.all, `${result.out}\n${result.err}`)).toEqual([])
+  })
+
+  it('notes a model file changed after promotion instead of reporting it, so tuning never pushes a promote', async () => {
+    const dir = await copyOf(promoted)
+    await edit(join(dir, model), "l.dense({ size: 8, activation: 'relu' })", "l.dense({ size: 6, activation: 'relu' })")
+    const { code, out, err } = await cli(dir, 'doctor')
+    expect(err).toBe('')
+    expect(code).toBe(0)
+    const { definition } = JSON.parse(await readFile(join(dir, 'report.json'), 'utf8'))
+    expect(out).toMatch(
+      new RegExp(
+        `^note {2}report\\.json: the model file hashes to [0-9a-f]{16}, the promotion was from ${definition}; expected while tuning\\. \`promote --verify\` \\(CI\\) fails with WEIGHTS_DEFINITION_MISMATCH until you promote once when the tuning is done$`,
+        'mu',
+      ),
+    )
+    expect(out.split('\n').at(-1)).toBe('doctor: pass')
   })
 
   it('passes on a fresh package with empty data folders and generators, and writes no data and no lock', async () => {
