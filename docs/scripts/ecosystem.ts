@@ -78,13 +78,29 @@ const orNull =
     value === null || check(value)
 const isCount = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0
 const isoDateTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/
-const isDate = (value: unknown): value is string =>
-  typeof value === 'string' && isoDateTime.test(value) && !Number.isNaN(Date.parse(value))
+/** An ISO 8601 date-time that names a real calendar date and time: `2026-02-30T08:00:00Z` fails. */
+const isDate = (value: unknown): value is string => {
+  if (typeof value !== 'string' || !isoDateTime.test(value) || Number.isNaN(Date.parse(value))) return false
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(value)
+  if (!match) return false
+  const part = (index: number) => Number(match[index] ?? 0)
+  const [year, month, day, hour, minute, second] = [part(1), part(2), part(3), part(4), part(5), part(6)]
+  const date = new Date(Date.UTC(year, month - 1, day))
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day &&
+    hour < 24 &&
+    minute < 60 &&
+    second < 60
+  )
+}
 const isHttps = (value: unknown): value is string => typeof value === 'string' && /^https:\/\/[^\s]+$/.test(value)
 const namesGithub = (value: unknown) => typeof value === 'string' && /github\.com/i.test(value)
-/** An https URL off github.com that is safe as a Markdown link destination. */
+/** An absolute https URL, written with `https://`, off github.com and safe as a Markdown link destination. */
 const isHomepage = (value: unknown): value is string => {
-  if (typeof value !== 'string' || /[\s()<>\\]/.test(value) || !URL.canParse(value)) return false
+  if (typeof value !== 'string' || !value.startsWith('https://') || /[\s()<>\\]/.test(value)) return false
+  if (!URL.canParse(value)) return false
   const url = new URL(value)
   const host = url.hostname.replace(/\.$/, '')
   return url.protocol === 'https:' && host !== 'github.com' && !host.endsWith('.github.com')

@@ -65,9 +65,14 @@ function activity(project: Project): string | null {
   return sentence(parts)
 }
 
+/** The parsed absolute URL, with `&` written as `&amp;` so Markdown never decodes an entity in the query. */
+function destination(homepage: string): string {
+  return new URL(homepage).href.replaceAll('&', '&amp;')
+}
+
 function links(project: Project): string | null {
   const out: string[] = []
-  if (project.homepage) out.push(`[demo](${project.homepage})`)
+  if (project.homepage) out.push(`[demo](${destination(project.homepage)})`)
   if (project.npm) out.push(`[npm](https://www.npmjs.com/package/${project.npm})`)
   return out.length > 0 ? out.join(', ') : null
 }

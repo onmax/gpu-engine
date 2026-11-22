@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { renderHtml } from '@comark/html'
 import { expect, test } from 'vitest'
 import { escapeText, renderEcosystem } from '../scripts/ecosystem-page.ts'
 import { droppedMessage, entryProblems, parseEcosystem, type Project, serialize, sync } from '../scripts/ecosystem.ts'
@@ -160,6 +161,9 @@ test('a homepage must be https, off github.com in any case or subdomain, and saf
     'https://example.com/<a>',
     'https://example.com/a\\b',
     'https://',
+    'https:example.org',
+    'https:/example.org',
+    'HTTPS://example.org',
   ])
     expect(entryProblems({ ...good, homepage }), homepage).not.toEqual([])
   for (const homepage of ['https://user.github.io/app/', 'https://example.com', 'https://example.com/a?b=c#d'])
@@ -263,7 +267,7 @@ test('each category is a list of two-line entries, with no table and no n/a', ()
   expect(page).toContain(
     [
       '- **gpu-time** `arikchakma/gpu-time`: Parses English dates, times and recurrence rules into structured values, on CPU or WebGPU.\\',
-      '  41K params, 30.7 kB int6, WebGPU and CPU. 217 stars, last push 2026-11-19. [demo](https://gpu-time.example.dev), [npm](https://www.npmjs.com/package/gpu-time)',
+      '  41K params, 30.7 kB int6, WebGPU and CPU. 217 stars, last push 2026-11-19. [demo](https://gpu-time.example.dev/), [npm](https://www.npmjs.com/package/gpu-time)',
     ].join('\n'),
   )
   expect(page).toContain('\n  98K params, 73.5 kB int6, WebGPU and CPU. 1.2K stars, last push 2026-11-18.\n')
@@ -288,7 +292,7 @@ test('unknown facts are left out of an entry', () => {
 
 test('the page links homepages and npm pages, groups by category and lists integrations', () => {
   for (const project of synced.ecosystem.projects) {
-    if (project.homepage) expect(page).toContain(`[demo](${project.homepage})`)
+    if (project.homepage) expect(page).toContain(`[demo](${new URL(project.homepage).href})`)
     if (project.npm) expect(page).toContain(`[npm](https://www.npmjs.com/package/${project.npm})`)
   }
   expect(page).toMatch(/^## Code models$/m)
@@ -308,4 +312,31 @@ test('the page has search frontmatter, a data-driven intro and the refresh date'
   )
   // No en or em dash (U+2013, U+2014) on the page.
   for (const dash of [0x2013, 0x2014]) expect(page).not.toContain(String.fromCharCode(dash))
+})
+
+test('a homepage renders through the docs Markdown parser as its absolute URL with the query intact', async () => {
+  const good = fixture.projects.find((project) => project.kind === 'model' && project.homepage !== null)
+  if (!good) throw new Error('the fixture needs a model with a homepage')
+  const base = synced.ecosystem.projects.find((project) => project.kind === 'model')
+  if (!base) throw new Error('the fixture needs a model')
+  for (const homepage of ['https://example.org', 'https://example.org/app?a=1&copy=2&lt=3#top']) {
+    const project: Project = { ...base, homepage, npm: null }
+    const html = await renderHtml(renderEcosystem({ refreshedAt: fixture.refreshedAt, projects: [project] }))
+    const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map((match) => (match[1] ?? '').replaceAll('&amp;', '&'))
+    expect(hrefs).toContain(new URL(homepage).href)
+  }
+})
+
+test('a date-time must name a real calendar date and time', () => {
+  for (const refreshedAt of [
+    '2026-02-30T08:00:00Z',
+    '2026-13-01T08:00:00Z',
+    '2026-11-31T08:00:00Z',
+    '2026-11-22T24:00:00Z',
+    '2026-11-22T10:60:00Z',
+    '2026-11-22T10:00:60Z',
+  ])
+    expect(() => sync({ ...fixture, refreshedAt }, banned), refreshedAt).toThrow(/ISO 8601/)
+  for (const refreshedAt of ['2028-02-29T08:00:00Z', '2026-11-22T23:59:59.999+05:30'])
+    expect(sync({ ...fixture, refreshedAt }, banned).ecosystem.refreshedAt).toBe(refreshedAt)
 })
