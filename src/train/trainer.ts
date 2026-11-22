@@ -316,12 +316,16 @@ async function runSeed(context: RunContext, seed: number, deadline: number): Pro
   let stoppedBy: SeedRun['stoppedBy'] = 'epochs'
 
   const checkpoint = async (): Promise<void> => {
+    // Weights past a divergence are never scored, quantized or kept: they cannot be written to a file, so `last`
+    // stays the last checkpoint with finite weights.
+    if (!allFinite(master)) {
+      divergedAt ??= step
+      return
+    }
     const weights = new Float32Array(modelPlan.size)
-    // Weights past a divergence are never scored or quantized: they cannot be written to a file.
-    const finite = allFinite(master)
-    if (quant === undefined || !finite) weights.set(master)
+    if (quant === undefined) weights.set(master)
     else quantizeInto(modelPlan, master, weights)
-    const dev = finite ? await context.score({ plan: modelPlan, weights: weights.slice() }) : Number.NEGATIVE_INFINITY
+    const dev = await context.score({ plan: modelPlan, weights: weights.slice() })
     if (dev === Number.NEGATIVE_INFINITY) divergedAt ??= step
     if (typeof dev !== 'number' || Number.isNaN(dev)) {
       throw new TypeError(`the dev scorer returned ${String(dev)} at step ${step}, expected a number`)
@@ -368,8 +372,7 @@ async function runSeed(context: RunContext, seed: number, deadline: number): Pro
     await checkpoint()
   }
   if (last?.step !== step) await checkpoint()
-  if (best === undefined || last === undefined) throw new Error('a run ends with a scored checkpoint')
-  if (best.dev === Number.NEGATIVE_INFINITY) {
+  if (best === undefined || last === undefined || best.dev === Number.NEGATIVE_INFINITY) {
     throw engineError(
       'TRAIN_DIVERGED',
       `seed ${seed}: the loss stopped being finite at step ${divergedAt ?? step}, and no checkpoint of the seed has finite weights and a finite dev score`,
