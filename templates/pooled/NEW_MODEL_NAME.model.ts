@@ -3,7 +3,7 @@ import { defineModel, features as f, heads as h, int6, layers as l } from 'gpu-e
 
 export default defineModel({
   name: 'NEW_MODEL_NAME',
-  input: f.tokens({ max: 12, rows: [f.shape(), f.hash({ buckets: 256, k: 2 })] }),
+  input: f.tokens({ max: 16, rows: [f.shape(), f.hash({ buckets: 256, k: 2 })] }),
   net: [l.embed({ size: 12 }), l.conv({ taps: 3 }), l.dense({ size: 12, activation: 'relu' })],
   head: h.pooled({ labels: ['positive', 'negative'] }),
   quant: int6({ qatFrom: 0.7 }),

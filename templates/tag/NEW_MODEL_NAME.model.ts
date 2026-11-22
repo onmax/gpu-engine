@@ -4,7 +4,7 @@ import { defineModel, features as f, heads as h, int6, layers as l } from 'gpu-e
 export default defineModel({
   name: 'NEW_MODEL_NAME',
   input: f.tokens({ max: 16, rows: [f.shape(), f.hash({ buckets: 256, k: 2 })] }),
-  net: [l.embed({ size: 16 }), l.conv({ taps: 3 }), l.biScan({ size: 8 }), l.dense({ size: 16, activation: 'relu' })],
+  net: [l.embed({ size: 16 }), l.conv({ taps: 3 }), l.dense({ size: 16, activation: 'relu' })],
   head: h.tag({ labels: ['count', 'item', 'other'] }),
   quant: int6({ qatFrom: 0.7 }),
   budgets: { brotliBytes: 8_000, macsPerToken: 2_000 },

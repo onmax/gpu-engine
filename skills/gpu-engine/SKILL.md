@@ -64,7 +64,7 @@ Every `net` is an explicit list; there are no presets. Start from the row that m
 | A few numbers per input                            | 16    | `[l.embed({ size: 16 }), l.biScan({ size: 8 }), l.dense({ size: 16, activation: 'tanh' })]`                      | `h.pooled({ outputs: 2 })`       | 944           | 3902  |
 | Rank the rows of a table                           | 12    | `[l.embed({ size: 16 }), l.dense({ size: 16, activation: 'tanh' })]`                                             | `h.retrieve({ size: 16 })`       | 864           | 3840  |
 
-The `gpu-engine new` starters use the second (tag), third (pooled, 2 labels) and last (retrieve) rows; on their generated data each trains in under two seconds. Set `max` above the longest input you expect: tokens past it get no output.
+The `gpu-engine new` starters use the first (tag), third (pooled, 2 labels, `max` 16) and last (retrieve) rows. On their generated data each first `loop` trains three seeds in under five seconds and beats its rule baseline with room left: part of each starter's data needs the layer its row leaves out (`biScan` for tag and pooled, `conv` for retrieve), as its `SPEC.md` says. Set `max` above the longest input you expect: tokens past it get no output.
 
 ## Tuning
 

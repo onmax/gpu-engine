@@ -153,6 +153,31 @@ describe('gpu-engine new', () => {
     30_000,
   )
 
+  it.each(heads)(
+    'a fresh %s starter wins over its rule baseline with room to climb, its seed spread within gate noise',
+    async (head) => {
+      const work = await tempDir()
+      expect((await cli(work, 'new', 'demo', '--head', head)).code).toBe(0)
+      const dir = join(work, 'demo')
+      const loop = await cli(dir, 'loop', '--log', 'starter')
+      expect(loop.err).toBe('')
+      expect(loop.code).toBe(0)
+      const project = await loadProject(dir)
+      const candidate: {
+        readonly devSpread: number
+        readonly devBySeed: Readonly<Record<string, number>>
+        readonly dev: Readonly<Record<string, { readonly model: number; readonly baselines: Record<string, number> }>>
+      } = JSON.parse(await readFile(join(dir, '.gpu-engine/candidate.json'), 'utf8'))
+      expect(Object.keys(candidate.devBySeed).length).toBeGreaterThan(1)
+      expect(candidate.devSpread).toBeLessThanOrEqual(project.evaluation.gate.noise)
+      for (const { model, baselines } of Object.values(candidate.dev)) {
+        expect(model).toBeLessThanOrEqual(0.95)
+        for (const baseline of Object.values(baselines)) expect(model - baseline).toBeGreaterThanOrEqual(0.2)
+      }
+    },
+    60_000,
+  )
+
   it('the same name and head write the same files', async () => {
     expect(await renderPackage('demo', 'retrieve')).toEqual(await renderPackage('demo', 'retrieve'))
   })
