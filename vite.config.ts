@@ -8,11 +8,16 @@ export default defineConfig({
     semi: false,
     singleQuote: true,
     printWidth: 120,
+    // Nitro reads the site's Worker config with a JSON parser that rejects trailing commas.
+    overrides: [{ files: ['docs/wrangler.jsonc'], options: { trailingComma: 'none' } }],
   },
   lint: {
     plugins: ['eslint', 'typescript', 'unicorn', 'oxc', 'import', 'jsdoc', 'node', 'promise'],
     categories: { correctness: 'error', suspicious: 'error' },
     options: { typeAware: true, typeCheck: true },
+    // The docs site is a Nuxt app whose types come from its own build (`.nuxt/`), so the library's type-aware lint
+    // cannot check it. The site's own `pnpm typecheck`, `pnpm test` and `pnpm build` do.
+    ignorePatterns: ['docs/**'],
   },
   pack: {
     // Named entries: the runtime, the Node harness and the CLI executable (its source keeps the shebang).

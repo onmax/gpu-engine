@@ -61,10 +61,10 @@ Seeds 1, 2, 3, 4; the best checkpoint of seed 3 after 3600 steps; 25.6 s for all
 
 ## Parity
 
-Measured on 2026-11-21T18:37:46.886Z for weights SHA-256 `ce8b36f68c050c6e7465ab7c8d1a84adef4a4a0804aedb2aa9033f1da9595d5b`.
+Measured on 2026-11-22T13:29:56.285Z for weights SHA-256 `ce8b36f68c050c6e7465ab7c8d1a84adef4a4a0804aedb2aa9033f1da9595d5b`.
 
 - Trainer and CPU: identical (one forward pass).
-- CPU and WGSL on the WebGPU adapter `mesa software llvmpipe: Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)`, a software adapter (llvmpipe): largest logit difference 4.77e-6 (tolerance 1.00e-3), decoded results differ on 0 of 604 fixtures.
+- CPU and WGSL on the WebGPU adapter `mesa software llvmpipe: Mesa 26.0.8-1ubuntu0.3 (LLVM 21.1.8)`, a software adapter (llvmpipe): largest logit difference 4.77e-6 (tolerance 1.00e-3), decoded results differ on 0 of 604 fixtures.
 - Parity and speed figures here are from a software adapter (llvmpipe), not a GPU.
 - Real GPU: not run.
 - Real browser: not run.

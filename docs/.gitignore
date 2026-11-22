@@ -1,0 +1,13 @@
+node_modules
+.nuxt
+.output
+dist
+.data
+.vitehub
+.DS_Store
+*.log
+public/_playground/
+# Generated from layers.md and diagnostics.md by scripts/reference.ts
+content/docs/reference/layers.md
+content/docs/reference/diagnostics.md
+.wrangler

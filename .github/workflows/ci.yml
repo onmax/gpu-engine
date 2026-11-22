@@ -94,6 +94,26 @@ jobs:
             fi
           done
 
+  docs:
+    # The docs site in docs/, a private Nuxt app with its own lockfile (SPEC.md section 12, Docs site)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      # The site's examples against the library source
+      - run: pnpm typecheck
+      # Builds the library, writes the reference pages and the playground snapshot (declarations only), then the site
+      - run: pnpm build
+
   gate:
     # The gate in verify mode (SPEC.md section 6, Ship): in every example with a report.json, build it, then doctor (with
     # the ship checks) and promote --verify. The tag, pooled and retrieve examples must each have a report.json; other

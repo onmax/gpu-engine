@@ -791,7 +791,15 @@ API style rules:
 
 - `gpu-engine new` writes an `AGENTS.md` that points at the model's `SPEC.md`.
 - The npm package ships a skill (`skills/gpu-engine/SKILL.md`) and its docs as Markdown.
-- The package ships `llms.txt` at its root, an index of the docs for agents. There is no docs site.
+- The package ships `llms.txt` at its root, an index of the docs for agents.
+
+### Docs site
+
+- The site lives in `docs/`, a private Nuxt app with its own `package.json` and lockfile, outside the pnpm workspace and the published package. The package ships the library docs, `docs/*.md` and `docs/measurements/`, and nothing else from `docs/`.
+- It is published at `https://gpu-engine.dev` on every push to `main`. Canonical links, the sitemap, `llms.txt` and the raw Markdown pages use that origin.
+- `docs/layers.md` and `docs/diagnostics.md` stay the library's references. The site writes its Layers and Diagnostics pages from them at build time.
+- A page that describes behaviour that is not implemented says so and names its milestone from section 15.
+- The playground MUST NOT run `promote`, and MUST NOT list, open, export or print anything under `data/test/`. The site's examples MUST NOT contain files under `data/test/`.
 
 ### New
 

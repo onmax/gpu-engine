@@ -22,7 +22,8 @@
   },
   "files": [
     "dist",
-    "docs",
+    "docs/*.md",
+    "docs/measurements",
     "skills",
     "templates",
     "llms.txt",

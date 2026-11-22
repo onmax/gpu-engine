@@ -1,0 +1,35 @@
+trustPolicy: no-downgrade
+trustPolicyExclude:
+  # these 0.12.2 releases carry the same trusted-publisher record and provenance as 0.12.1,
+  # yet pnpm reports a trust downgrade for them
+  - comark-annotate@0.12.2
+  - comark-carousel@0.12.2
+  - comark-zoom@0.12.2
+
+allowBuilds:
+  esbuild: true
+  # wrangler's runtime; its postinstall checks the platform binary
+  workerd: true
+  # its postinstall picks a Vue 2 or 3 entry, and Vue 3 works without it
+  vue-demi: false
+
+# nuxt: @vite-hub/docs 0.4.1 needs Nuxt 5, which is only on the nightly channel. package.json pins the same build
+# as @vite-hub/docs uses.
+# @vite-hub/docs 0.4.1 and the ViteHub packages it installs were published on 2026-11-20
+minimumReleaseAgeExclude:
+  - '@vite-hub/auth@0.4.1'
+  - '@vite-hub/blob@0.4.1'
+  - '@vite-hub/comments@0.4.1'
+  - '@vite-hub/content@0.4.1'
+  - '@vite-hub/docs@0.4.1'
+  - '@vite-hub/env@0.4.1'
+  - '@vite-hub/forge@0.4.1'
+  - '@vite-hub/markdown-template@0.4.1'
+  - '@vite-hub/rate-limit@0.4.1'
+  - '@vite-hub/realtime@0.4.1'
+  - '@vite-hub/runtime@0.4.1'
+  - '@vite-hub/sandbox@0.4.1'
+  - '@vite-hub/source@0.4.1'
+  - '@vite-hub/ui@0.4.1'
+  - '@vite-hub/web-container@0.4.1'
+  - '@vite-hub/workspace@0.4.1'

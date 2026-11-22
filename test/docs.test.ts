@@ -13,14 +13,21 @@ import type { CanonicalDefinition, OpPlan } from '../src/types.ts'
 
 const repo = resolve(import.meta.dirname, '..')
 
-function markdownUnder(dir: string): string[] {
-  return readdirSync(join(repo, dir), { withFileTypes: true, recursive: true })
+function markdownIn(dir: string): string[] {
+  return readdirSync(join(repo, dir), { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
     .map((entry) => relative(repo, join(entry.parentPath, entry.name)).split(sep).join('/'))
 }
 
-/** Every doc this task keeps true: the README, llms.txt, the skill and everything under docs/. */
-const docs = ['README.md', 'llms.txt', 'skills/gpu-engine/SKILL.md', ...markdownUnder('docs')].toSorted()
+/** Every doc the package ships: the README, llms.txt, the skill, docs/*.md and docs/measurements/. The site's pages
+ * under docs/content/ are not shipped and link by site URL. */
+const docs = [
+  'README.md',
+  'llms.txt',
+  'skills/gpu-engine/SKILL.md',
+  ...markdownIn('docs'),
+  ...markdownIn('docs/measurements'),
+].toSorted()
 
 function read(path: string): string {
   return readFileSync(join(repo, path), 'utf8')
@@ -75,9 +82,14 @@ function shipped(path: string): boolean {
     typeof manifest === 'object' && manifest !== null && 'files' in manifest && Array.isArray(manifest.files)
       ? manifest.files.map(String)
       : []
-  return [...files, 'README.md', 'LICENSE', 'package.json'].some(
-    (entry) => path === entry || path.startsWith(`${entry}/`),
-  )
+  return [...files, 'README.md', 'LICENSE', 'package.json'].some((entry) => {
+    // `docs/*.md`: the Markdown files directly in docs/, not the site under it
+    if (entry.endsWith('/*.md')) {
+      const dir = entry.slice(0, -'*.md'.length)
+      return path.startsWith(dir) && path.endsWith('.md') && !path.slice(dir.length).includes('/')
+    }
+    return path === entry || path.startsWith(`${entry}/`)
+  })
 }
 
 describe('doc links', () => {

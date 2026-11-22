@@ -13,7 +13,7 @@ Define a small neural network in TypeScript, train it on a laptop in seconds to 
 
 The API is low-level and written for coding agents: `net` is always an explicit list, and there are no presets. [SPEC.md](./SPEC.md) is the source of truth.
 
-For this checkout, use the [quickstart](#quickstart) and [CLI reference](./docs/cli.md). The [project site](https://gpu-engine.dev) may not reflect all commands available here.
+For this checkout, use the [quickstart](#quickstart) and [CLI reference](./docs/cli.md). The [project site](https://gpu-engine.dev) is built from [docs/](./docs) on every push to `main`.
 
 ## Status
 
