@@ -26,7 +26,8 @@ if (pattern.status === 'missing') {
 if (pattern.status === 'invalid') fail(pattern.reason)
 
 const { banned, allowed } = pattern
-const isSiteCode = (path: string) => path.startsWith('docs/') && !path.endsWith('.md')
+// docs/ecosystem.json is not site code: the Ecosystem page renders it, so it gets no docs-code exception.
+const isSiteCode = (path: string) => path.startsWith('docs/') && !path.endsWith('.md') && path !== 'docs/ecosystem.json'
 const isLockfile = (path: string) => /(^|\/)(pnpm-lock\.yaml|package-lock\.json)$/.test(path)
 
 const listed = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], {

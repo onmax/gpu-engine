@@ -3,7 +3,8 @@
 // or, when that is unset, from $XDG_CONFIG_HOME/gpu-engine/leak-pattern (~/.config by default). Its lines:
 //   banned: <regex>              required, matched case-insensitively against every line
 //   docs-code-allowed: <regex>   optional, removed from lines of docs/ files that are not Markdown before matching,
-//                                because the docs site's code and config import its tooling while its pages may not
+//                                because the docs site's code and config import its tooling while its pages may not.
+//                                docs/ecosystem.json is published content, so the exception never applies to it.
 // Blank lines and lines starting with # are ignored. Importing this module runs nothing, and no result or message it
 // returns contains the pattern.
 
@@ -49,8 +50,11 @@ export function parseLeakPattern(text: string): LeakPattern | { reason: string }
     const body = line.slice(colon + 1).trim()
     if (key !== 'banned' && key !== 'docs-code-allowed')
       return { reason: `line ${index + 1} of the pattern is not "banned: <regex>" or "docs-code-allowed: <regex>"` }
+    if (body === '') return { reason: `the ${key} line of the pattern is empty` }
     const regex = compile(body, key === 'banned' ? 'i' : 'gi')
     if (!regex) return { reason: `the ${key} line of the pattern is not a valid regular expression` }
+    // A banned regex that matches empty text matches every line and every record.
+    if (key === 'banned' && regex.test('')) return { reason: 'the banned line of the pattern matches empty text' }
     if (key === 'banned') banned = regex
     else allowed = regex
   }

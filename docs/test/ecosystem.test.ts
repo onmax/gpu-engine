@@ -340,3 +340,13 @@ test('a date-time must name a real calendar date and time', () => {
   for (const refreshedAt of ['2028-02-29T08:00:00Z', '2026-11-22T23:59:59.999+05:30'])
     expect(sync({ ...fixture, refreshedAt }, banned).ecosystem.refreshedAt).toBe(refreshedAt)
 })
+
+test('the sync drops a record by any line it takes in docs/ecosystem.json, as pnpm leak reads it', () => {
+  const anchored = /^\s+"description": "parses english/i
+  const time = fixture.projects.find((project) => project.repo === 'arikchakma/gpu-time')
+  if (!time) throw new Error('the fixture needs gpu-time')
+  expect(anchored.test(JSON.stringify(time))).toBe(false)
+  const result = sync(fixture, anchored)
+  expect(result.ecosystem.projects.some((project) => project.repo === 'arikchakma/gpu-time')).toBe(false)
+  for (const line of serialize(result.ecosystem).split('\n')) expect(anchored.test(line), line).toBe(false)
+})

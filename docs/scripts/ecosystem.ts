@@ -206,11 +206,23 @@ export function parseEcosystem(value: unknown): Ecosystem {
   return { refreshedAt: data.refreshedAt, projects: data.projects.filter(isProject) }
 }
 
+/**
+ * Whether `banned`, the `pnpm leak` pattern without its docs-code exception, matches the record as one string or any
+ * line the record takes in docs/ecosystem.json, the lines `pnpm leak` reads.
+ */
+function namesBanned(project: unknown, banned: RegExp): boolean {
+  // Nested as in the file, so each line has the indentation and array layout it gets there; drop the wrapper lines.
+  const lines = format(JSON.stringify({ projects: [project] }, null, 2))
+    .split('\n')
+    .slice(2, -2)
+  return banned.test(JSON.stringify(project) ?? '') || lines.some((line) => banned.test(line))
+}
+
 /** Splits the entries into those the site keeps and those whose record matches `banned`, the `pnpm leak` pattern. */
 export function dropBanned<T>(projects: T[], banned: RegExp): { kept: T[]; dropped: T[] } {
   const kept: T[] = []
   const dropped: T[] = []
-  for (const project of projects) (banned.test(JSON.stringify(project)) ? dropped : kept).push(project)
+  for (const project of projects) (namesBanned(project, banned) ? dropped : kept).push(project)
   return { kept, dropped }
 }
 
@@ -239,15 +251,16 @@ const valueArray = /^( *)("[^"\n]*": )?\[\n((?: *(?:"(?:[^"\\\n]|\\.)*"|-?[\d.eE
 
 /** The file as `vp fmt` leaves it, so a sync of unchanged data changes nothing and `vp check` passes. */
 export function serialize(ecosystem: Ecosystem): string {
-  const json = JSON.stringify(ecosystem, null, 2).replace(
-    valueArray,
-    (block, indent: string, key = '', items: string, comma: string) => {
-      const values = items.split('\n').flatMap((line) => (line.trim() ? [line.trim().replace(/,$/, '')] : []))
-      const line = `${indent}${key}[${values.join(', ')}]${comma}`
-      return line.length <= printWidth ? line : block
-    },
-  )
-  return `${json}\n`
+  return `${format(JSON.stringify(ecosystem, null, 2))}\n`
+}
+
+/** JSON from `JSON.stringify(value, null, 2)` with short value arrays on one line, as `vp fmt` prints them. */
+function format(json: string): string {
+  return json.replace(valueArray, (block, indent: string, key = '', items: string, comma: string) => {
+    const values = items.split('\n').flatMap((line) => (line.trim() ? [line.trim().replace(/,$/, '')] : []))
+    const line = `${indent}${key}[${values.join(', ')}]${comma}`
+    return line.length <= printWidth ? line : block
+  })
 }
 
 if (import.meta.main) {

@@ -96,8 +96,23 @@ describe('pnpm leak', () => {
     ])
   })
 
-  it('rejects a pattern without a banned line, an unknown key, or a regex that does not compile', () => {
-    for (const bad of ['docs-code-allowed: okapi\n', 'banned: zebra\ncolour: blue\n', 'banned: zebra(\n']) {
+  it('checks docs/ecosystem.json as published content, without the docs-code exception', () => {
+    write('docs/ecosystem.json', '{ "description": "Trained with okapi." }\n')
+    const run = leak({ GPU_ENGINE_LEAK_PATTERN: pattern })
+    expect(run.status).toBe(1)
+    expect(run.stdout).toContain('docs/ecosystem.json:1:')
+  })
+
+  it('rejects a pattern without a banned line, an unknown key, a regex that does not compile, an empty line or a banned regex that matches empty text', () => {
+    for (const bad of [
+      'docs-code-allowed: okapi\n',
+      'banned: zebra\ncolour: blue\n',
+      'banned: zebra(\n',
+      'banned:\n',
+      'banned: zebra\ndocs-code-allowed:\n',
+      'banned: zebra|\n',
+      'banned: x*\n',
+    ]) {
       const run = leak({ GPU_ENGINE_LEAK_PATTERN: bad })
       expect(run.status).toBe(2)
       expect(run.stderr).toMatch(/leak check: /)
