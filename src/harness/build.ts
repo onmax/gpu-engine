@@ -43,7 +43,7 @@ interface ParsedModule {
   readonly imports: readonly ImportRecord[]
   /** Exported name to the local name that holds it. */
   readonly exports: ReadonlyMap<string, string>
-  /** Each exported name a top-level `let` or `var` declares, with its 1-based line. */
+  /** Each exported name a top-level `let` or a `var` at any depth declares, with its 1-based line. */
   readonly mutable: ReadonlyMap<string, number>
 }
 
@@ -214,7 +214,11 @@ export function parseModule(file: string, source: string, root: string = dirname
     return { names, next: cursor + 1 }
   }
 
-  /** Every name a top-level `let` or `var` declares, with its keyword. */
+  /**
+   * Every name a top-level `let` or a `var` at any depth declares, with its keyword: a `var` in a block is module
+   * scope, so a `var` in a function that shares an exported name is refused too. A string or a property key named
+   * `let` or `var` declares nothing, so the keyword needs a name or a pattern after it.
+   */
   const variables = new Map<string, Token>()
   let depth = 0
   for (let index = 0; index < tokens.length; index++) {
@@ -225,7 +229,13 @@ export function parseModule(file: string, source: string, root: string = dirname
       else if (CLOSE.has(token.text)) depth--
       continue
     }
-    if (depth === 0 && (token.text === 'let' || token.text === 'var') && text(index - 1) !== '.') {
+    const after = at(index + 1)
+    if (
+      token.kind === 'name' &&
+      (token.text === 'var' || (token.text === 'let' && depth === 0)) &&
+      text(index - 1) !== '.' &&
+      (after?.kind === 'name' || after?.text === '[' || after?.text === '{')
+    ) {
       for (let cursor = index + 1; ; cursor++) {
         const pattern = patternNames(cursor)
         for (const name of pattern.names) variables.set(name, token)

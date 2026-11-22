@@ -291,6 +291,22 @@ describe('bundle', () => {
     expect(codeOf(() => bundle(join(dir, 'installed.ts'), dir))).toBeUndefined()
   })
 
+  it('BUILD_SOURCE_UNSUPPORTED for an exported `var` declared inside a top-level block, which is module scope', async () => {
+    const dir = await tempDir()
+    await write(dir, { 'src/index.ts': '{\n  var count = 0\n}\nexport { count }\nexport const bump = () => count++\n' })
+    expect(failureOf(() => bundle(join(dir, 'src/index.ts'), dir))).toMatch(
+      /^BUILD_SOURCE_UNSUPPORTED: src\/index\.ts:2: exports `count` from a `let` or `var`/u,
+    )
+  })
+
+  it('bundles a string or a property named `let` or `var`, which declares nothing', async () => {
+    const dir = await tempDir()
+    await write(dir, {
+      'src/index.ts': "export const word = 'let'\nexport const keys = { var: 1, let: 2 }\nexport const other = 'var'\n",
+    })
+    expect(codeOf(() => bundle(join(dir, 'src/index.ts'), dir))).toBeUndefined()
+  })
+
   it('BUILD_SOURCE_UNSUPPORTED for a top-level await, which Node rejects inside the function a module runs in', async () => {
     const dir = await tempDir()
     await write(dir, {
