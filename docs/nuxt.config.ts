@@ -22,7 +22,10 @@ export default defineNuxtConfig({
     },
     start: {
       section: 'start',
-      links: [{ label: 'Model playground', to: '/playground', icon: 'i-lucide-flask-conical' }],
+      links: [
+        { label: 'Model playground', to: '/playground', icon: 'i-lucide-flask-conical' },
+        { label: 'Ecosystem', to: '/ecosystem', icon: 'i-lucide-boxes' },
+      ],
     },
     banner: 'Pre-release on npm: M0 to M6 pass in CI, and WebGPU is experimental.',
     llms: { details: status },

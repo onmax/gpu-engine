@@ -5,7 +5,9 @@
   "scripts": {
     "reference": "node scripts/reference.ts",
     "playground": "node scripts/playground.ts",
-    "prepare:site": "pnpm reference && pnpm playground",
+    "ecosystem": "node scripts/ecosystem.ts",
+    "ecosystem:page": "node scripts/ecosystem-page.ts",
+    "prepare:site": "pnpm reference && pnpm playground && pnpm ecosystem:page",
     "dev": "pnpm prepare:site && nuxt dev",
     "build": "pnpm prepare:site && nuxt build",
     "test": "vitest run",
