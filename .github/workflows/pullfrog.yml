@@ -18,7 +18,7 @@ jobs:
   pullfrog:
     runs-on: ubuntu-latest
     env:
-      OPENAI_COMPATIBLE_BASE_URL: https://ai.onmax.me/v1
+      OPENAI_COMPATIBLE_BASE_URL: ${{ secrets.PULLFROG_BASE_URL }}
       OPENAI_COMPATIBLE_MODEL: ${{ vars.PULLFROG_MODEL }}(${{ vars.PULLFROG_EFFORT }})
     permissions:
       id-token: write
