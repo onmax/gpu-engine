@@ -503,7 +503,7 @@ export interface Model<D extends ModelDefinition = ModelDefinition, Id extends s
 // ---------------------------------------------------------------------------
 // Harness files (plan 3.10, 3.11)
 
-export type CommandName = 'new' | 'loop' | 'promote' | 'parity' | 'inspect' | 'doctor'
+export type CommandName = 'new' | 'loop' | 'promote' | 'parity' | 'inspect' | 'doctor' | 'build'
 
 /** Created once per CLI call in src/cli/main.ts and passed to every harness step. */
 export interface CommandContext {

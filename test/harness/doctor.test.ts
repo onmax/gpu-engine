@@ -125,7 +125,7 @@ type Base = 'fixture' | 'promoted' | 'shipped'
 const model = 'tag.model.ts'
 const evaluation = 'tag.eval.ts'
 
-/** Builds a promoted copy the way the template build does: package.json, and dist/index.mjs holding the weights. */
+/** A promoted copy as `gpu-engine build` leaves it: package.json, and dist/index.mjs holding the weights. */
 async function ship(dir: string): Promise<void> {
   await edit(
     join(dir, evaluation),

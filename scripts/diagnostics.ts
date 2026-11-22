@@ -21,6 +21,7 @@ const prefixes: ReadonlyMap<string, string> = new Map([
   ['VERIFY', '`promote --verify`'],
   ['PARITY', 'Parity'],
   ['SHIP', 'Ship checks'],
+  ['BUILD', 'Build, `gpu-engine build`'],
   ['NEW', 'Scaffolding, `gpu-engine new`'],
   ['CLI', 'Command line'],
 ])

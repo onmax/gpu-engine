@@ -138,6 +138,6 @@ export default defineEval(model, {
   baselines: { overlap },
   gate: { floors: 'promoted', noise: 0.03 },
   parity: { tolerance: 1e-3 },
-  ship: { brotliBytes: 40_000, files: ['dist/index.mjs'] },
+  ship: { brotliBytes: 40_000, files: ['dist/index.mjs', 'dist/index.d.mts'] },
   table: 'data/table.jsonl',
 })

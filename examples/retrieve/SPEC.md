@@ -38,4 +38,4 @@ The synonyms and aliases are shared by every set: they are the vocabulary the mo
 
 ## Ship
 
-`gpu-engine promote` writes `weights/command-lookup.bin` and `src/weights.ts`. `npm run build` writes `src/table.ts` and `dist/index.mjs`, which exports `load({ backend, gpu? })`; `run(text)` returns `[error, result]` and never throws.
+`gpu-engine promote` writes `weights/command-lookup.bin` and `src/weights.ts`. `npm run build` writes `src/table.ts` from the eval's table, `dist/index.mjs` and its types, `dist/index.d.mts`; the module exports `load({ backend, gpu? })`; `run(text)` returns `[error, result]` and never throws.

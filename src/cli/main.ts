@@ -2,6 +2,7 @@
 
 import { resolve } from 'node:path'
 import { engineError, formatDiagnostic, GpuEngineError } from '../errors.ts'
+import { runBuild } from '../harness/build.ts'
 import { runDoctor } from '../harness/doctor.ts'
 import { runInspect } from '../harness/inspect.ts'
 import { runLoop } from '../harness/loop.ts'
@@ -107,9 +108,16 @@ const commands: Readonly<Record<CommandName, CommandSpec>> = {
     positionals: [],
     flags: { dir: dirFlag },
   },
+  build: {
+    run: runBuild,
+    usage: 'build [--dir <path>]',
+    summary: 'dist/index.mjs, one module that imports nothing, and its types in dist/index.d.mts',
+    positionals: [],
+    flags: { dir: dirFlag },
+  },
 }
 
-const commandNames: readonly CommandName[] = ['new', 'loop', 'promote', 'parity', 'inspect', 'doctor']
+const commandNames: readonly CommandName[] = ['new', 'loop', 'promote', 'parity', 'inspect', 'doctor', 'build']
 
 function isCommandName(name: string): name is CommandName {
   return Object.hasOwn(commands, name)

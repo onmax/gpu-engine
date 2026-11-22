@@ -1,0 +1,358 @@
+// SPEC.md section 6, Build: `gpu-engine build` bundles src/index.ts into one module that imports nothing and declares
+// its exports in dist/index.d.mts. The packages here install gpu-engine as its source (node_modules/gpu-engine links
+// to src/), so the tests need no `pnpm build`.
+
+import { createHash } from 'node:crypto'
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import ts from 'typescript'
+import { afterAll, describe, expect, it } from 'vite-plus/test'
+import { main } from '../../src/cli/main.ts'
+import { GpuEngineError } from '../../src/errors.ts'
+import { build, bundle, parseModule } from '../../src/harness/build.ts'
+import { moduleImports } from '../../src/harness/module-imports.ts'
+import { loadProject } from '../../src/harness/project.ts'
+import { scaffold } from '../../src/harness/scaffold.ts'
+import type { HeadKind } from '../../src/harness/scaffold.ts'
+import { checkShip } from '../../src/harness/ship.ts'
+
+const repo = join(import.meta.dirname, '../..')
+const heads: readonly HeadKind[] = ['tag', 'pooled', 'retrieve']
+const temps: string[] = []
+
+afterAll(async () => {
+  await Promise.all(temps.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
+})
+
+async function tempDir(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'gpu-engine-build-'))
+  temps.push(dir)
+  return dir
+}
+
+async function write(dir: string, files: Readonly<Record<string, string>>): Promise<void> {
+  for (const [path, text] of Object.entries(files)) {
+    await mkdir(join(dir, path, '..'), { recursive: true })
+    await writeFile(join(dir, path), text)
+  }
+}
+
+/** Installs gpu-engine into `dir` as its source, and `@types/node` for the package's own typecheck. */
+async function installEngine(dir: string): Promise<void> {
+  const engine = join(dir, 'node_modules/gpu-engine')
+  await mkdir(engine, { recursive: true })
+  await symlink(join(repo, 'src'), join(engine, 'src'))
+  for (const file of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) await cp(join(repo, file), join(engine, file))
+  const manifest = {
+    name: 'gpu-engine',
+    type: 'module',
+    exports: { '.': { types: './src/index.ts', import: './src/index.ts' } },
+  }
+  await writeFile(join(engine, 'package.json'), JSON.stringify(manifest))
+  await mkdir(join(dir, 'node_modules/@types'), { recursive: true })
+  await symlink(join(repo, 'node_modules/@types/node'), join(dir, 'node_modules/@types/node'))
+}
+
+/** The TypeScript errors of the project in `dir` (its tsconfig.json), as `file:line message`. */
+function typeErrors(dir: string): string[] {
+  const config = ts.readConfigFile(join(dir, 'tsconfig.json'), (file) => ts.sys.readFile(file))
+  const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, dir)
+  const program = ts.createProgram(parsed.fileNames, parsed.options)
+  return ts.getPreEmitDiagnostics(program).map((diagnostic) => {
+    const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ')
+    const where = diagnostic.file === undefined ? '' : `${diagnostic.file.fileName}: `
+    return `${where}TS${diagnostic.code} ${message}`
+  })
+}
+
+/**
+ * An app that installs the built package as `name` and uses it from `source`, checked with `strict` and
+ * `skipLibCheck: false`. Returns its type errors.
+ */
+async function consumerErrors(pkg: string, name: string, source: string, lib: readonly string[]): Promise<string[]> {
+  const app = await tempDir()
+  const installed = join(app, 'node_modules', name)
+  await mkdir(installed, { recursive: true })
+  await cp(join(pkg, 'package.json'), join(installed, 'package.json'))
+  await cp(join(pkg, 'dist'), join(installed, 'dist'), { recursive: true })
+  const compilerOptions = {
+    target: 'es2023',
+    lib,
+    module: 'nodenext',
+    moduleResolution: 'nodenext',
+    strict: true,
+    exactOptionalPropertyTypes: true,
+    noUncheckedIndexedAccess: true,
+    skipLibCheck: false,
+    noEmit: true,
+    types: [],
+  }
+  await write(app, {
+    'package.json': '{ "type": "module" }\n',
+    'tsconfig.json': JSON.stringify({ compilerOptions, files: ['app.ts'] }),
+    'app.ts': source,
+  })
+  return typeErrors(app)
+}
+
+const codeOf = (fn: () => unknown): string | undefined => {
+  try {
+    fn()
+  } catch (error) {
+    return error instanceof GpuEngineError ? error.diagnostic.code : undefined
+  }
+  return undefined
+}
+
+describe('parseModule', () => {
+  it('reads every static import and export form with the tokenizer, not by line', () => {
+    const source = [
+      "import a, { b as c, 'd e' as f } from './one.ts'",
+      "import * as g from './two.ts'; import './three.ts'",
+      'export const [x, y] = pair, { p: q, ...rest } = obj',
+      'export let n = 1, m = 2',
+      'export function run() {}',
+      'export async function* stream() {}',
+      'export class Box {}',
+      "export { c as renamed, x as 'x y' }",
+      "export { h } from './four.ts'",
+      "export * from './five.ts'",
+      "export * as ns from './six.ts'",
+      'export default run',
+      '// a comment that says import("nothing") and export { nothing }',
+      "const text = `import { a } from 'b'\\n${'export const z = 1'}`",
+      "const regex = /import('x')/u",
+      "const string = 'export { y }'",
+      '',
+    ].join('\n')
+    const parsed = parseModule('/pkg/src/index.ts', source, '/pkg')
+    expect(parsed.imports.map((record) => record.specifier)).toEqual([
+      './one.ts',
+      './two.ts',
+      './three.ts',
+      './four.ts',
+      './five.ts',
+      './six.ts',
+    ])
+    expect(parsed.imports[0]?.bindings).toEqual([
+      { imported: 'default', local: 'a' },
+      { imported: 'b', local: 'c' },
+      { imported: 'd e', local: 'f' },
+    ])
+    expect(parsed.imports[1]?.bindings).toEqual([{ imported: '*', local: 'g' }])
+    expect(parsed.imports[4]?.star).toBe(true)
+    expect([...parsed.exports.keys()]).toEqual([
+      'x',
+      'y',
+      'q',
+      'rest',
+      'n',
+      'm',
+      'run',
+      'stream',
+      'Box',
+      'renamed',
+      'x y',
+      'h',
+      'ns',
+      'default',
+    ])
+    expect(parsed.body).toContain('const [x, y] = pair, { p: q, ...rest } = obj')
+    expect(parsed.body).toContain('import("nothing")')
+    expect(parsed.body).toContain("`import { a } from 'b'")
+    expect(parsed.body).not.toMatch(/^export\b/mu)
+  })
+
+  it('reads minified code, where a statement starts after `;` or `}`', () => {
+    const parsed = parseModule('/m.mjs', 'import{a as b}from"./x.mjs";const c=b/2/1;function d(){}export{c as e,d};')
+    expect(parsed.imports).toEqual([{ specifier: './x.mjs', bindings: [{ imported: 'a', local: 'b' }], star: false }])
+    expect([...parsed.exports]).toEqual([
+      ['e', 'c'],
+      ['d', 'd'],
+    ])
+    expect(parsed.body).toBe('const c=b/2/1;function d(){}')
+  })
+
+  it('BUILD_SOURCE_UNSUPPORTED: a dynamic import(), or an import with attributes', () => {
+    expect(codeOf(() => parseModule('/a.ts', "const m = await import('./x.ts')"))).toBe('BUILD_SOURCE_UNSUPPORTED')
+    expect(codeOf(() => parseModule('/a.ts', "import data from './x.json' with { type: 'json' }"))).toBe(
+      'BUILD_SOURCE_UNSUPPORTED',
+    )
+  })
+})
+
+describe('bundle', () => {
+  it('bundles the entry, relative modules and an installed package into one module that imports nothing', async () => {
+    const dir = await tempDir()
+    await write(dir, {
+      'node_modules/engine/package.json': JSON.stringify({
+        name: 'engine',
+        type: 'module',
+        exports: { '.': { types: './x.d.ts', import: './dist/index.mjs' } },
+      }),
+      'node_modules/engine/dist/index.mjs': 'import{b as t}from"./chunk.mjs";export{t as twice};',
+      'node_modules/engine/dist/chunk.mjs': 'const b=(x)=>x*2/1;export{b};',
+      'src/weights.ts': "export const weightsHex: string = '0001'\n",
+      'src/pair.ts': 'export const [first, second] = [3, 4]\nexport * from "./more.ts"\n',
+      'src/more.ts': 'export const more = \'import { x } from "y"\'\n',
+      'src/index.ts': [
+        "import { twice } from 'engine'",
+        "import type { Unused } from 'engine'",
+        "import { weightsHex } from './weights.ts'",
+        "import * as pair from './pair.ts'",
+        "export { more } from './pair.ts'",
+        '// import("a comment")',
+        'export interface Shape { readonly n: number }',
+        'export function run(n: number): number {',
+        '  return twice(n) + weightsHex.length + pair.first + pair.second',
+        '}',
+        'export default run',
+        'export const result = run(5)',
+        '',
+      ].join('\n'),
+    })
+    const { text, packages } = bundle(join(dir, 'src/index.ts'), dir)
+    expect(moduleImports(text)).toEqual([])
+    expect(packages).toEqual([join(dir, 'node_modules/engine')])
+    await writeFile(join(dir, 'out.mjs'), text)
+    const built: Readonly<Record<string, unknown>> = await import(pathToFileURL(join(dir, 'out.mjs')).href)
+    expect(built.result).toBe(21)
+    expect(built.more).toBe('import { x } from "y"')
+    expect(built.default).toBe(built.run)
+  })
+
+  it('BUILD_SOURCE_UNSUPPORTED for a Node built-in, BUILD_IMPORT_UNRESOLVED for a missing file or package', async () => {
+    const dir = await tempDir()
+    await write(dir, {
+      'a.ts': "import { readFileSync } from 'node:fs'\nexport const read = readFileSync\n",
+      'b.ts': "import { x } from './missing.ts'\nexport const y = x\n",
+      'c.ts': "import { x } from 'not-installed'\nexport const y = x\n",
+    })
+    expect(codeOf(() => bundle(join(dir, 'a.ts'), dir))).toBe('BUILD_SOURCE_UNSUPPORTED')
+    expect(codeOf(() => bundle(join(dir, 'b.ts'), dir))).toBe('BUILD_IMPORT_UNRESOLVED')
+    expect(codeOf(() => bundle(join(dir, 'c.ts'), dir))).toBe('BUILD_IMPORT_UNRESOLVED')
+  })
+})
+
+describe('gpu-engine build', () => {
+  it.each(heads)(
+    'a fresh %s package typechecks, builds, and its declarations typecheck in strict DOM and Node-only apps',
+    async (head) => {
+      const dir = join(await tempDir(), 'demo')
+      await scaffold(dir, 'demo', head)
+      await installEngine(dir)
+      expect(typeErrors(dir)).toEqual([])
+
+      const out: string[] = []
+      const code = await main(['build'], {
+        cwd: dir,
+        print: (line) => out.push(line),
+        printError: (line) => out.push(line),
+      })
+      expect(out.join('\n')).toMatch(/^wrote dist\/index\.mjs \(\d+ bytes, \d+ Brotli bytes\)$/mu)
+      expect(code).toBe(0)
+      const text = await readFile(join(dir, 'dist/index.mjs'), 'utf8')
+      expect(moduleImports(text)).toEqual([])
+      // The MIT notices of the runtime and of the code it adapts ship inside the module.
+      expect(text).toMatch(/^\/\*!\n/u)
+      expect(text).toContain('Permission is hereby granted, free of charge')
+      expect(text).toContain('Copyright (c) 2026 Anand Chowdhary')
+      expect(text).toContain('Copyright (c) 2025-PRESENT Anthony Fu')
+
+      // Nothing is promoted, so the load fails, and says so from run() instead of throwing.
+      const built: { load(options: { backend: 'cpu' }): Promise<{ run(text: string): Promise<readonly unknown[]> }> } =
+        await import(pathToFileURL(join(dir, 'dist/index.mjs')).href)
+      const [error] = await (await built.load({ backend: 'cpu' })).run('two cups of flour')
+      expect(error).toMatchObject({ code: 'WEIGHTS_FORMAT_INVALID' })
+
+      const app = [
+        "import { load } from 'demo'",
+        "import type { LoadOptions, Loaded, Result } from 'demo'",
+        "const options: LoadOptions = { backend: 'cpu' }",
+        'const model: Loaded = await load(options)',
+        "const [error, result] = await model.run('text')",
+        'export const out: Result | string = error === undefined ? result : error.code',
+        'export const backend: string = model.inspect().backend',
+        'await model.destroy()',
+        '',
+      ].join('\n')
+      expect(await consumerErrors(dir, 'demo', app, ['es2023', 'dom'])).toEqual([])
+      // A Node-only app: no DOM types, so the declarations may name no DOM global.
+      expect(await consumerErrors(dir, 'demo', app, ['es2023'])).toEqual([])
+    },
+    60_000,
+  )
+
+  it('ships the table the eval names, and the ship check holds the build to it and to the report', async () => {
+    const dir = await tempDir()
+    await cp(join(repo, 'examples/retrieve'), dir, {
+      recursive: true,
+      filter: (source) => !/[/\\](node_modules|dist)$/u.test(source),
+    })
+    await installEngine(dir)
+    await write(dir, {
+      'tsconfig.json': (await readFile(join(dir, 'tsconfig.json'), 'utf8')).replace(
+        '../../src/index.ts',
+        join(repo, 'src/index.ts'),
+      ),
+    })
+    const original = await readFile(join(dir, 'data/table.jsonl'), 'utf8')
+    // The configured table is another file than data/table.jsonl, with one row renamed.
+    const configured = original.replace('"text":"new document"', '"text":"new blank document"')
+    expect(configured).not.toBe(original)
+    await write(dir, { 'tables/commands.jsonl': configured })
+    const evalFile = join(dir, 'command-lookup.eval.ts')
+    const source = await readFile(evalFile, 'utf8')
+    expect(source).toContain("table: 'data/table.jsonl',")
+    // The runtime bundles from source here, not minified, so the size budget gets room.
+    const edited = source
+      .replace("table: 'data/table.jsonl',", "table: 'tables/commands.jsonl',")
+      .replace('ship: { brotliBytes: 40_000,', 'ship: { brotliBytes: 80_000,')
+    expect(edited).toContain('brotliBytes: 80_000')
+    await writeFile(evalFile, edited)
+
+    const project = await loadProject(dir)
+    await build(project)
+    const table = await readFile(join(dir, 'src/table.ts'), 'utf8')
+    expect(table).toContain("{ id: 'new-document', text: 'new blank document' },")
+    const built: {
+      load(options: { backend: 'cpu' }): Promise<{ run(text: string): Promise<readonly [unknown, unknown]> }>
+    } = await import(pathToFileURL(join(dir, 'dist/index.mjs')).href)
+    const [error, id] = await (await built.load({ backend: 'cpu' })).run('open a new blank document')
+    expect(error).toBeUndefined()
+    expect(configured).toContain(`{"id":"${String(id)}",`)
+    expect(await checkShip(project)).toEqual([])
+
+    // A report that recorded the table pins it: a table edited after the promotion is a stale build.
+    const report: { data: Record<string, unknown> } = JSON.parse(await readFile(join(dir, 'report.json'), 'utf8'))
+    const sha256 = createHash('sha256').update(configured).digest('hex')
+    report.data.table = { 'tables/commands.jsonl': { sha256, examples: configured.trim().split('\n').length } }
+    await writeFile(join(dir, 'report.json'), `${JSON.stringify(report, null, 2)}\n`)
+    expect(await checkShip(project)).toEqual([])
+    await writeFile(join(dir, 'tables/commands.jsonl'), configured.replace('new blank document', 'new empty document'))
+    const found = await checkShip(project)
+    expect(found.map(({ code, message }) => [code, message])).toEqual([
+      ['SHIP_BUILD_STALE', 'tables/commands.jsonl no longer has the SHA-256 that report.json records for the table'],
+      [
+        'SHIP_BUILD_STALE',
+        'no packed file holds 1 row of tables/commands.jsonl, so the build ships another table than the one evaluated',
+      ],
+    ])
+  }, 60_000)
+
+  it('BUILD_TYPES_FAILED: a type error in the package stops the build before dist/ is written', async () => {
+    const dir = join(await tempDir(), 'demo')
+    await scaffold(dir, 'demo', 'pooled')
+    await installEngine(dir)
+    await writeFile(join(dir, 'src/weights.ts'), 'export const weightsHex: number = 1\n')
+    const errors: string[] = []
+    const code = await main(['build'], { cwd: dir, print: () => {}, printError: (line) => errors.push(line) })
+    expect(code).toBe(1)
+    expect(errors.join('\n')).toMatch(
+      /^BUILD_TYPES_FAILED: 1 type error\(s\) in the package; the first: src\/index\.ts:/u,
+    )
+    await expect(readFile(join(dir, 'dist/index.mjs'))).rejects.toThrow()
+  }, 60_000)
+})

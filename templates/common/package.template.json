@@ -5,10 +5,14 @@
   "files": ["dist"],
   "type": "module",
   "exports": {
-    ".": "./dist/index.mjs"
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs"
+    }
   },
   "scripts": {
-    "build": "node --disable-warning=ExperimentalWarning scripts/build.ts",
+    "build": "gpu-engine build",
+    "typecheck": "tsc -p .",
     "doctor": "gpu-engine doctor",
     "loop": "gpu-engine loop",
     "promote": "gpu-engine promote",
@@ -16,6 +20,8 @@
     "parity": "gpu-engine parity"
   },
   "devDependencies": {
-    "gpu-engine": "GPU_ENGINE_VERSION"
+    "@types/node": "^24.19.2",
+    "gpu-engine": "GPU_ENGINE_VERSION",
+    "typescript": "^6.0.3"
   }
 }

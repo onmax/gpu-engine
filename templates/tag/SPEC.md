@@ -27,4 +27,4 @@ The model is a `tag` head: one label per token, `count`, `item` or `other`. `src
 
 ## Ship
 
-`gpu-engine promote` writes `weights/NEW_MODEL_NAME.bin` and `src/weights.ts`. `npm run build` writes `dist/index.mjs`, which exports `load({ backend, gpu? })`; `run(text)` returns `[error, result]` and never throws.
+`gpu-engine promote` writes `weights/NEW_MODEL_NAME.bin` and `src/weights.ts`. `npm run build` writes `dist/index.mjs` and its types, `dist/index.d.mts`; the module exports `load({ backend, gpu? })`; `run(text)` returns `[error, result]` and never throws.

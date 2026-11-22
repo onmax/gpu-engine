@@ -31,7 +31,7 @@ Many families break the surface rule on purpose: questions without a question ma
 
 ## Ship
 
-`gpu-engine promote` writes `weights/note-kind.bin` and `src/weights.ts`. `npm run build` writes `dist/index.mjs`, which exports `load({ backend, gpu? })`; `run(text)` returns `[error, result]` and never throws.
+`gpu-engine promote` writes `weights/note-kind.bin` and `src/weights.ts`. `npm run build` writes `dist/index.mjs` and its types, `dist/index.d.mts`; the module exports `load({ backend, gpu? })`; `run(text)` returns `[error, result]` and never throws.
 
 ## Tuning log
 

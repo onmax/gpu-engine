@@ -3,7 +3,6 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
-import { bundle } from '../../templates/common/scripts/build.ts'
 import { main } from '../../src/cli/main.ts'
 import { runDataStep } from '../../src/harness/dataset.ts'
 import { loadProject } from '../../src/harness/project.ts'
@@ -53,7 +52,6 @@ describe('gpu-engine new', () => {
         'src/index.ts',
         'src/decode.ts',
         'src/weights.ts',
-        'scripts/build.ts',
         'AGENTS.md',
         'SPEC.md',
         'skills/gpu-engine/SKILL.md',
@@ -79,7 +77,14 @@ describe('gpu-engine new', () => {
     expect(manifest).toMatchObject({ name: 'unit-phrases', private: true })
     expect(manifest).not.toHaveProperty('dependencies')
     expect(manifest).toHaveProperty('devDependencies', {
+      '@types/node': expect.any(String),
       'gpu-engine': `^${engine.version}`,
+      typescript: expect.any(String),
+    })
+    expect(manifest).toHaveProperty('scripts.build', 'gpu-engine build')
+    expect(manifest).toHaveProperty('scripts.typecheck', 'tsc -p .')
+    expect(manifest).toHaveProperty('exports', {
+      '.': { types: './dist/index.d.mts', import: './dist/index.mjs' },
     })
     expect(files.get('unit-phrases.model.ts')).toContain("name: 'unit-phrases'")
   })
@@ -197,53 +202,5 @@ describe('gpu-engine new', () => {
     expect(code).toBe(0)
     expect(existsSync(join(work, 'models', 'demo', 'demo.eval.ts'))).toBe(true)
     expect(await scaffold(join(work, 'other'), 'other', 'tag')).toContain('other.model.ts')
-  })
-})
-
-describe('the template build (scripts/build.ts)', () => {
-  it('bundles the entry, relative modules and an installed package into one module that imports nothing', async () => {
-    const dir = await tempDir()
-    const engine = join(dir, 'node_modules', 'engine')
-    await mkdir(join(engine, 'dist'), { recursive: true })
-    await mkdir(join(dir, 'src'))
-    await writeFile(
-      join(engine, 'package.json'),
-      JSON.stringify({
-        name: 'engine',
-        type: 'module',
-        exports: { '.': { types: './x.d.ts', import: './dist/index.mjs' } },
-      }),
-    )
-    await writeFile(join(engine, 'dist', 'index.mjs'), 'import { b as twice } from "./chunk.mjs";\nexport { twice };\n')
-    await writeFile(join(engine, 'dist', 'chunk.mjs'), 'const b = (x) => x * 2;\nexport { b };\n')
-    await writeFile(join(dir, 'src', 'weights.ts'), "export const weightsHex: string = '0001'\n")
-    await writeFile(
-      join(dir, 'src', 'index.ts'),
-      [
-        "import { twice } from 'engine'",
-        "import type { Unused } from 'engine'",
-        "import { weightsHex } from './weights.ts'",
-        'export interface Shape { readonly n: number }',
-        'export function run(n: number): number {',
-        '  return twice(n) + weightsHex.length',
-        '}',
-        'export default run',
-        'export const result = run(5)',
-        '',
-      ].join('\n'),
-    )
-    const text = bundle(join(dir, 'src', 'index.ts'), dir)
-    expect(text).not.toMatch(/^\s*import\b/mu)
-    await writeFile(join(dir, 'out.mjs'), text)
-    const built: Readonly<Record<string, unknown>> = await import(join(dir, 'out.mjs'))
-    expect(built.result).toBe(14)
-    expect(built.run).toEqual(expect.any(Function))
-    expect(built.default).toBe(built.run)
-  })
-
-  it('stops on a Node built-in, since the shipped module runs in browsers', async () => {
-    const dir = await tempDir()
-    await writeFile(join(dir, 'index.ts'), "import { readFileSync } from 'node:fs'\nexport const read = readFileSync\n")
-    expect(() => bundle(join(dir, 'index.ts'), dir)).toThrow(/node:fs/u)
   })
 })

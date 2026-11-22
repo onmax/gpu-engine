@@ -16,5 +16,5 @@
       "gpu-engine": ["../../src/index.ts"]
     }
   },
-  "include": ["*.ts", "src", "scripts"]
+  "include": ["*.ts", "src"]
 }

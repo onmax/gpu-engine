@@ -394,15 +394,35 @@ Fix: Move the package to `devDependencies` and bundle what the model needs into 
 
 ### SHIP_BUILD_STALE
 
-Why: The package has promoted weights, but no packed file holds them, so the build predates the promotion and the size check would measure a model without its weights.
+Why: The package has promoted weights, or a report that records a retrieve table, but no packed file holds those weights or that table, so the build predates the promotion and would ship another model than the one measured.
 
-Fix: Run `npm run build` after `gpu-engine promote`, then run doctor again.
+Fix: Run `npm run build` (`gpu-engine build`) after `gpu-engine promote` or a table change, then run doctor again.
 
 ### SHIP_FILE_NOT_ALLOWED
 
 Why: The packed model package contains a file outside `ship.files`.
 
 Fix: Add the file to `files` in package.json only if it must ship, and list it in `ship.files`; otherwise exclude it.
+
+## Build, `gpu-engine build`
+
+### BUILD_SOURCE_UNSUPPORTED
+
+Why: `gpu-engine build` bundles static ES module syntax into one module that runs in browsers, and a bundled file uses something it cannot bundle: a dynamic `import()`, an import with attributes, a JSON file, a Node built-in, an absolute path, an import cycle, or TypeScript syntax that has no erasable form.
+
+Fix: Import with a static `import` from a relative path or an installed package, export data from a `.ts` file instead of JSON, and keep Node-only code out of `src/index.ts` and what it imports.
+
+### BUILD_IMPORT_UNRESOLVED
+
+Why: A module that `src/index.ts` reaches imports a file that does not exist or a package that is not installed, or the package exports no ES module entry for that path.
+
+Fix: Check the path, with its `.ts` extension, or run `npm install`.
+
+### BUILD_TYPES_FAILED
+
+Why: `gpu-engine build` writes `dist/index.d.mts` with the TypeScript checker, and TypeScript is not installed, the package has a type error, or an export is a kind the declarations cannot hold (a class, an enum or a namespace).
+
+Fix: Install TypeScript (`npm install --save-dev typescript`), fix what `npx tsc -p .` reports, and export functions, constants, interfaces and type aliases from `src/index.ts`.
 
 ## Scaffolding, `gpu-engine new`
 
@@ -422,7 +442,7 @@ Fix: Pick another name, pass `--dir` to create the package somewhere else, or re
 
 ### CLI_COMMAND_UNKNOWN
 
-Why: The command is not one of `new`, `loop`, `promote`, `parity`, `inspect` or `doctor`.
+Why: The command is not one of `new`, `loop`, `promote`, `parity`, `inspect`, `doctor` or `build`.
 
 Fix: Run `gpu-engine --help` to see the commands.
 

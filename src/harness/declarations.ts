@@ -1,0 +1,358 @@
+// `dist/index.d.mts` for `gpu-engine build`: the exports of `src/index.ts` and every named type they use, declared in
+// one file that imports nothing, from TypeScript's checker. SPEC.md section 6 (Build).
+//
+// TypeScript is not a dependency: the package's own `typescript` runs, else the one gpu-engine finds. Each export is
+// printed from its type, so a type from another file or from gpu-engine is declared here under its own name and an
+// app that installs only the built package can name it. Types of the standard library stay references.
+
+import { createRequire } from 'node:module'
+import { join, relative, sep } from 'node:path'
+import type * as TypeScript from 'typescript'
+import { engineError } from '../errors.ts'
+
+type Ts = typeof TypeScript
+
+function isTypeScript(value: unknown): value is Ts {
+  return typeof value === 'object' && value !== null && 'createProgram' in value && 'createPrinter' in value
+}
+
+/** A checker type: the operand of `keyof`, or the parts of `T[K]`, which the public API types as properties. */
+function isType(value: unknown): value is TypeScript.Type {
+  return typeof value === 'object' && value !== null && 'flags' in value && 'getSymbol' in value
+}
+
+/** The type's object flags, 0 for a type that is not an object. */
+function objectFlags(type: TypeScript.Type): number {
+  const flags: unknown = Reflect.get(type, 'objectFlags')
+  return typeof flags === 'number' ? flags : 0
+}
+
+/** The `typescript` module the package installs, else the one gpu-engine finds, or `undefined`. */
+function loadTypeScript(dir: string): Ts | undefined {
+  for (const base of [join(dir, 'package.json'), import.meta.filename]) {
+    const require = createRequire(base)
+    let path: string
+    try {
+      path = require.resolve('typescript')
+    } catch {
+      continue
+    }
+    const loaded: unknown = require(path)
+    if (isTypeScript(loaded)) return loaded
+  }
+  return undefined
+}
+
+function failed(message: string): never {
+  throw engineError('BUILD_TYPES_FAILED', message)
+}
+
+const DEFAULT_OPTIONS = {
+  target: 'es2023',
+  lib: ['es2023', 'dom'],
+  module: 'nodenext',
+  moduleResolution: 'nodenext',
+  strict: true,
+  allowImportingTsExtensions: true,
+  skipLibCheck: true,
+}
+
+function compilerOptions(ts: Ts, dir: string): TypeScript.CompilerOptions {
+  const configFile = join(dir, 'tsconfig.json')
+  const read = ts.sys.fileExists(configFile)
+    ? ts.readConfigFile(configFile, (file) => ts.sys.readFile(file))
+    : { config: { compilerOptions: DEFAULT_OPTIONS } }
+  if (read.error !== undefined) {
+    failed(`tsconfig.json: ${ts.flattenDiagnosticMessageText(read.error.messageText, '\n')}`)
+  }
+  const parsed = ts.parseJsonConfigFileContent(read.config, ts.sys, dir)
+  // TS18003: no input files. The program's one root is the entry, so the config's `include` does not matter.
+  const [problem] = parsed.errors.filter((error) => error.code !== 18003)
+  if (problem !== undefined) {
+    failed(`tsconfig.json: ${ts.flattenDiagnosticMessageText(problem.messageText, '\n')}`)
+  }
+  return { ...parsed.options, noEmit: true, declaration: false, composite: false, incremental: false }
+}
+
+/** `file:line: TSxxxx message` of a diagnostic, the file relative to `dir`. */
+function describe(ts: Ts, dir: string, diagnostic: TypeScript.Diagnostic): string {
+  const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ')
+  const { file, start } = diagnostic
+  if (file === undefined) return `TS${diagnostic.code} ${message}`
+  const line = start === undefined ? 1 : file.getLineAndCharacterOfPosition(start).line + 1
+  return `${relative(dir, file.fileName).split(sep).join('/')}:${line}: TS${diagnostic.code} ${message}`
+}
+
+function isOwnFile(dir: string, file: string): boolean {
+  const path = relative(dir, file)
+  return !path.startsWith('..') && !path.split(sep).includes('node_modules')
+}
+
+class Printer {
+  private readonly ts: Ts
+  private readonly program: TypeScript.Program
+  private readonly checker: TypeScript.TypeChecker
+  private readonly printer: TypeScript.Printer
+  private readonly file: TypeScript.SourceFile
+  private readonly flags: TypeScript.NodeBuilderFlags
+  /** `flags` for the body of a type alias. */
+  private readonly aliasFlags: TypeScript.NodeBuilderFlags
+  /** Every symbol to declare, by the name it is declared under. */
+  private readonly named = new Map<string, TypeScript.Symbol>()
+  private readonly queue: TypeScript.Symbol[] = []
+  private readonly seen = new Set<TypeScript.Type>()
+
+  constructor(ts: Ts, program: TypeScript.Program, file: TypeScript.SourceFile) {
+    this.ts = ts
+    this.program = program
+    this.checker = program.getTypeChecker()
+    this.printer = ts.createPrinter({ removeComments: true })
+    this.file = file
+    this.flags =
+      ts.NodeBuilderFlags.NoTruncation |
+      ts.NodeBuilderFlags.MultilineObjectLiterals |
+      ts.NodeBuilderFlags.UseSingleQuotesForStringLiteralType |
+      ts.NodeBuilderFlags.IgnoreErrors
+    this.aliasFlags = this.flags | ts.NodeBuilderFlags.InTypeAlias
+  }
+
+  private isReference(type: TypeScript.Type): type is TypeScript.TypeReference {
+    return (objectFlags(type) & this.ts.ObjectFlags.Reference) !== 0
+  }
+
+  private print(node: TypeScript.Node | undefined, what: string): string {
+    if (node === undefined) failed(`cannot print the type of ${what}`)
+    return this.printer.printNode(this.ts.EmitHint.Unspecified, node, this.file)
+  }
+
+  /** True for a symbol of the standard library or another global: it stays a reference. */
+  private isGlobal(symbol: TypeScript.Symbol): boolean {
+    return (symbol.declarations ?? []).every((declaration) => {
+      const source = declaration.getSourceFile()
+      if (this.program.isSourceFileDefaultLibrary(source) || !this.ts.isExternalModule(source)) return true
+      for (let node: TypeScript.Node = declaration; node.parent !== undefined; node = node.parent) {
+        if (this.ts.isModuleDeclaration(node) && node.name.text === 'global') return true
+      }
+      return false
+    })
+  }
+
+  /** Declares `symbol` too, unless it is global. Two different symbols under one name are `BUILD_TYPES_FAILED`. */
+  private want(symbol: TypeScript.Symbol): void {
+    if (this.isGlobal(symbol)) return
+    const known = this.named.get(symbol.name)
+    if (known === symbol) return
+    if (known !== undefined) failed(`two different types are named \`${symbol.name}\`; rename one`)
+    this.named.set(symbol.name, symbol)
+    this.queue.push(symbol)
+  }
+
+  private visitSignature(signature: TypeScript.Signature): void {
+    for (const parameter of signature.getTypeParameters() ?? []) this.visitType(parameter)
+    for (const parameter of signature.getParameters()) this.visitType(this.checker.getTypeOfSymbol(parameter))
+    this.visitType(this.checker.getReturnTypeOfSignature(signature))
+  }
+
+  /** Finds the named types a type prints with. `own` is the alias being declared, whose body is walked instead. */
+  private visitType(type: TypeScript.Type, own?: TypeScript.Symbol): void {
+    const { ts, checker } = this
+    if (this.seen.has(type) && own === undefined) return
+    this.seen.add(type)
+    if (type.aliasSymbol !== undefined && type.aliasSymbol !== own) {
+      this.want(type.aliasSymbol)
+      for (const argument of type.aliasTypeArguments ?? []) this.visitType(argument)
+      return
+    }
+    if (type.isUnionOrIntersection()) {
+      for (const member of type.types) this.visitType(member)
+      return
+    }
+    if (type.flags & ts.TypeFlags.TypeParameter) {
+      const constraint = checker.getBaseConstraintOfType(type)
+      if (constraint !== undefined && constraint !== type) this.visitType(constraint)
+      return
+    }
+    if (type.flags & (ts.TypeFlags.Index | ts.TypeFlags.IndexedAccess)) {
+      for (const part of ['type', 'objectType', 'indexType']) {
+        const value: unknown = Reflect.get(type, part)
+        if (isType(value)) this.visitType(value)
+      }
+      return
+    }
+    if (!(type.flags & ts.TypeFlags.Object)) return
+    if (this.isReference(type)) {
+      const target = type.target
+      if (!(target.objectFlags & ts.ObjectFlags.Tuple) && target.symbol !== undefined && target !== type) {
+        this.want(target.symbol)
+      }
+      for (const argument of checker.getTypeArguments(type)) this.visitType(argument)
+      if (target !== type) return
+    }
+    if (objectFlags(type) & (ts.ObjectFlags.Interface | ts.ObjectFlags.Class) && type.symbol !== undefined) {
+      if (own === undefined || type.symbol !== own) {
+        this.want(type.symbol)
+        return
+      }
+    }
+    for (const property of checker.getPropertiesOfType(type)) this.visitType(checker.getTypeOfSymbol(property))
+    for (const signature of [...type.getCallSignatures(), ...type.getConstructSignatures()]) {
+      this.visitSignature(signature)
+    }
+    for (const info of checker.getIndexInfosOfType(type)) {
+      this.visitType(info.keyType)
+      this.visitType(info.type)
+    }
+  }
+
+  private docs(symbol: TypeScript.Symbol, indent: string): string[] {
+    const text = this.ts.displayPartsToString(symbol.getDocumentationComment(this.checker)).trim()
+    const tags = symbol
+      .getJsDocTags(this.checker)
+      .map((tag) => `@${tag.name}${tag.text === undefined ? '' : ` ${this.ts.displayPartsToString(tag.text)}`}`)
+    const lines = [...(text === '' ? [] : text.split('\n')), ...tags].map((line) => line.replaceAll('*/', '* /'))
+    if (lines.length === 0) return []
+    if (lines.length === 1) return [`${indent}/** ${lines[0]} */`]
+    return [`${indent}/**`, ...lines.map((line) => `${indent} * ${line}`.trimEnd()), `${indent} */`]
+  }
+
+  private typeText(type: TypeScript.Type, what: string, alias = false): string {
+    const flags = alias ? this.aliasFlags : this.flags
+    return this.print(this.checker.typeToTypeNode(type, undefined, flags), what)
+  }
+
+  /** `(a: A): R` or `<T>(a: T): R`: a signature without its name, for a function, a method or a call signature. */
+  private signatureText(signature: TypeScript.Signature, what: string): string {
+    this.visitSignature(signature)
+    const node = this.checker.signatureToSignatureDeclaration(
+      signature,
+      this.ts.SyntaxKind.CallSignature,
+      undefined,
+      this.flags,
+    )
+    return this.print(node, what).replace(/;$/u, '')
+  }
+
+  private typeParameters(parameters: readonly TypeScript.TypeParameter[] | undefined, what: string): string {
+    if (parameters === undefined || parameters.length === 0) return ''
+    const printed = parameters.map((parameter) => {
+      this.visitType(parameter)
+      return this.print(this.checker.typeParameterToDeclaration(parameter, undefined, this.flags), what)
+    })
+    return `<${printed.join(', ')}>`
+  }
+
+  private propertyName(name: string): string {
+    return /^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(name) ? name : JSON.stringify(name)
+  }
+
+  private members(type: TypeScript.Type, what: string): string[] {
+    const { ts, checker } = this
+    const lines: string[] = []
+    for (const signature of type.getCallSignatures()) lines.push(`  ${this.signatureText(signature, what)};`)
+    for (const signature of type.getConstructSignatures()) lines.push(`  new ${this.signatureText(signature, what)};`)
+    for (const info of checker.getIndexInfosOfType(type)) {
+      this.visitType(info.keyType)
+      this.visitType(info.type)
+      lines.push(`  ${this.print(checker.indexInfoToIndexSignatureDeclaration(info, undefined, this.flags), what)}`)
+    }
+    for (const property of checker.getPropertiesOfType(type)) {
+      const name = this.propertyName(property.name)
+      const declaration = property.valueDeclaration ?? property.declarations?.[0]
+      const optional = property.flags & ts.SymbolFlags.Optional ? '?' : ''
+      const propertyType = checker.getTypeOfSymbol(property)
+      lines.push(...this.docs(property, '  '))
+      if (declaration !== undefined && (ts.isMethodSignature(declaration) || ts.isMethodDeclaration(declaration))) {
+        for (const signature of propertyType.getCallSignatures()) {
+          lines.push(`  ${name}${optional}${this.signatureText(signature, `${what}.${property.name}`)};`)
+        }
+        continue
+      }
+      const readonly =
+        declaration !== undefined && ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Readonly
+          ? 'readonly '
+          : ''
+      this.visitType(propertyType)
+      lines.push(`  ${readonly}${name}${optional}: ${this.typeText(propertyType, `${what}.${property.name}`)};`)
+    }
+    return lines
+  }
+
+  /** The declaration of one symbol, from its type. */
+  private declarationOf(symbol: TypeScript.Symbol): string[] {
+    const { ts, checker } = this
+    const name = symbol.name
+    const lines: string[] = [...this.docs(symbol, '')]
+    if (symbol.flags & (ts.SymbolFlags.Class | ts.SymbolFlags.Enum | ts.SymbolFlags.Module)) {
+      failed(`\`${name}\` is a class, an enum or a namespace, which the declarations cannot hold`)
+    }
+    if (symbol.flags & ts.SymbolFlags.Interface) {
+      const type = checker.getDeclaredTypeOfSymbol(symbol)
+      const parameters = this.typeParameters(type.isClassOrInterface() ? type.typeParameters : undefined, name)
+      lines.push(`interface ${name}${parameters} {`, ...this.members(type, name), '}')
+    }
+    if (symbol.flags & ts.SymbolFlags.TypeAlias) {
+      const type = checker.getDeclaredTypeOfSymbol(symbol)
+      const declaration = symbol.declarations?.find(ts.isTypeAliasDeclaration)
+      const parameters = (declaration?.typeParameters ?? []).map((parameter) => checker.getTypeAtLocation(parameter))
+      this.visitType(type, symbol)
+      lines.push(`type ${name}${this.typeParameters(parameters, name)} = ${this.typeText(type, name, true)};`)
+    }
+    if (symbol.flags & ts.SymbolFlags.Function) {
+      for (const signature of checker.getTypeOfSymbol(symbol).getCallSignatures()) {
+        lines.push(`declare function ${name}${this.signatureText(signature, name)};`)
+      }
+    } else if (symbol.flags & ts.SymbolFlags.Variable) {
+      const type = checker.getTypeOfSymbol(symbol)
+      this.visitType(type)
+      lines.push(`declare const ${name}: ${this.typeText(type, name)};`)
+    }
+    return lines
+  }
+
+  /** The text of `dist/index.d.mts`. */
+  render(): string {
+    const { ts, checker } = this
+    const moduleSymbol = checker.getSymbolAtLocation(this.file)
+    if (moduleSymbol === undefined) failed('src/index.ts is not a module')
+    const exported: [string, string][] = []
+    for (const symbol of checker.getExportsOfModule(moduleSymbol)) {
+      const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol
+      if (this.isGlobal(target)) failed(`\`${symbol.name}\` re-exports a global, which the declarations cannot hold`)
+      this.want(target)
+      exported.push([target.name, symbol.name])
+    }
+    const blocks: string[] = []
+    for (let symbol = this.queue.shift(); symbol !== undefined; symbol = this.queue.shift()) {
+      blocks.push(this.declarationOf(symbol).join('\n'))
+    }
+    const list = exported.map(([inner, outer]) => (inner === outer ? inner : `${inner} as ${outer}`))
+    return [
+      '// The declarations of dist/index.mjs, written by `gpu-engine build` from src/index.ts.',
+      '',
+      blocks.join('\n\n'),
+      '',
+      `export { ${list.join(', ')} };`,
+      '',
+    ].join('\n')
+  }
+}
+
+/**
+ * The declarations of `entry` as one file that imports nothing. Throws `BUILD_TYPES_FAILED` without TypeScript, on a
+ * type error in the package's own files, or for an export the file cannot declare.
+ */
+export function declarations(entry: string, dir: string): string {
+  const ts = loadTypeScript(dir)
+  if (ts === undefined) failed('no `typescript` is installed in the package or next to gpu-engine')
+  const program = ts.createProgram([entry], compilerOptions(ts, dir))
+  const problems = ts
+    .getPreEmitDiagnostics(program)
+    .filter((diagnostic) => diagnostic.file === undefined || isOwnFile(dir, diagnostic.file.fileName))
+  const [first] = problems
+  if (first !== undefined) {
+    failed(`${problems.length} type error(s) in the package; the first: ${describe(ts, dir, first)}`)
+  }
+  const file = program.getSourceFile(entry)
+  if (file === undefined) failed(`TypeScript did not load ${entry}`)
+  return new Printer(ts, program, file).render()
+}

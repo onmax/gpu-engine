@@ -67,7 +67,7 @@ npx gpu-engine loop --log "starter"      # generate data, train, dev table, one 
 npx gpu-engine promote                   # the one command that reads the test set
 npm install --save-dev webgpu@^0.6.2     # a WebGPU adapter for parity (Linux: mesa-vulkan-drivers)
 npx gpu-engine parity                    # trainer = CPU = WGSL on dev and edge inputs
-npm run build                            # dist/index.mjs: runtime, weights and decode, no dependencies
+npm run build                            # gpu-engine build: dist/index.mjs (no imports) and its types
 ```
 
 Then in an app:

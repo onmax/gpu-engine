@@ -7,10 +7,14 @@
   ],
   "type": "module",
   "exports": {
-    ".": "./dist/index.mjs"
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs"
+    }
   },
   "scripts": {
-    "build": "node --disable-warning=ExperimentalWarning scripts/build.ts",
+    "build": "gpu-engine build",
+    "typecheck": "tsc -p .",
     "doctor": "gpu-engine doctor",
     "loop": "gpu-engine loop",
     "promote": "gpu-engine promote",

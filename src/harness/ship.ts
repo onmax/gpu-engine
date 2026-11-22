@@ -2,14 +2,18 @@
 // rule. Owner: S1. SPEC.md section 6 (Ship).
 
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { diagnostic } from '../errors.ts'
 import type { Diagnostic, Project } from '../types.ts'
+import { tableRowText } from './build.ts'
+import { parseTable } from './dataset.ts'
 import { brotliSize } from './gate.ts'
+import { readDataBytes } from './io.ts'
 import { moduleImports } from './module-imports.ts'
-import { weightsPath } from './report.ts'
+import { parseReport, REPORT_FILE, weightsPath } from './report.ts'
 
 const run = promisify(execFile)
 
@@ -82,6 +86,63 @@ function invalid(message: string): Diagnostic[] {
   return [diagnostic('SHIP_PACKAGE_INVALID', message, { file: PACKAGE_FILE })]
 }
 
+/** The table `report.json` records, as `[path, sha256]`, or `undefined` without a report or a table in it. */
+async function reportedTable(dir: string): Promise<readonly [string, string] | undefined> {
+  let text: string
+  try {
+    text = await readFile(join(dir, REPORT_FILE), 'utf8')
+  } catch {
+    return undefined
+  }
+  let entries: [string, { readonly sha256: string }][]
+  try {
+    entries = Object.entries(parseReport(text).data.table ?? {})
+  } catch {
+    // doctor's report check reports a report that does not parse.
+    return undefined
+  }
+  const [entry] = entries
+  return entry === undefined ? undefined : [entry[0], entry[1].sha256]
+}
+
+/**
+ * A retrieve head ships the table the harness evaluated: when `report.json` records a table, that file still has the
+ * recorded hash, and a packed file holds every row of the table as `gpu-engine build` writes it (`SHIP_BUILD_STALE`).
+ */
+async function tableFindings(project: Project, packed: readonly string[]): Promise<Diagnostic[]> {
+  if (project.model.head.kind !== 'retrieve') return []
+  const reported = await reportedTable(project.dir)
+  const file = reported?.[0] ?? project.evaluation.table
+  if (file === undefined) return []
+  let bytes: Uint8Array
+  try {
+    bytes = await readDataBytes(project, file)
+  } catch {
+    // The data step reports a missing table.
+    return []
+  }
+  const findings: Diagnostic[] = []
+  if (reported !== undefined && createHash('sha256').update(bytes).digest('hex') !== reported[1]) {
+    findings.push(
+      diagnostic('SHIP_BUILD_STALE', `${file} no longer has the SHA-256 that report.json records for the table`, {
+        file,
+      }),
+    )
+  }
+  const { rows } = parseTable(new TextDecoder().decode(bytes))
+  const missing = rows.filter((row) => !packed.some((text) => text.includes(tableRowText(row))))
+  if (missing.length > 0) {
+    findings.push(
+      diagnostic(
+        'SHIP_BUILD_STALE',
+        `no packed file holds ${plural(missing.length, 'row')} of ${file}, so the build ships another table than the one evaluated`,
+        { file },
+      ),
+    )
+  }
+  return findings
+}
+
 function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? '' : 's'}`
 }
@@ -89,7 +150,8 @@ function plural(count: number, word: string): string {
 /**
  * Runs the ship checks on a built model package (SPEC.md section 6, Ship): package.json declares no runtime dependency
  * and no shipped script imports anything (`SHIP_DEPENDENCY_FOUND`), `npm pack` ships only `package.json` and the paths
- * in `ship.files` (`SHIP_FILE_NOT_ALLOWED`), the build holds the promoted weights (`SHIP_BUILD_STALE`), and the packed
+ * in `ship.files` (`SHIP_FILE_NOT_ALLOWED`), the build holds the promoted weights and a retrieve head's evaluated table
+ * (`SHIP_BUILD_STALE`), and the packed
  * files are within `ship.brotliBytes` after Brotli (`SHIP_SIZE_EXCEEDED`). `SHIP_PACKAGE_INVALID` when package.json or
  * `npm pack` cannot say what ships. Never writes a file.
  */
@@ -135,6 +197,9 @@ export async function checkShip(project: Project): Promise<Diagnostic[]> {
       )
     }
   }
+
+  const scripts = [...contents].flatMap(([file, bytes]) => (SCRIPT.test(file) ? [new TextDecoder().decode(bytes)] : []))
+  findings.push(...(await tableFindings(project, scripts)))
 
   const ship = project.evaluation.ship
   if (ship === undefined) return findings

@@ -10,7 +10,8 @@
     "erasableSyntaxOnly": true,
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    "types": ["node"]
   },
-  "include": ["*.ts", "src", "scripts"]
+  "include": ["*.ts", "src"]
 }

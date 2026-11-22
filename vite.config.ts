@@ -24,6 +24,8 @@ export default defineConfig({
     entry: { index: 'src/index.ts', harness: 'src/harness/index.ts', cli: 'src/cli/bin.ts' },
     format: ['esm'],
     dts: true,
+    // Every shipped model bundles the runtime from this dist, so it is minified here once (SPEC.md section 6, Build).
+    minify: true,
   },
   test: {
     include: ['test/**/*.test.ts'],

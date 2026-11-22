@@ -22,4 +22,4 @@ What they mean here:
 
 ## Ship
 
-`npx gpu-engine promote` writes the weights, then `npm run build` bundles `src/index.ts`, the runtime and the weights into `dist/index.mjs`, one module with no dependencies. CI runs `doctor` and `promote --verify`.
+`npx gpu-engine promote` writes the weights, then `npm run build` (`gpu-engine build`) bundles `src/index.ts`, the runtime and the weights into `dist/index.mjs`, one module with no dependencies, and writes its types to `dist/index.d.mts`. `npm run typecheck` checks the package. CI runs `doctor` and `promote --verify`.

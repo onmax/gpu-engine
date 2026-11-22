@@ -9,10 +9,16 @@ export interface ModuleImport {
   readonly line: number
 }
 
-interface Token {
+/**
+ * One token: a name, a string value (its text without the quotes), or a punctuator. A regular expression literal is the
+ * punctuator `regexp`, and the text of a template after a substitution is the punctuator `template`. `at` and `end` are
+ * its offsets in the source.
+ */
+export interface Token {
   readonly kind: 'name' | 'string' | 'punct'
   readonly text: string
   readonly at: number
+  readonly end: number
 }
 
 const NAME = /[\p{ID_Start}$_\\][\p{ID_Continue}$\\]*/uy
@@ -79,11 +85,13 @@ function regExpAllowed(previous: Token | undefined): boolean {
   if (previous === undefined) return true
   if (previous.kind === 'string') return false
   if (previous.kind === 'name') return BEFORE_EXPRESSION.has(previous.text)
+  // A number, the end of a template or a regular expression ends an operand, so a `/` after it divides.
+  if (/^\.?\d/u.test(previous.text) || previous.text === 'template' || previous.text === 'regexp') return false
   return previous.text !== ')' && previous.text !== ']'
 }
 
 /** Names, punctuators and string values (a template without substitutions counts as a string), in order. */
-function tokenize(text: string): Token[] {
+export function tokenize(text: string): Token[] {
   const tokens: Token[] = []
   // One entry per open template substitution: the depth of `{` inside it.
   const templates: number[] = []
@@ -97,15 +105,15 @@ function tokenize(text: string): Token[] {
     else if (char === '/' && next === '*') index = endOf(text, '*/', index + 2, 2)
     else if (char === '/' && regExpAllowed(tokens.at(-1))) {
       const end = skipRegExp(text, index)
-      tokens.push({ kind: 'punct', text: 'regexp', at: index })
+      tokens.push({ kind: 'punct', text: 'regexp', at: index, end })
       index = end
     } else if (char === '"' || char === "'") {
       const { end } = skipQuoted(text, index + 1, char)
-      tokens.push({ kind: 'string', text: text.slice(index + 1, end - 1), at: index })
+      tokens.push({ kind: 'string', text: text.slice(index + 1, end - 1), at: index, end })
       index = end
     } else if (char === '`') {
       const { end, closed } = skipQuoted(text, index + 1, '`')
-      if (closed) tokens.push({ kind: 'string', text: text.slice(index + 1, end - 1), at: index })
+      if (closed) tokens.push({ kind: 'string', text: text.slice(index + 1, end - 1), at: index, end })
       else templates.push(0)
       index = end
     } else if (char === '}' && templates.at(-1) === 0) {
@@ -113,19 +121,19 @@ function tokenize(text: string): Token[] {
       // The rest of the template after a substitution is text; a template with substitutions is no specifier.
       const { end, closed } = skipQuoted(text, index + 1, '`')
       if (!closed) templates.push(0)
-      tokens.push({ kind: 'punct', text: 'template', at: index })
+      tokens.push({ kind: 'punct', text: 'template', at: index, end })
       index = end
     } else {
       const word = sticky(NAME, text, index) ?? sticky(NUMBER, text, index)
       if (word !== undefined) {
-        tokens.push({ kind: /^[\d.]/u.test(word) ? 'punct' : 'name', text: word, at: index })
+        tokens.push({ kind: /^[\d.]/u.test(word) ? 'punct' : 'name', text: word, at: index, end: index + word.length })
         index += word.length
         continue
       }
       const punct = text.startsWith('...', index) ? '...' : char
       if (templates.length > 0 && punct === '{') templates[templates.length - 1] = (templates.at(-1) ?? 0) + 1
       if (templates.length > 0 && punct === '}') templates[templates.length - 1] = (templates.at(-1) ?? 0) - 1
-      tokens.push({ kind: 'punct', text: punct, at: index })
+      tokens.push({ kind: 'punct', text: punct, at: index, end: index + punct.length })
       index += punct.length
     }
   }

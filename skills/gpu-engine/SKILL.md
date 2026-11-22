@@ -34,7 +34,7 @@ npx gpu-engine inspect "some input"          # tokens, features, logits, decoded
 npx gpu-engine loop --mark kept             # after reading the score: record kept or dropped on that try
 npx gpu-engine promote                       # once, when dev says the model is done
 npx gpu-engine parity                        # trainer = CPU = WGSL; needs the webgpu devDependency
-npm run build                                # dist/index.mjs, one module with no dependencies
+npm run build                                # gpu-engine build: dist/index.mjs (no imports) and dist/index.d.mts
 ```
 
 `loop` exits 1 when a gate line fails: a dev score below the promoted floor, a budget, or a changed data file. The candidate and the try are written either way.

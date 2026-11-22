@@ -12,6 +12,8 @@ The harness takes a model from definition to release: data, training, the dev lo
 src/decode.ts       your decode step, shared by the eval and the shipped entry
 src/index.ts        the shipped entry: load({ backend, gpu? }), then run(text), inspect() and destroy()
 src/weights.ts      the promoted weights as lowercase hex, written by promote
+src/table.ts        retrieve only: the eval's table as a module, written by gpu-engine build
+dist/               not committed: index.mjs and index.d.mts, written by gpu-engine build
 data/train/*.jsonl  data/dev/*.jsonl  data/test/*.jsonl    one file is one named set
 data.lock.json      file hashes, row counts and test fingerprints
 tries.jsonl         one row per loop try, dev scores only
@@ -170,17 +172,18 @@ WGSL needs the `webgpu` package as a devDependency of the model package and a Vu
 
 ## Ship
 
-`npm run build` bundles `src/index.ts` with the gpu-engine runtime and the hex weights into `dist/index.mjs`, one ES module that imports nothing. When `dist/` exists, `doctor` also runs the ship checks. They look at the package the way npm would publish it (`npm pack --dry-run`) and write nothing:
+`npm run build` runs `gpu-engine build` ([cli.md](./cli.md#build)): it bundles `src/index.ts` with the gpu-engine runtime and the hex weights into `dist/index.mjs`, one ES module that imports nothing with the MIT notices in its first comment, and declares its exports in `dist/index.d.mts`. A `retrieve` head's `src/table.ts` is rewritten first from the table the eval names, so the package ships the table the harness evaluated. `npm run typecheck` runs `tsc -p .` on the package. When `dist/` exists, `doctor` also runs the ship checks. They look at the package the way npm would publish it (`npm pack --dry-run`) and write nothing:
 
-| Check                                                                                                          | Code                    |
-| -------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| `package.json` parses and `npm pack --dry-run --json` lists the packed files                                   | `SHIP_PACKAGE_INVALID`  |
-| No `dependencies` (or peer, optional, bundled) field, and no packed script imports anything                    | `SHIP_DEPENDENCY_FOUND` |
-| Once `weights/<name>.bin` exists, a packed file holds it as lowercase hex, so the build has the promoted model | `SHIP_BUILD_STALE`      |
-| Every packed file is `package.json` or a path in `eval.ship.files`                                             | `SHIP_FILE_NOT_ALLOWED` |
-| The packed files' Brotli bytes, summed, are within `eval.ship.brotliBytes`                                     | `SHIP_SIZE_EXCEEDED`    |
+| Check                                                                                                                       | Code                    |
+| --------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `package.json` parses and `npm pack --dry-run --json` lists the packed files                                                | `SHIP_PACKAGE_INVALID`  |
+| No `dependencies` (or peer, optional, bundled) field, and no packed script imports anything                                 | `SHIP_DEPENDENCY_FOUND` |
+| Once `weights/<name>.bin` exists, a packed file holds it as lowercase hex, so the build has the promoted model              | `SHIP_BUILD_STALE`      |
+| A `retrieve` head's packed files hold every row of the eval's table, and the table still has the hash `report.json` records | `SHIP_BUILD_STALE`      |
+| Every packed file is `package.json` or a path in `eval.ship.files`                                                          | `SHIP_FILE_NOT_ALLOWED` |
+| The packed files' Brotli bytes, summed, are within `eval.ship.brotliBytes`                                                  | `SHIP_SIZE_EXCEEDED`    |
 
-Without `ship` in the eval file the last two checks do not run, and doctor says so. The scaffolded `.github/workflows/ci.yml` builds, runs `doctor`, then `promote --verify` once `report.json` exists, every step under `set -euo pipefail`. After a `promote`, run `npm run build` again: until then the build holds the old weights (`SHIP_BUILD_STALE`).
+Without `ship` in the eval file the last two checks do not run, and doctor says so. The scaffolded `.github/workflows/ci.yml` builds, runs `doctor`, then `promote --verify` once `report.json` exists, every step under `set -euo pipefail`. After a `promote` or a table change, run `npm run build` again: until then the build holds the old weights or table (`SHIP_BUILD_STALE`).
 
 ## Diagnostics
 
