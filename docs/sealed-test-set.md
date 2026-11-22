@@ -48,7 +48,7 @@ Commit `data/test/*.enc`, `data.lock.json`, `gate.json` and `.github/workflows/p
 
 ## Plaintext in git history
 
-Sealing encrypts the files in the working tree. Any commit that already holds `data/test/main.jsonl` in plaintext still serves the rows to anyone with a clone, so `promote --seal` prints `SEAL_HISTORY_PLAINTEXT` with the number of files and commits. The seal stands; the history is the leak. Two ways out:
+Sealing encrypts the files in the working tree. Any commit that already holds `data/test/main.jsonl` in plaintext still serves the rows to anyone with a clone, so `promote --seal` prints `SEAL_HISTORY_PLAINTEXT` with the number of files and commits. It checks every plaintext path the test folder ever held on any branch, files since renamed or deleted included. The seal stands; the history is the leak. Two ways out:
 
 - Purge the files from every branch and tag, then force-push and replace every clone, fork and CI cache that has the old history:
 
@@ -90,8 +90,8 @@ Run the `promote` workflow from the Actions tab (or `gh workflow run promote.yml
 1. installs the package;
 2. runs `gpu-engine loop --log "promote workflow"`, which trains a candidate from the committed code and data;
 3. runs `gpu-engine promote` with `GPU_ENGINE_TEST_KEY` from the secret. It decrypts the test set in memory, scores, gates, and on a pass writes the weights, `report.json`, `gate.json`, `MODEL_CARD.md` and `RESULTS.md`;
-4. runs `gpu-engine promote --scan` with the key. In a process of its own, without importing the package's code, it scans every file the workflow commits for test inputs: a `reads.jsonl` or `tries.jsonl` line that holds one is removed, any other file that holds one goes back to its committed version. When it cannot open the test set it puts those files back and keeps only well-formed rows in `reads.jsonl`;
-5. commits what changed back to the branch, `reads.jsonl` and `tries.jsonl` included. It commits after a failed promote or a failed scan too, so the read stays counted, and the job then fails.
+4. runs `gpu-engine promote --scan` with the key. In a process of its own, without importing the package's code, it scans every file the workflow commits for test inputs: a `reads.jsonl` or `tries.jsonl` line that holds one is removed, any other file that holds one goes back to its committed version. When it cannot open the test set it puts those files back and keeps only well-formed rows in `reads.jsonl`. It exits 0 when it found nothing and 3 after a repair or a reset;
+5. commits what changed back to the branch, `reads.jsonl` and `tries.jsonl` included. It commits after a failed promote and after a scan that exited 3 too, so the read stays counted, and the job then fails. Any other scan exit code (a refusal, or a crash before the files were confirmed safe) commits nothing.
 
 A promotion read from the sealed files writes level 3 into `report.json` and `gate.json`, even when `gate.json` was missing or said otherwise. The promoted weights are the ones CI trained. Pull the branch afterwards; `promote --verify` then passes locally without the key.
 

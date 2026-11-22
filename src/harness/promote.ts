@@ -55,7 +55,7 @@ import {
 } from './report.ts'
 import { muteOutput } from './mute.ts'
 import type { LateKind, OutputMute } from './mute.ts'
-import { cleanCommitted, READS_FILE, resetCommitted, testPaths, writeAtomically } from './outputs.ts'
+import { cleanCommitted, READS_FILE, resetCommitted, SCAN_REPAIRED, testPaths, writeAtomically } from './outputs.ts'
 import type { Cleaned } from './outputs.ts'
 import { isSealed, levelAgrees, lockBeforeSeal, sealKey, sealTestSet } from './seal.ts'
 import {
@@ -701,7 +701,7 @@ async function scanCommitted(ctx: CommandContext): Promise<number> {
     else ctx.printError('the scan stopped on an error that is not shown, since it can quote a test row')
     await resetCommitted(ctx.dir, paths)
     ctx.print('scan: could not open the test set; the files the promote workflow commits were put back to git HEAD')
-    return 1
+    return SCAN_REPAIRED
   }
   const cleaned = await cleanCommitted(ctx.dir, scan, paths)
   if (cleaned.inputs === 0) {
@@ -709,7 +709,7 @@ async function scanCommitted(ctx: CommandContext): Promise<number> {
     return 0
   }
   ctx.printError(formatDiagnostic(diagnostic('DATA_TEST_PRINTED', repairedText(cleaned))))
-  return 1
+  return SCAN_REPAIRED
 }
 
 /**

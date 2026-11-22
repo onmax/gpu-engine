@@ -32,6 +32,12 @@ export const WORKFLOW_PATHS = [
   TRIES_FILE,
 ] as const
 
+/**
+ * The exit code of `promote --scan` after it repaired or reset the files the promote workflow commits. With 0 it is
+ * the only code that confirms those files are safe to commit; a refusal or a crash exits 1 (SPEC.md section 6).
+ */
+export const SCAN_REPAIRED = 3
+
 const run = promisify(execFile)
 let tempCount = 0
 

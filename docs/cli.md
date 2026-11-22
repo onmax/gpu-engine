@@ -81,7 +81,7 @@ gpu-engine promote --seal [--key-out <path>] [--dir <path>]
 gpu-engine promote --scan [--dir <path>]
 ```
 
-`promote` alone needs a fresh candidate from `loop`, gates dev, the budgets and the data before it reads anything, then reads the test set once, scores and gates it, and on a pass writes the promoted model. `--verify` is the CI gate: it checks the committed promotion without reading test data. `--seal` turns on level 3: it encrypts the test set so only CI can read it. `--scan` checks the files the promote workflow commits for test inputs and repairs them; the workflow runs it before it commits.
+`promote` alone needs a fresh candidate from `loop`, gates dev, the budgets and the data before it reads anything, then reads the test set once, scores and gates it, and on a pass writes the promoted model. `--verify` is the CI gate: it checks the committed promotion without reading test data. `--seal` turns on level 3: it encrypts the test set so only CI can read it. `--scan` checks the files the promote workflow commits for test inputs and repairs them; it exits 0 when they were clean and 3 after a repair, and the workflow commits only after one of those two.
 
 | Flag        | Value  | What it does                                                                                           |
 | ----------- | ------ | ------------------------------------------------------------------------------------------------------ |

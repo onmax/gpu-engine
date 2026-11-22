@@ -1,8 +1,8 @@
 // Level 3 end to end through the CLI: `promote --seal` encrypts the test set, every other command keeps working
 // without the key, and `promote` runs only with CI=true and the key (SPEC.md section 7, Level 3).
 // Vitest sets CI=true in CI, so every test here sets CI and GPU_ENGINE_TEST_KEY itself.
-import { execFileSync } from 'node:child_process'
-import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { chmod, cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -10,7 +10,14 @@ import { main } from '../../src/cli/main.ts'
 import { parseLock } from '../../src/harness/dataset.ts'
 import { parseReport } from '../../src/harness/report.ts'
 import { loadProject } from '../../src/harness/project.ts'
-import { checkSeal, KEY_VARIABLE, parseKey, PROMOTE_WORKFLOW, sealKey } from '../../src/harness/seal.ts'
+import {
+  checkSeal,
+  KEY_VARIABLE,
+  parseKey,
+  PROMOTE_WORKFLOW,
+  promoteWorkflow,
+  sealKey,
+} from '../../src/harness/seal.ts'
 import { inputText, normalize, openSealedBytes, sealBytes } from '../../src/harness/sealed.ts'
 import { parseRow } from '../../src/harness/io.ts'
 
@@ -34,6 +41,15 @@ async function cli(dir: string, ...argv: string[]) {
   const err: string[] = []
   const code = await main(argv, { cwd: dir, print: (line) => out.push(line), printError: (line) => err.push(line) })
   return { code, out: out.join('\n'), err: err.join('\n') }
+}
+
+/** Runs git in `dir` with a fixed author and no user or system config. */
+function git(dir: string, ...args: string[]): string {
+  return execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.com', ...args], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+  })
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -224,11 +240,9 @@ describe('gpu-engine promote --seal', () => {
 
   it('SEAL_HISTORY_PLAINTEXT: warns, and still seals, when git history holds the plaintext test file', async () => {
     const dir = await copyOf(fixture)
-    const git = (...args: string[]) =>
-      execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.com', ...args], { cwd: dir })
-    git('init', '--quiet')
-    git('add', '-A')
-    git('commit', '--quiet', '-m', 'test set in plaintext')
+    git(dir, 'init', '--quiet')
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '--quiet', '-m', 'test set in plaintext')
     const { code, out, err } = await cli(
       dir,
       'promote',
@@ -242,6 +256,23 @@ describe('gpu-engine promote --seal', () => {
     )
     expect(out).toContain('sealed: data/test/main.jsonl -> data/test/main.jsonl.enc')
     expectClean(`${out}\n${err}`)
+  })
+
+  it('SEAL_HISTORY_PLAINTEXT: warns about a plaintext test file history holds under a name since deleted', async () => {
+    const dir = await copyOf(fixture)
+    await cp(join(dir, 'data/test/main.jsonl'), join(dir, 'data/test/early.jsonl'))
+    git(dir, 'init', '--quiet')
+    await writeFile(join(dir, '.git/info/exclude'), 'data/test/main.jsonl\n')
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '--quiet', '-m', 'test set in plaintext under another name')
+    git(dir, 'rm', '--quiet', 'data/test/early.jsonl')
+    git(dir, 'commit', '--quiet', '-m', 'drop it')
+    const keyOut = join(await tempDir('gpu-engine-key-'), 'k')
+    const { code, err } = await cli(dir, 'promote', '--seal', '--key-out', keyOut)
+    expect(code).toBe(0)
+    expect(err).toMatch(
+      /^SEAL_HISTORY_PLAINTEXT \(data\/test\/early\.jsonl\): git history holds 1 plaintext test file in 2 commits; the seal stands/u,
+    )
   })
 
   it('SEAL_GENERATOR_FOUND: refuses while the eval file declares a test generator, and writes nothing', async () => {
@@ -361,7 +392,7 @@ describe('a package sealed at level 3', () => {
 
     setEnv('true', key)
     const scanned = await cli(dir, 'promote', '--scan')
-    expect(scanned.code).toBe(1)
+    expect(scanned.code).toBe(3)
     expect(scanned.err).toMatch(/^DATA_TEST_PRINTED: 1 test input appeared in 1 file the promote workflow commits/u)
     expect(await readFile(join(dir, 'tries.jsonl'), 'utf8')).toBe(tries)
     expectClean([outside, missing, scanned].map((result) => `${result.out}\n${result.err}`).join('\n'))
@@ -455,5 +486,51 @@ describe('the level 3 checks', () => {
     await writeFile(join(dir, 'data.lock.json'), JSON.stringify(lock))
     const found = await checkSeal(await loadProject(dir))
     expect(found.map((entry) => entry.code)).toEqual(['SEAL_LOCK_INVALID'])
+  })
+})
+
+/** The shell of the step that scans and commits, with the promote step's outcome filled in. */
+function commitStep(): string {
+  const lines = promoteWorkflow().split('\n')
+  const step = lines.findIndex((line) => line.includes('name: Scan and commit'))
+  const run = lines.findIndex((line, index) => index > step && line.trim() === 'run: |')
+  const body: string[] = []
+  for (const line of lines.slice(run + 1)) {
+    if (line.trim() !== '' && !line.startsWith(' '.repeat(10))) break
+    body.push(line.slice(10))
+  }
+  return body.join('\n').replaceAll('${{ steps.promote.outcome }}', 'failure')
+}
+
+describe('the promote workflow', () => {
+  const outcomes: [number, boolean][] = [
+    [0, true],
+    [3, true],
+    [1, false],
+    [2, false],
+  ]
+
+  it.each(outcomes)('a scan that exits %i commits: %s', async (scan, commits) => {
+    const remote = await tempDir('gpu-engine-remote-')
+    git(remote, 'init', '--quiet', '--bare')
+    const dir = await tempDir('gpu-engine-workflow-')
+    git(dir, 'init', '--quiet', '--initial-branch', 'main')
+    await writeFile(join(dir, '.gitignore'), 'node_modules\n')
+    await writeFile(join(dir, 'reads.jsonl'), '')
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '--quiet', '-m', 'base')
+    git(dir, 'push', '--quiet', '--set-upstream', remote, 'main')
+    const base = git(dir, 'rev-parse', 'HEAD')
+    await mkdir(join(dir, 'node_modules/.bin'), { recursive: true })
+    const bin = join(dir, 'node_modules/.bin/gpu-engine')
+    await writeFile(bin, `#!/bin/sh\necho '{}' >> reads.jsonl\nexit ${scan}\n`)
+    await chmod(bin, 0o755)
+    const result = spawnSync('bash', ['-c', commitStep()], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+    })
+    expect(result.status, result.stderr).toBe(scan)
+    expect(git(remote, 'rev-parse', 'main') !== base).toBe(commits)
   })
 })

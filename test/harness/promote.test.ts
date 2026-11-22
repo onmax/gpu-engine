@@ -578,6 +578,16 @@ describe('DATA_TEST_PRINTED: promote scans everything it prints or writes for te
     expect(scan(['row: marta BAKED 2\tloaves'])).toBe(1)
     expect(scan(['marta baked 2 loaves and the river was low today', 'marta baked 2 loaves'])).toBe(2)
   })
+
+  it('the scanner finds an input with quotes and a line break after JSON.stringify escaped them', () => {
+    const input = 'she said "two lanterns" by the\nharbor'
+    const scan = testInputScanner({ main: [{ input, gold: [] }] })
+    const row = JSON.stringify({ idea: input })
+    expect(normalize(row)).not.toContain(normalize(input))
+    expect(scan([row])).toBe(1)
+    expect(scan([JSON.stringify({ note: row })])).toBe(1)
+    expect(scan([`${JSON.stringify({ idea: 'unrelated "quoted" text' })}\n{"bad":"\\x"}`])).toBe(0)
+  })
 })
 
 describe('gpu-engine promote --verify', () => {
@@ -727,7 +737,7 @@ describe('gpu-engine promote --scan', () => {
     const readsBefore = await jsonLines(join(dir, 'reads.jsonl'))
 
     const scanned = await cli(dir, 'promote', '--scan')
-    expect(scanned.code).toBe(1)
+    expect(scanned.code).toBe(3)
     expect(scanned.err).toMatch(/^DATA_TEST_PRINTED: 1 test input appeared in 2 files the promote workflow commits/u)
     expect(normalize(`${scanned.out}\n${scanned.err}`)).not.toContain('canary')
     expect(await readFile(join(dir, 'tries.jsonl'), 'utf8')).toBe(tries)
@@ -769,7 +779,7 @@ describe('gpu-engine promote --scan', () => {
     await replaceInFile(join(dir, 'data/test/main.jsonl'), '"input":"', '"input":"x')
 
     const { code, out, err } = await cli(dir, 'promote', '--scan')
-    expect(code).toBe(1)
+    expect(code).toBe(3)
     expect(err).toContain('DATA_HASH_CHANGED (data/test/main.jsonl): data/test/main.jsonl does not match the SHA-256')
     expect(out).toContain('scan: could not open the test set; the files the promote workflow commits were put back')
     expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(report)

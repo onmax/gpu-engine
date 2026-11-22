@@ -14,7 +14,7 @@ import { LOCK_FILE, lockText, parseLock, runDataStep, setPattern } from './datas
 import type { DataLock, LockedFile } from './dataset.ts'
 import { GATE_FILE, gateText, readGateFile } from './gate.ts'
 import { readDataFile, writeDataFile } from './io.ts'
-import { WORKFLOW_PATHS } from './outputs.ts'
+import { SCAN_REPAIRED, WORKFLOW_PATHS } from './outputs.ts'
 import { KEY_BYTES, listTestFiles, removePlaintext, SEALED_SUFFIX, sealTestFiles } from './sealed.ts'
 
 /** The workflow `promote --seal` writes, relative to the package. */
@@ -169,8 +169,9 @@ jobs:
           set -euo pipefail
           ./node_modules/.bin/gpu-engine promote
       # Runs after a failed promote too, so every read of the test set stays counted in reads.jsonl. The scan first
-      # removes any test input the package's code wrote into these files, or puts them back when it cannot scan, so
-      # they are safe to commit either way; the job then fails with the scan's exit code.
+      # removes any test input the package's code wrote into these files, or puts them back when it cannot scan.
+      # Only exit 0 (clean) and ${SCAN_REPAIRED} (repaired) confirm they are safe to commit: any other code, a refusal
+      # or a crash, commits nothing. The job then fails with the scan's exit code.
       - name: Scan and commit the promotion and the read log
         if: \${{ !cancelled() && steps.promote.outcome != 'skipped' }}
         env:
@@ -179,6 +180,7 @@ jobs:
           set -euo pipefail
           scan=0
           ./node_modules/.bin/gpu-engine promote --scan || scan=$?
+          if [ "$scan" -ne 0 ] && [ "$scan" -ne ${SCAN_REPAIRED} ]; then exit "$scan"; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for path in ${WORKFLOW_PATHS.join(' ')}; do
@@ -191,14 +193,36 @@ jobs:
 `
 }
 
-/** How many commits on any ref touch `files` (relative to the package); 0 outside git. */
-async function plaintextHistory(dir: string, files: readonly string[]): Promise<number> {
+/** What git history holds in plaintext under the test folder. */
+interface PlaintextHistory {
+  /** Every path but a sealed one, relative to the package, renamed and deleted files included. */
+  readonly paths: readonly string[]
+  /** Commits on any ref that touch one of them. */
+  readonly commits: number
+}
+
+/** The plaintext paths under `folder` (relative to the package) in the history of any ref; none outside git. */
+async function plaintextHistory(dir: string, folder: string): Promise<PlaintextHistory> {
+  let stdout: string
   try {
-    const { stdout } = await run('git', ['rev-list', '--all', '--', ...files], { cwd: dir })
-    return stdout.split('\n').filter((line) => line.trim() !== '').length
+    const args = ['log', '--all', '--no-renames', '--relative', '--name-only', '--format=%x00%H', '--', folder]
+    stdout = (await run('git', ['-c', 'core.quotePath=false', ...args], { cwd: dir, maxBuffer: 64 * 1024 * 1024 }))
+      .stdout
   } catch {
-    return 0
+    return { paths: [], commits: 0 }
   }
+  const paths = new Set<string>()
+  let commits = 0
+  for (const entry of stdout.split('\0').slice(1)) {
+    const names = entry
+      .split('\n')
+      .slice(1)
+      .filter((name) => name.trim() !== '' && !name.endsWith(SEALED_SUFFIX))
+    if (names.length === 0) continue
+    commits++
+    for (const name of names) paths.add(name)
+  }
+  return { paths: [...paths].toSorted(), commits }
 }
 
 /** Where the key goes: `--key-out` resolved against the package, or `~/.gpu-engine/keys/<model name>.key`. */
@@ -265,11 +289,13 @@ export async function sealTestSet(ctx: CommandContext, project: Project): Promis
   const plaintext = Object.keys(entry.files).toSorted()
   await removePlaintext(project, plaintext)
 
-  const history = await plaintextHistory(project.dir, plaintext)
-  if (history > 0) {
-    const files = `${plaintext.length} plaintext test ${plaintext.length === 1 ? 'file' : 'files'}`
-    const message = `git history holds ${files} in ${history} ${history === 1 ? 'commit' : 'commits'}; the seal stands, but a clone still reads those rows`
-    ctx.printError(formatDiagnostic(diagnostic('SEAL_HISTORY_PLAINTEXT', message, { file: plaintext[0] })))
+  const history = await plaintextHistory(project.dir, dirname(setPattern(project, 'test')))
+  if (history.commits > 0) {
+    const count = history.paths.length
+    const files = `${count} plaintext test ${count === 1 ? 'file' : 'files'}`
+    const commits = `${history.commits} ${history.commits === 1 ? 'commit' : 'commits'}`
+    const message = `git history holds ${files} in ${commits}; the seal stands, but a clone still reads those rows`
+    ctx.printError(formatDiagnostic(diagnostic('SEAL_HISTORY_PLAINTEXT', message, { file: history.paths[0] })))
   }
 
   for (const file of plaintext) {

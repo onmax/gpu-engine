@@ -52,9 +52,31 @@ export const SCAN_MIN_LENGTH = 8
 /** How many distinct test inputs appear in `texts`. */
 export type TestInputScan = (texts: readonly string[]) => number
 
+/** A double-quoted string literal with its escapes, as `JSON.stringify` writes one. */
+const stringLiteral = /"(?:[^"\\\n]|\\.)*"/gu
+
+/** `text`, and the decoded value of each JSON string literal in it that holds an escape, nested literals included. */
+function decodedTexts(text: string): string[] {
+  const found = [text]
+  for (const [literal] of text.matchAll(stringLiteral)) {
+    if (!literal.includes('\\')) continue
+    let value: unknown
+    try {
+      value = JSON.parse(literal)
+    } catch {
+      // Not a JSON escape (`\x`, say): the raw text is scanned already.
+      continue
+    }
+    if (typeof value === 'string') found.push(...decodedTexts(value))
+  }
+  return found
+}
+
 /**
  * The scan every outgoing string of `promote` goes through: returns how many distinct test inputs appear in `texts`,
- * comparing lowercased text with whitespace collapsed. Inputs shorter than `SCAN_MIN_LENGTH` are not scanned.
+ * comparing lowercased text with whitespace collapsed. Each JSON string literal in a text is decoded and scanned too,
+ * so an input with quotes, backslashes or line breaks is found after `JSON.stringify` escaped them. Inputs shorter
+ * than `SCAN_MIN_LENGTH` are not scanned.
  */
 export function testInputScanner(sets: Readonly<Record<string, readonly Example[]>>): TestInputScan {
   const inputs = new Set<string>()
@@ -65,7 +87,7 @@ export function testInputScanner(sets: Readonly<Record<string, readonly Example[
     }
   }
   return (texts) => {
-    const haystacks = texts.map(normalize)
+    const haystacks = texts.flatMap(decodedTexts).map(normalize)
     let found = 0
     for (const input of inputs) if (haystacks.some((haystack) => haystack.includes(input))) found++
     return found
