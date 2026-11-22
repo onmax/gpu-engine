@@ -2,6 +2,7 @@
 // the promoted weights into one ES module that imports nothing; `dist/index.d.mts` declares its exports with every type
 // they use. SPEC.md section 6 (Build).
 
+import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { builtinModules, stripTypeScriptTypes } from 'node:module'
@@ -42,6 +43,8 @@ interface ParsedModule {
   readonly imports: readonly ImportRecord[]
   /** Exported name to the local name that holds it. */
   readonly exports: ReadonlyMap<string, string>
+  /** Each exported name a top-level `let` or `var` declares, with its 1-based line. */
+  readonly mutable: ReadonlyMap<string, number>
 }
 
 interface Edit {
@@ -211,6 +214,8 @@ export function parseModule(file: string, source: string, root: string = dirname
     return { names, next: cursor + 1 }
   }
 
+  /** Every name a top-level `let` or `var` declares, with its keyword. */
+  const variables = new Map<string, Token>()
   let depth = 0
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index]
@@ -218,6 +223,16 @@ export function parseModule(file: string, source: string, root: string = dirname
     if (token.kind === 'punct') {
       if (OPEN.has(token.text)) depth++
       else if (CLOSE.has(token.text)) depth--
+      continue
+    }
+    if (depth === 0 && (token.text === 'let' || token.text === 'var') && text(index - 1) !== '.') {
+      for (let cursor = index + 1; ; cursor++) {
+        const pattern = patternNames(cursor)
+        for (const name of pattern.names) variables.set(name, token)
+        cursor = pattern.next
+        if (text(cursor) === '=') cursor = skipExpression(cursor + 1, true)
+        if (text(cursor) !== ',') break
+      }
       continue
     }
     if (token.kind !== 'name' || (token.text !== 'import' && token.text !== 'export')) continue
@@ -343,7 +358,12 @@ export function parseModule(file: string, source: string, root: string = dirname
   }
   body += source.slice(last)
   body = body.replace(/^#!.*$/mu, '').replace(/^\/\/# sourceMappingURL=.*$/gmu, '')
-  return { file, body, imports, exports }
+  const mutable = new Map<string, number>()
+  for (const [exported, name] of exports) {
+    const keyword = variables.get(name)
+    if (keyword !== undefined) mutable.set(exported, source.slice(0, keyword.at).split('\n').length)
+  }
+  return { file, body, imports, exports, mutable }
 }
 
 function field(value: unknown, wanted: string): unknown {
@@ -447,7 +467,24 @@ class Bundler {
         this.unsupported(file, error instanceof Error ? (error.message.split('\n')[0] ?? '') : String(error))
       }
     }
-    return parseModule(file, source, this.root)
+    const parsed = parseModule(file, source, this.root)
+    // The bundle reads each module's exports once, so an export that a `let` or `var` holds would not follow a later
+    // assignment, as an ES module import does. The package's own modules export constants; an installed package is
+    // bundled as it is.
+    const path = relative(this.root, file)
+    const own = !path.startsWith('..') && !path.split(sep).includes('node_modules')
+    const [mutable] = parsed.mutable
+    if (own && mutable !== undefined) {
+      const [name, line] = mutable
+      throw engineError(
+        'BUILD_SOURCE_UNSUPPORTED',
+        `${where(this.root, file)}:${line}: exports \`${name}\` from a \`let\` or \`var\`; the bundle reads each export ` +
+          'once, so a later assignment would not reach the importers. Export a `const`, or a function that returns the ' +
+          'current value',
+        { file: where(this.root, file), line },
+      )
+    }
+    return parsed
   }
 }
 
@@ -574,6 +611,7 @@ export function bundle(entry: string, root: string): Bundle {
   if (named.length > 0) tail.push(`export const { ${named.join(', ')} } = ${moduleName(entryIndex)};`)
   if (exported.includes('default')) tail.push(`export default ${moduleName(entryIndex)}.default;`)
   const text = [...chunks, ...tail, ''].join('\n')
+  checkSyntax(text)
   const left = moduleImports(text)[0]
   if (left !== undefined) {
     throw engineError(
@@ -582,6 +620,32 @@ export function bundle(entry: string, root: string): Bundle {
     )
   }
   return { text, packages: [...bundler.packages] }
+}
+
+/**
+ * Parses the bundle as an ES module with Node, without running it. A module that is valid on its own can fail inside
+ * the function the bundle wraps it in: a top-level `await` is the one case, since `await` is reserved in a module.
+ * Either is `BUILD_SOURCE_UNSUPPORTED`, naming the module.
+ */
+function checkSyntax(text: string): void {
+  const result = spawnSync(process.execPath, ['--input-type=module', '--check'], { input: text, encoding: 'utf8' })
+  if (result.status === 0) return
+  // Node prints `[stdin]:<line>`, that line, a `^` under the token it stopped at, and then the error.
+  const lines = (result.stderr || String(result.error)).split('\n')
+  const at = lines.findIndex((entry) => /^\[stdin\]:\d+$/u.test(entry))
+  const line = Number(lines[at]?.slice('[stdin]:'.length) ?? 0)
+  const caret = lines[at + 2]?.indexOf('^') ?? -1
+  const token = caret === -1 ? undefined : /^[\w$]+/u.exec(lines[at + 1]?.slice(caret) ?? '')?.[0]
+  const before = text.split('\n').slice(0, line)
+  const wrapper = before.findLastIndex((entry) => /^const __gpuEngineModule\d+ = \(\(\) => \{$/u.test(entry))
+  const file = before[wrapper - 1]?.replace(/^\/\/ /u, '') ?? 'the bundle'
+  const problem = lines.find((entry) => /^\w*Error: /u.test(entry)) ?? 'it does not parse'
+  const message =
+    token === 'await'
+      ? 'uses top-level `await`, which the bundle cannot keep: each module runs inside a function. Move the `await` ' +
+        'into an async function, such as the `load` the package exports'
+      : `does not parse once bundled (${problem})`
+  throw engineError('BUILD_SOURCE_UNSUPPORTED', `${file} ${message}`, { file })
 }
 
 function readOptional(file: string): string | undefined {

@@ -21,6 +21,10 @@ function isType(value: unknown): value is TypeScript.Type {
   return typeof value === 'object' && value !== null && 'flags' in value && 'getSymbol' in value
 }
 
+function isNode(value: unknown): value is TypeScript.Node {
+  return typeof value === 'object' && value !== null && 'kind' in value && 'pos' in value && 'end' in value
+}
+
 /** The type's object flags, 0 for a type that is not an object. */
 function objectFlags(type: TypeScript.Type): number {
   const flags: unknown = Reflect.get(type, 'objectFlags')
@@ -99,7 +103,8 @@ class Printer {
   private readonly aliasFlags: TypeScript.NodeBuilderFlags
   /** Every symbol to declare, by the name it is declared under. */
   private readonly named = new Map<string, TypeScript.Symbol>()
-  private readonly queue: TypeScript.Symbol[] = []
+  /** Each symbol to declare, with the name it is declared under: its own, or a free name for `export default`. */
+  private readonly queue: [TypeScript.Symbol, string][] = []
   private readonly seen = new Set<TypeScript.Type>()
 
   constructor(ts: Ts, program: TypeScript.Program, file: TypeScript.SourceFile) {
@@ -138,13 +143,29 @@ class Printer {
   }
 
   /** Declares `symbol` too, unless it is global. Two different symbols under one name are `BUILD_TYPES_FAILED`. */
-  private want(symbol: TypeScript.Symbol): void {
+  private want(symbol: TypeScript.Symbol, name = symbol.name): void {
     if (this.isGlobal(symbol)) return
-    const known = this.named.get(symbol.name)
+    const known = this.named.get(name)
     if (known === symbol) return
-    if (known !== undefined) failed(`two different types are named \`${symbol.name}\`; rename one`)
-    this.named.set(symbol.name, symbol)
-    this.queue.push(symbol)
+    if (known !== undefined) failed(`two different types are named \`${name}\`; rename one`)
+    this.named.set(name, symbol)
+    this.queue.push([symbol, name])
+  }
+
+  /**
+   * Walks the type nodes a conditional or a mapped type prints from: `T extends A ? B : C` and `{ [K in A]: B }` print
+   * their branches as written, so the names in those nodes are declared too.
+   */
+  private visitNodes(type: TypeScript.Type): void {
+    const { ts, checker } = this
+    const root: unknown = Reflect.get(type, 'root')
+    const node: unknown =
+      typeof root === 'object' && root !== null ? Reflect.get(root, 'node') : Reflect.get(type, 'declaration')
+    if (!isNode(node) || !(ts.isConditionalTypeNode(node) || ts.isMappedTypeNode(node))) return
+    const parts = ts.isConditionalTypeNode(node)
+      ? [node.checkType, node.extendsType, node.trueType, node.falseType]
+      : [node.typeParameter.constraint, node.nameType, node.type]
+    for (const part of parts) if (part !== undefined) this.visitType(checker.getTypeFromTypeNode(part))
   }
 
   private visitSignature(signature: TypeScript.Signature): void {
@@ -172,6 +193,10 @@ class Printer {
       if (constraint !== undefined && constraint !== type) this.visitType(constraint)
       return
     }
+    if (type.flags & ts.TypeFlags.Conditional) {
+      this.visitNodes(type)
+      return
+    }
     if (type.flags & (ts.TypeFlags.Index | ts.TypeFlags.IndexedAccess)) {
       for (const part of ['type', 'objectType', 'indexType']) {
         const value: unknown = Reflect.get(type, part)
@@ -180,6 +205,7 @@ class Printer {
       return
     }
     if (!(type.flags & ts.TypeFlags.Object)) return
+    if (objectFlags(type) & ts.ObjectFlags.Mapped) this.visitNodes(type)
     if (this.isReference(type)) {
       const target = type.target
       if (!(target.objectFlags & ts.ObjectFlags.Tuple) && target.symbol !== undefined && target !== type) {
@@ -277,10 +303,9 @@ class Printer {
     return lines
   }
 
-  /** The declaration of one symbol, from its type. */
-  private declarationOf(symbol: TypeScript.Symbol): string[] {
+  /** The declaration of one symbol under `name`, from its type. */
+  private declarationOf(symbol: TypeScript.Symbol, name: string): string[] {
     const { ts, checker } = this
-    const name = symbol.name
     const lines: string[] = [...this.docs(symbol, '')]
     if (symbol.flags & (ts.SymbolFlags.Class | ts.SymbolFlags.Enum | ts.SymbolFlags.Module)) {
       failed(`\`${name}\` is a class, an enum or a namespace, which the declarations cannot hold`)
@@ -305,6 +330,14 @@ class Printer {
       const type = checker.getTypeOfSymbol(symbol)
       this.visitType(type)
       lines.push(`declare const ${name}: ${this.typeText(type, name)};`)
+    } else {
+      // `export default <expression>`: a value with no declaration of its own, declared as a constant of its type.
+      const assignment = symbol.declarations?.find(ts.isExportAssignment)
+      if (assignment !== undefined) {
+        const type = checker.getTypeAtLocation(assignment.expression)
+        this.visitType(type)
+        lines.push(`declare const ${name}: ${this.typeText(type, name)};`)
+      }
     }
     return lines
   }
@@ -318,12 +351,14 @@ class Printer {
     for (const symbol of checker.getExportsOfModule(moduleSymbol)) {
       const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol
       if (this.isGlobal(target)) failed(`\`${symbol.name}\` re-exports a global, which the declarations cannot hold`)
-      this.want(target)
-      exported.push([target.name, symbol.name])
+      // An anonymous `export default` is named `default`, which no declaration can take as its name.
+      const name = target.name === 'default' ? '_default' : target.name
+      this.want(target, name)
+      exported.push([name, symbol.name])
     }
     const blocks: string[] = []
-    for (let symbol = this.queue.shift(); symbol !== undefined; symbol = this.queue.shift()) {
-      blocks.push(this.declarationOf(symbol).join('\n'))
+    for (let next = this.queue.shift(); next !== undefined; next = this.queue.shift()) {
+      blocks.push(this.declarationOf(...next).join('\n'))
     }
     const list = exported.map(([inner, outer]) => (inner === outer ? inner : `${inner} as ${outer}`))
     return [
@@ -339,7 +374,8 @@ class Printer {
 
 /**
  * The declarations of `entry` as one file that imports nothing. Throws `BUILD_TYPES_FAILED` without TypeScript, on a
- * type error in the package's own files, or for an export the file cannot declare.
+ * type error in the package's own files, or for a class, an enum or a namespace, and `BUILD_SOURCE_UNSUPPORTED` when
+ * the file it wrote does not typecheck.
  */
 export function declarations(entry: string, dir: string): string {
   const ts = loadTypeScript(dir)
@@ -354,5 +390,46 @@ export function declarations(entry: string, dir: string): string {
   }
   const file = program.getSourceFile(entry)
   if (file === undefined) failed(`TypeScript did not load ${entry}`)
-  return new Printer(ts, program, file).render()
+  const text = new Printer(ts, program, file).render()
+  checkDeclarations(ts, dir, text)
+  return text
+}
+
+/** How an app checks the declarations: `strict`, `skipLibCheck: false`, and no types but the standard library's. */
+const APP_OPTIONS = {
+  target: 'es2023',
+  lib: ['es2023', 'dom'],
+  module: 'nodenext',
+  moduleResolution: 'nodenext',
+  strict: true,
+  exactOptionalPropertyTypes: true,
+  skipLibCheck: false,
+  noEmit: true,
+  types: [],
+}
+
+/**
+ * Typechecks `text` on its own, as an app that installs the package would. A type the printer wrote by a name it did
+ * not declare, such as `typeof` a value the package does not export, is `BUILD_SOURCE_UNSUPPORTED`: the file must
+ * always typecheck, so a form it cannot declare stops the build.
+ */
+function checkDeclarations(ts: Ts, dir: string, text: string): void {
+  const name = join(dir, 'dist', 'index.d.mts')
+  const { options } = ts.convertCompilerOptionsFromJson(APP_OPTIONS, dir)
+  const base = ts.createCompilerHost(options)
+  const host: TypeScript.CompilerHost = {
+    ...base,
+    getSourceFile: (file, language, ...rest) =>
+      file === name ? ts.createSourceFile(file, text, language) : base.getSourceFile(file, language, ...rest),
+    fileExists: (file) => file === name || base.fileExists(file),
+    readFile: (file) => (file === name ? text : base.readFile(file)),
+  }
+  const program = ts.createProgram([name], options, host)
+  const [first, ...rest] = ts.getPreEmitDiagnostics(program)
+  if (first === undefined) return
+  throw engineError(
+    'BUILD_SOURCE_UNSUPPORTED',
+    `src/index.ts exports a type that dist/index.d.mts cannot declare, so the file would not typecheck ` +
+      `(${rest.length + 1} error(s); the first: ${describe(ts, dir, first)})`,
+  )
 }

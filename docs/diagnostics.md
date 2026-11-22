@@ -464,9 +464,9 @@ Fix: Add the file to `files` in package.json only if it must ship, and list it i
 
 ### BUILD_SOURCE_UNSUPPORTED
 
-Why: `gpu-engine build` bundles static ES module syntax into one module that runs in browsers, and a bundled file uses something it cannot bundle: a dynamic `import()`, an import with attributes, a JSON file, a Node built-in, an absolute path, an import cycle, or TypeScript syntax that has no erasable form.
+Why: `gpu-engine build` bundles static ES module syntax into one module that runs in browsers, and a bundled file uses something it cannot bundle: a dynamic `import()`, an import with attributes, a JSON file, a Node built-in, an absolute path, an import cycle, TypeScript syntax that has no erasable form, an export a `let` or `var` holds (the bundle reads it once), or a top-level `await` (each module runs inside a function); or the declarations it wrote for an exported type would not typecheck.
 
-Fix: Import with a static `import` from a relative path or an installed package, export data from a `.ts` file instead of JSON, and keep Node-only code out of `src/index.ts` and what it imports.
+Fix: Import with a static `import` from a relative path or an installed package, export data from a `.ts` file instead of JSON, export a `const` (or a function that returns the current value), move an `await` into an async function, keep Node-only code out of `src/index.ts` and what it imports, and export the types and symbols an exported type names.
 
 ### BUILD_IMPORT_UNRESOLVED
 

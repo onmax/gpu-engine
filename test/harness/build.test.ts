@@ -12,6 +12,7 @@ import { afterAll, describe, expect, it } from 'vite-plus/test'
 import { main } from '../../src/cli/main.ts'
 import { GpuEngineError } from '../../src/errors.ts'
 import { build, bundle, parseModule } from '../../src/harness/build.ts'
+import { declarations } from '../../src/harness/declarations.ts'
 import { moduleImports } from '../../src/harness/module-imports.ts'
 import { loadProject } from '../../src/harness/project.ts'
 import { scaffold } from '../../src/harness/scaffold.ts'
@@ -102,6 +103,16 @@ const codeOf = (fn: () => unknown): string | undefined => {
     fn()
   } catch (error) {
     return error instanceof GpuEngineError ? error.diagnostic.code : undefined
+  }
+  return undefined
+}
+
+/** The `code: message` that `fn` throws. */
+const failureOf = (fn: () => unknown): string | undefined => {
+  try {
+    fn()
+  } catch (error) {
+    return error instanceof GpuEngineError ? `${error.diagnostic.code}: ${error.diagnostic.message}` : String(error)
   }
   return undefined
 }
@@ -258,6 +269,87 @@ describe('bundle', () => {
     expect(codeOf(() => bundle(join(dir, 'a.ts'), dir))).toBe('BUILD_SOURCE_UNSUPPORTED')
     expect(codeOf(() => bundle(join(dir, 'b.ts'), dir))).toBe('BUILD_IMPORT_UNRESOLVED')
     expect(codeOf(() => bundle(join(dir, 'c.ts'), dir))).toBe('BUILD_IMPORT_UNRESOLVED')
+  })
+
+  it('BUILD_SOURCE_UNSUPPORTED for an export a `let` holds, which the bundle would copy once, in its own modules', async () => {
+    const dir = await tempDir()
+    const counter = 'let count = 0\nexport { count }\nexport function increment(): void {\n  count++\n}\n'
+    await write(dir, {
+      'src/counter.ts': counter,
+      'src/index.ts':
+        "import { count, increment } from './counter.ts'\nexport const read = () => (increment(), count)\n",
+      'node_modules/counter/package.json': JSON.stringify({ name: 'counter', type: 'module', exports: './index.mjs' }),
+      'node_modules/counter/index.mjs': counter.replace(': void', ''),
+      'installed.ts': "import { count } from 'counter'\nexport const start = count\n",
+    })
+    expect(failureOf(() => bundle(join(dir, 'src/index.ts'), dir))).toBe(
+      'BUILD_SOURCE_UNSUPPORTED: src/counter.ts:1: exports `count` from a `let` or `var`; the bundle reads each ' +
+        'export once, so a later assignment would not reach the importers. Export a `const`, or a function that ' +
+        'returns the current value',
+    )
+    // An installed package is bundled as it is: minified code exports `var` bindings it never reassigns.
+    expect(codeOf(() => bundle(join(dir, 'installed.ts'), dir))).toBeUndefined()
+  })
+
+  it('BUILD_SOURCE_UNSUPPORTED for a top-level await, which Node rejects inside the function a module runs in', async () => {
+    const dir = await tempDir()
+    await write(dir, {
+      'src/ready.ts': 'export const ready = await Promise.resolve(1)\n',
+      'src/index.ts': [
+        "import { ready } from './ready.ts'",
+        'export const later = async (value: Promise<number>) => (await value) + ready',
+        '',
+      ].join('\n'),
+      'src/fine.ts':
+        'export const run = async (value: Promise<number>) => {\n  for await (const x of [value]) return x\n}\n',
+    })
+    expect(failureOf(() => bundle(join(dir, 'src/index.ts'), dir))).toBe(
+      'BUILD_SOURCE_UNSUPPORTED: src/ready.ts uses top-level `await`, which the bundle cannot keep: each module runs ' +
+        'inside a function. Move the `await` into an async function, such as the `load` the package exports',
+    )
+    expect(codeOf(() => bundle(join(dir, 'src/fine.ts'), dir))).toBeUndefined()
+  })
+})
+
+describe('declarations', () => {
+  it('declares what a conditional type, a mapped type and a default expression name, so a strict app typechecks', async () => {
+    const pkg = await tempDir()
+    await write(pkg, {
+      'package.json': JSON.stringify({ name: 'shapes', type: 'module', exports: { types: './dist/index.d.mts' } }),
+      'src/index.ts': [
+        'interface Hidden { readonly size: number }',
+        'interface Yes { readonly yes: true }',
+        'interface No { readonly no: true }',
+        'export type Check<T> = T extends Hidden ? Yes : No',
+        'export type Sizes<T> = { readonly [K in keyof T]: Hidden }',
+        'const make = (): { readonly hidden: Hidden } => ({ hidden: { size: 1 } })',
+        'export default make()',
+        '',
+      ].join('\n'),
+    })
+    await write(pkg, { 'dist/index.d.mts': declarations(join(pkg, 'src/index.ts'), pkg) })
+    const app = [
+      "import shapes from 'shapes'",
+      "import type { Check, Sizes } from 'shapes'",
+      'export const size: number = shapes.hidden.size',
+      'export const yes: Check<{ size: 2 }> = { yes: true }',
+      'export const no: Check<string> = { no: true }',
+      'export const sizes: Sizes<{ a: 1 }> = { a: { size: 3 } }',
+      '',
+    ].join('\n')
+    expect(await consumerErrors(pkg, 'shapes', app, ['es2023'])).toEqual([])
+  })
+
+  it('BUILD_SOURCE_UNSUPPORTED when the written file would not typecheck, such as a key that is a local symbol', async () => {
+    const pkg = await tempDir()
+    await write(pkg, {
+      'package.json': '{ "type": "module" }\n',
+      'src/index.ts': "const key: unique symbol = Symbol('key')\nexport const box = { [key]: 1 }\n",
+    })
+    expect(failureOf(() => declarations(join(pkg, 'src/index.ts'), pkg))).toBe(
+      'BUILD_SOURCE_UNSUPPORTED: src/index.ts exports a type that dist/index.d.mts cannot declare, so the file would ' +
+        "not typecheck (1 error(s); the first: dist/index.d.mts:4: TS2304 Cannot find name 'key'.)",
+    )
   })
 })
 
