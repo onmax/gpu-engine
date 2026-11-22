@@ -141,6 +141,11 @@ function readInput(value: ModelInput): { text: string; flags: Flags } {
   return { text: value.text, flags }
 }
 
+/** The number of tokens of an input before the cut at `input.max`. Throws `RUN_INPUT_INVALID` like `featurize`. */
+export function tokenCount(value: ModelInput): number {
+  return tokenize(readInput(value).text).length
+}
+
 function checkFlags(flags: Flags, layout: RowLayout, tokens: number): void {
   const declared = new Set(layout.blocks.flatMap(({ feature }) => (feature.kind === 'flag' ? [feature.name] : [])))
   for (const [name, values] of Object.entries(flags)) {

@@ -148,6 +148,28 @@ describe('whole-model gradient', () => {
   })
 })
 
+describe('prepareExamples', () => {
+  // input.max 2: the third token is cut, and so is its label.
+  const short = plan({ ...milestoneModel, input: f.tokens({ max: 2, rows: [f.shape()] }) })
+
+  it('drops the labels of tokens cut at input.max', () => {
+    const [example] = prepareExamples(short, [{ input: 'the red cat', gold: ['det', 'object', 'none'] }])
+    expect(example?.n).toBe(2)
+    expect([...(example?.gold ?? [])]).toEqual([0, 1])
+  })
+
+  it.each([
+    [
+      'more labels than tokens',
+      ['det', 'object', 'none', 'none'],
+      'DATA_ROW_INVALID: `gold` has 4 labels for 3 tokens',
+    ],
+    ['an unknown label past input.max', ['det', 'object', 'subject'], 'DATA_LABEL_UNKNOWN: gold[2]'],
+  ])('rejects %s in a truncated input', (_name, gold, message) => {
+    expect(() => prepareExamples(short, [{ input: 'the red cat', gold }])).toThrow(message)
+  })
+})
+
 describe('train', () => {
   const heldOutPrevious = neighbourTask(303, 200, 'previous')
 

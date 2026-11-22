@@ -66,7 +66,7 @@ export const retrieveTrain: HeadTrainOp<RetrieveHead> = {
   backward: poolLinearBackward,
 
   // Gold ids as row indices into the table's ids.
-  encodeGold(_head, gold, _n, ids) {
+  encodeGold(_head, gold, _tokens, ids) {
     return Int32Array.from(goldRows(gold, tableIds(ids)))
   },
 

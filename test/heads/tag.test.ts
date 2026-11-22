@@ -27,22 +27,30 @@ describe('tag decode', () => {
   })
 })
 
+const tokens = (count: number, total = count) => ({ count, tokens: total })
+
 describe('tag gold encoding', () => {
   it('maps every label to its index in the head', () => {
-    expect([...tagTrain.encodeGold(head, ['to', 'none', 'amount'], 3)]).toEqual([2, 3, 0])
+    expect([...tagTrain.encodeGold(head, ['to', 'none', 'amount'], tokens(3))]).toEqual([2, 3, 0])
   })
 
-  it('drops labels past n, which belong to tokens cut at input.max', () => {
-    expect([...tagTrain.encodeGold(head, ['to', 'none', 'amount'], 2)]).toEqual([2, 3])
+  it('drops labels past count, which belong to tokens cut at input.max', () => {
+    expect([...tagTrain.encodeGold(head, ['to', 'none', 'amount'], tokens(2, 3))]).toEqual([2, 3])
   })
 
   it('reports DATA_LABEL_UNKNOWN for a label outside the head', () => {
-    expect(codeOf(() => tagTrain.encodeGold(head, ['to', 'into'], 2))).toBe('DATA_LABEL_UNKNOWN')
-    expect(codeOf(() => tagTrain.encodeGold(head, [1, 2], 2))).toBe('DATA_LABEL_UNKNOWN')
+    expect(codeOf(() => tagTrain.encodeGold(head, ['to', 'into'], tokens(2)))).toBe('DATA_LABEL_UNKNOWN')
+    expect(codeOf(() => tagTrain.encodeGold(head, [1, 2], tokens(2)))).toBe('DATA_LABEL_UNKNOWN')
   })
 
-  it('reports DATA_ROW_INVALID for gold that is not a label array or has too few labels', () => {
-    expect(codeOf(() => tagTrain.encodeGold(head, 'amount', 1))).toBe('DATA_ROW_INVALID')
-    expect(codeOf(() => tagTrain.encodeGold(head, ['amount'], 2))).toBe('DATA_ROW_INVALID')
+  it('reports DATA_LABEL_UNKNOWN for a label of a token cut at input.max', () => {
+    expect(codeOf(() => tagTrain.encodeGold(head, ['to', 'none', 'into'], tokens(2, 3)))).toBe('DATA_LABEL_UNKNOWN')
+  })
+
+  it('reports DATA_ROW_INVALID for gold that is not a label array or has a label count other than the token count', () => {
+    expect(codeOf(() => tagTrain.encodeGold(head, 'amount', tokens(1)))).toBe('DATA_ROW_INVALID')
+    expect(codeOf(() => tagTrain.encodeGold(head, ['amount'], tokens(2)))).toBe('DATA_ROW_INVALID')
+    expect(codeOf(() => tagTrain.encodeGold(head, ['amount', 'to', 'to'], tokens(2)))).toBe('DATA_ROW_INVALID')
+    expect(codeOf(() => tagTrain.encodeGold(head, ['amount', 'to', 'to', 'to'], tokens(2, 3)))).toBe('DATA_ROW_INVALID')
   })
 })

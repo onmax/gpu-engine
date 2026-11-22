@@ -37,20 +37,30 @@ describe('pooled decode', () => {
 
 describe('pooled gold encoding', () => {
   it('maps a class label to its index and values to floats', () => {
-    expect([...pooledTrain.encodeGold(classHead, 'statement', 3)]).toEqual([2])
-    expect([...pooledTrain.encodeGold(valuesHead, [0.5, -2], 3)]).toEqual([0.5, -2])
+    expect([...pooledTrain.encodeGold(classHead, 'statement', { count: 3, tokens: 3 })]).toEqual([2])
+    expect([...pooledTrain.encodeGold(valuesHead, [0.5, -2], { count: 3, tokens: 3 })]).toEqual([0.5, -2])
   })
 
   it('reports DATA_LABEL_UNKNOWN for a label outside the head', () => {
-    expect(codeOf(() => pooledTrain.encodeGold(classHead, 'command', 1))).toBe('DATA_LABEL_UNKNOWN')
+    expect(codeOf(() => pooledTrain.encodeGold(classHead, 'command', { count: 1, tokens: 1 }))).toBe(
+      'DATA_LABEL_UNKNOWN',
+    )
   })
 
   it('reports DATA_ROW_INVALID for gold in the wrong shape', () => {
-    expect(codeOf(() => pooledTrain.encodeGold(classHead, ['question'], 1))).toBe('DATA_ROW_INVALID')
-    expect(codeOf(() => pooledTrain.encodeGold(valuesHead, 'question', 1))).toBe('DATA_ROW_INVALID')
-    expect(codeOf(() => pooledTrain.encodeGold(valuesHead, [1], 1))).toBe('DATA_ROW_INVALID')
-    expect(codeOf(() => pooledTrain.encodeGold(valuesHead, [1, Number.NaN], 1))).toBe('DATA_ROW_INVALID')
-    expect(codeOf(() => pooledTrain.encodeGold(valuesHead, ['a', 'b'], 1))).toBe('DATA_ROW_INVALID')
+    expect(codeOf(() => pooledTrain.encodeGold(classHead, ['question'], { count: 1, tokens: 1 }))).toBe(
+      'DATA_ROW_INVALID',
+    )
+    expect(codeOf(() => pooledTrain.encodeGold(valuesHead, 'question', { count: 1, tokens: 1 }))).toBe(
+      'DATA_ROW_INVALID',
+    )
+    expect(codeOf(() => pooledTrain.encodeGold(valuesHead, [1], { count: 1, tokens: 1 }))).toBe('DATA_ROW_INVALID')
+    expect(codeOf(() => pooledTrain.encodeGold(valuesHead, [1, Number.NaN], { count: 1, tokens: 1 }))).toBe(
+      'DATA_ROW_INVALID',
+    )
+    expect(codeOf(() => pooledTrain.encodeGold(valuesHead, ['a', 'b'], { count: 1, tokens: 1 }))).toBe(
+      'DATA_ROW_INVALID',
+    )
   })
 })
 

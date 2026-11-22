@@ -47,21 +47,22 @@ export const tagTrain: HeadTrainOp<TagHead> = {
     return dx
   },
 
-  // One label per token of the tokenized text. Tags past `n` belong to tokens cut at `input.max` and are dropped.
-  encodeGold(head, gold, n) {
+  // One label per token of the tokenized text, counted before the cut at `input.max`. Every label is checked; the ones
+  // past `count` belong to the cut tokens and are dropped with them.
+  encodeGold(head, gold, { count, tokens }) {
     if (!Array.isArray(gold)) throw engineError('DATA_ROW_INVALID', 'a tag head needs `gold` as an array of labels')
-    if (gold.length < n) {
-      throw engineError('DATA_ROW_INVALID', `\`gold\` has ${gold.length} labels for ${n} tokens`)
+    if (gold.length !== tokens) {
+      throw engineError('DATA_ROW_INVALID', `\`gold\` has ${gold.length} labels for ${tokens} tokens`)
     }
     const index = new Map(head.labels.map((label, position) => [label, position]))
-    const encoded = new Int32Array(n)
-    for (let t = 0; t < n; t++) {
-      const label: unknown = gold[t]
+    const labels: readonly unknown[] = gold
+    const encoded = new Int32Array(count)
+    for (const [t, label] of labels.entries()) {
       const position = typeof label === 'string' ? index.get(label) : undefined
       if (position === undefined) {
         throw engineError('DATA_LABEL_UNKNOWN', `gold[${t}] is not one of the ${head.labels.length} head labels`)
       }
-      encoded[t] = position
+      if (t < count) encoded[t] = position
     }
     return encoded
   },

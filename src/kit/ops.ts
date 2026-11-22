@@ -103,9 +103,15 @@ export interface HeadForwardOp<H extends Head = Head> extends ForwardOp<H> {
 /** Gold in the numeric form `loss` takes: label indices, values or row indices. */
 export type EncodedGold = Int32Array | Float32Array
 
+/** The tokens of one input: `count` the featurized ones (at most `input.max`), `tokens` all of them before the cut. */
+export interface TokenCount {
+  readonly count: number
+  readonly tokens: number
+}
+
 export interface HeadTrainOp<H extends Head = Head> extends TrainOp<H> {
   /** A retrieve head encodes gold ids as row indices into `ids`. */
-  encodeGold(head: H, gold: Gold, n: number, ids?: readonly string[]): EncodedGold
+  encodeGold(head: H, gold: Gold, tokens: TokenCount, ids?: readonly string[]): EncodedGold
   /** Mean loss over the tokens (or the input) and the gradient of the logits. */
   loss(
     head: H,

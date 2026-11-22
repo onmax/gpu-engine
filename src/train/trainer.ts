@@ -10,7 +10,7 @@ import { scoreRows } from '../heads/retrieve.ts'
 import { sampleCandidates, scoreBackward } from '../heads/retrieve.train.ts'
 import { headTrainOps } from '../heads/train.ts'
 import { engineError } from '../errors.ts'
-import { featurize } from '../kit/featurize.ts'
+import { featurize, tokenCount } from '../kit/featurize.ts'
 import { forward } from '../kit/forward.ts'
 import type { EncodedGold, HeadTrainOp, OpCache, TrainOp } from '../kit/ops.ts'
 import { kindOf, plan } from '../kit/plan.ts'
@@ -104,7 +104,8 @@ export function prepareExamples(
   const headOp = headTrainOpFor(head)
   return examples.map((example) => {
     const { rows, count } = featurize(input, example.input)
-    return { rows, n: count, gold: headOp.encodeGold(head, example.gold, count, table?.ids) }
+    const tokens = { count, tokens: tokenCount(example.input) }
+    return { rows, n: count, gold: headOp.encodeGold(head, example.gold, tokens, table?.ids) }
   })
 }
 

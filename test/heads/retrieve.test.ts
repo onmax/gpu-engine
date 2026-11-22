@@ -57,27 +57,31 @@ describe('retrieve decode', () => {
 
 describe('retrieve gold encoding', () => {
   it('maps ids to row indices in gold order', () => {
-    expect([...retrieveTrain.encodeGold(head, ['quit', 'open'], 2, ids)]).toEqual([2, 0])
+    expect([...retrieveTrain.encodeGold(head, ['quit', 'open'], { count: 2, tokens: 2 }, ids)]).toEqual([2, 0])
   })
 
   it('reports DATA_LABEL_UNKNOWN for an id that names no row, without the id', () => {
-    expect(codeOf(() => retrieveTrain.encodeGold(head, ['close'], 1, ids))).toBe('DATA_LABEL_UNKNOWN')
+    expect(codeOf(() => retrieveTrain.encodeGold(head, ['close'], { count: 1, tokens: 1 }, ids))).toBe(
+      'DATA_LABEL_UNKNOWN',
+    )
     try {
-      retrieveTrain.encodeGold(head, ['close'], 1, ids)
+      retrieveTrain.encodeGold(head, ['close'], { count: 1, tokens: 1 }, ids)
     } catch (error) {
       expect(String(error)).not.toContain('close')
     }
   })
 
   it('reports DATA_ROW_INVALID for gold that is not a non-empty array of distinct ids', () => {
-    expect(codeOf(() => retrieveTrain.encodeGold(head, 'open', 1, ids))).toBe('DATA_ROW_INVALID')
-    expect(codeOf(() => retrieveTrain.encodeGold(head, [], 1, ids))).toBe('DATA_ROW_INVALID')
-    expect(codeOf(() => retrieveTrain.encodeGold(head, [1, 2], 1, ids))).toBe('DATA_ROW_INVALID')
-    expect(codeOf(() => retrieveTrain.encodeGold(head, ['open', 'open'], 1, ids))).toBe('DATA_ROW_INVALID')
+    expect(codeOf(() => retrieveTrain.encodeGold(head, 'open', { count: 1, tokens: 1 }, ids))).toBe('DATA_ROW_INVALID')
+    expect(codeOf(() => retrieveTrain.encodeGold(head, [], { count: 1, tokens: 1 }, ids))).toBe('DATA_ROW_INVALID')
+    expect(codeOf(() => retrieveTrain.encodeGold(head, [1, 2], { count: 1, tokens: 1 }, ids))).toBe('DATA_ROW_INVALID')
+    expect(codeOf(() => retrieveTrain.encodeGold(head, ['open', 'open'], { count: 1, tokens: 1 }, ids))).toBe(
+      'DATA_ROW_INVALID',
+    )
   })
 
   it('reports RUN_TABLE_MISSING without a table', () => {
-    expect(codeOf(() => retrieveTrain.encodeGold(head, ['open'], 1))).toBe('RUN_TABLE_MISSING')
+    expect(codeOf(() => retrieveTrain.encodeGold(head, ['open'], { count: 1, tokens: 1 }))).toBe('RUN_TABLE_MISSING')
   })
 })
 
