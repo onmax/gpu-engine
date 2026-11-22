@@ -20,10 +20,18 @@ import type {
   PromotedEntry,
   Report,
   ScoreTable,
-  SetKind,
 } from '../types.ts'
-import { checkData, goldProblem, LOCK_FILE, parseLock, runDataStep, SET_KINDS, setPattern } from './dataset.ts'
-import type { DataLock } from './dataset.ts'
+import {
+  checkData,
+  goldProblem,
+  LOCK_FILE,
+  LOCK_KINDS,
+  parseLock,
+  runDataStep,
+  SET_KINDS,
+  setPattern,
+} from './dataset.ts'
+import type { DataLock, LockKind } from './dataset.ts'
 import { evaluate } from './evaluate.ts'
 import { brotliSize, formatGateLine, GATE_FILE, gateLines, gatePasses, gateText, readGateFile } from './gate.ts'
 import { listSetFiles, readDataFile, readExamples } from './io.ts'
@@ -272,14 +280,15 @@ async function readParity(project: Pick<Project, 'dir'>, weights: string): Promi
 }
 
 function lockData(lock: DataLock): Report['data'] {
-  const entry = (kind: SetKind) =>
+  const entry = (kind: LockKind) =>
     Object.fromEntries(
       Object.entries(lock[kind]?.files ?? {}).map(([file, { sha256: hash, examples }]) => [
         file,
         { sha256: hash, examples },
       ]),
     )
-  return { train: entry('train'), dev: entry('dev'), test: entry('test') }
+  const sets = { train: entry('train'), dev: entry('dev'), test: entry('test') }
+  return lock.table === undefined ? sets : { ...sets, table: entry('table') }
 }
 
 function printDiagnostics(ctx: CommandContext, found: readonly Diagnostic[]): boolean {
@@ -460,13 +469,15 @@ async function readDevSets(project: Project): Promise<Record<string, Example[]>>
 
 /**
  * Files whose hash in `data.lock.json` is not the one `report.json` recorded, with what differs. A report written
- * before the seal is compared with each sealed file's plaintext hash (SPEC.md section 7, Level 3).
+ * before the seal is compared with each sealed file's plaintext hash (SPEC.md section 7, Level 3). The table is
+ * compared when the report records one; a report written before the table was recorded has none to compare.
  */
-function dataAgainstReport(report: Report, sealedLock: DataLock): Diagnostic[] {
+export function dataAgainstReport(report: Report, sealedLock: DataLock): Diagnostic[] {
   const lock = report.level === 3 ? sealedLock : lockBeforeSeal(sealedLock)
   const found: Diagnostic[] = []
-  for (const kind of SET_KINDS) {
+  for (const kind of LOCK_KINDS) {
     const recorded = report.data[kind]
+    if (recorded === undefined) continue
     const locked = lock[kind]?.files ?? {}
     for (const file of [...new Set([...Object.keys(recorded), ...Object.keys(locked)])].toSorted()) {
       const before = recorded[file]?.sha256

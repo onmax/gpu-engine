@@ -10,6 +10,7 @@ import { checkData, LOCK_FILE, lockText, parseLock, runDataStep } from '../../sr
 import { evaluate } from '../../src/harness/evaluate.ts'
 import { runLoop } from '../../src/harness/loop.ts'
 import { loadProject } from '../../src/harness/project.ts'
+import { runPromote } from '../../src/harness/promote.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { initWeights } from '../../src/train/trainer.ts'
 import { createRandom } from '../../src/kit/rng.ts'
@@ -135,6 +136,28 @@ describe('a retrieve package', () => {
     expect(row).toMatchObject({ idea: 'retrieve fixture', gate: 'pass' })
     // Measured: dev 1.000 on 30 rows after 0.4 s, level with the overlap baseline.
     expect(row).toMatchObject({ devScore: 1 })
+  }, 60_000)
+
+  it('PROMOTE_CANDIDATE_STALE: a table edited after `loop`, with its lock entry deleted, leaves the candidate stale', async () => {
+    const loaded = await project()
+    expect(await runLoop({ ...context(), dir: loaded.dir })).toBe(0)
+    const candidate: unknown = JSON.parse(await readFile(join(loaded.dir, '.gpu-engine/candidate.json'), 'utf8'))
+    expect(candidate).toMatchObject({ data: { table: { 'data/table.jsonl': expect.any(String) } } })
+
+    const tablePath = join(loaded.dir, 'data/table.jsonl')
+    const text = await readFile(tablePath, 'utf8')
+    await writeFile(tablePath, text.replace('"text":"open file"', '"text":"open a file"'))
+    const lock = parseLock(await readFile(join(loaded.dir, LOCK_FILE), 'utf8'))
+    const { table: _table, ...rest } = lock ?? {}
+    await writeFile(join(loaded.dir, LOCK_FILE), lockText(rest))
+
+    const flags = { fail: true }
+    await expect(runLoop({ ...context(), dir: loaded.dir, flags })).rejects.toThrow('the table data changed')
+    await expect(runPromote({ ...context(), command: 'promote', dir: loaded.dir })).rejects.toThrow(
+      'PROMOTE_CANDIDATE_STALE',
+    )
+    const reads = await readFile(join(loaded.dir, 'reads.jsonl'), 'utf8')
+    expect(reads).not.toContain('"kind":"examples"')
   }, 60_000)
 })
 

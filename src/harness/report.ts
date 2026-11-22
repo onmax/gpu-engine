@@ -125,6 +125,9 @@ function dataTable(report: Report): string[] {
       rows.push([kind, code(file), String(entry.examples), code(entry.sha256)])
     }
   }
+  for (const [file, entry] of Object.entries(report.data.table ?? {})) {
+    rows.push(['table', code(file), String(entry.examples), code(entry.sha256)])
+  }
   return markdownTable(['Set', 'File', 'Examples', 'SHA-256'], rows)
 }
 
@@ -257,7 +260,7 @@ const reportSchema: v.GenericSchema<unknown, Report> = object({
     seconds: finite,
     devBySeed: numbers,
   }),
-  data: object({ train: setData, dev: setData, test: setData }),
+  data: object({ train: setData, dev: setData, test: setData, table: v.optional(setData) }),
   dev: scoreTableSchema,
   test: scoreTableSchema,
   gate: v.array(object({ name: v.string(), pass: v.boolean(), detail: v.string(), code: v.optional(diagnosticCode) })),

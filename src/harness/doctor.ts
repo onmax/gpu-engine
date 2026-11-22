@@ -13,7 +13,7 @@ import type { DataLock } from './dataset.ts'
 import { brotliSize, GATE_FILE, readGateFile } from './gate.ts'
 import { hasAnyFile, readDataFile } from './io.ts'
 import { loadProject } from './project.ts'
-import { countTestReads } from './promote.ts'
+import { countTestReads, dataAgainstReport } from './promote.ts'
 import {
   MODEL_CARD_FILE,
   PARITY_FILE,
@@ -27,7 +27,7 @@ import {
   WEIGHTS_MODULE_FILE,
   weightsPath,
 } from './report.ts'
-import { checkSeal, levelAgrees, lockBeforeSeal } from './seal.ts'
+import { checkSeal, levelAgrees } from './seal.ts'
 import { scanTestReferences } from './sealed.ts'
 import { checkShip } from './ship.ts'
 
@@ -145,27 +145,6 @@ async function checkWeightsBudget(project: Project, result: DoctorResult): Promi
   return bytes
 }
 
-/** Files whose hash in `data.lock.json` is not the one `report.json` recorded, before the seal when it predates it. */
-function lockAgainstReport(report: Report, sealedLock: DataLock): Diagnostic[] {
-  const lock = report.level === 3 ? sealedLock : lockBeforeSeal(sealedLock)
-  const found: Diagnostic[] = []
-  for (const kind of SET_KINDS) {
-    const recorded = report.data[kind]
-    const locked = lock[kind]?.files ?? {}
-    for (const file of [...new Set([...Object.keys(recorded), ...Object.keys(locked)])].toSorted()) {
-      const before = recorded[file]?.sha256
-      const now = locked[file]?.sha256
-      if (before !== undefined && before === now) continue
-      let message: string
-      if (before === undefined) message = `${file} is in ${LOCK_FILE} but not in ${REPORT_FILE}`
-      else if (now === undefined) message = `${file} is in ${REPORT_FILE} but not in ${LOCK_FILE}`
-      else message = `${file} has another SHA-256 in ${LOCK_FILE} than the one ${REPORT_FILE} recorded`
-      found.push(diagnostic('DATA_HASH_CHANGED', message, { file }))
-    }
-  }
-  return found
-}
-
 function sameScores(a: Readonly<Record<string, number>>, b: Readonly<Record<string, number>>): boolean {
   const left = Object.entries(a)
   const right = new Map(Object.entries(b))
@@ -239,7 +218,7 @@ async function checkReport(project: Project, inputs: ReportInputs, result: Docto
     }
   }
 
-  findings.push(...lockAgainstReport(report, inputs.lock))
+  findings.push(...dataAgainstReport(report, inputs.lock))
 
   if (inputs.gate !== undefined) {
     const difference = gateDifference(inputs.gate, report)

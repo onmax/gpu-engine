@@ -43,8 +43,11 @@ export interface LockedSet {
   readonly fingerprints?: Fingerprints
 }
 
+/** An entry of the lock: one of the three sets, or a retrieve head's table. */
+export type LockKind = SetKind | 'table'
+
 /** `data.lock.json`: per set, and for a retrieve head per table, the files it was recorded with. */
-export type DataLock = { readonly [K in SetKind | 'table']?: LockedSet }
+export type DataLock = { readonly [K in LockKind]?: LockedSet }
 
 export type FingerprintKind = keyof Fingerprints
 
@@ -436,7 +439,7 @@ export function checkLock(
   table?: Readonly<Record<string, LockedFile>>,
 ): Diagnostic[] {
   const found: Diagnostic[] = []
-  const entries: readonly (readonly [SetKind | 'table', Readonly<Record<string, LockedFile>>])[] = [
+  const entries: readonly (readonly [LockKind, Readonly<Record<string, LockedFile>>])[] = [
     ...SET_KINDS.map((kind) => [kind, facts[kind].files] as const),
     ...(table === undefined ? [] : [['table', table] as const]),
   ]
@@ -461,7 +464,7 @@ export function checkLock(
 }
 
 /** The entries of the lock in written order: the three sets, then a retrieve head's table. */
-const LOCK_KEYS: readonly (SetKind | 'table')[] = [...SET_KINDS, 'table']
+export const LOCK_KINDS: readonly LockKind[] = [...SET_KINDS, 'table']
 
 const lockedFiles = record(
   object({ sha256: sha256Hex, examples: nonNegativeInteger, plaintext: v.optional(sha256Hex) }),
@@ -494,7 +497,7 @@ export function parseLock(text: string): DataLock | undefined {
 /** The lock as written: sets in train, dev, test order, then the table, files sorted, two-space indent, final newline. */
 export function lockText(lock: DataLock): string {
   const ordered: Record<string, unknown> = {}
-  for (const kind of LOCK_KEYS) {
+  for (const kind of LOCK_KINDS) {
     const entry = lock[kind]
     if (entry === undefined) continue
     const files: Record<string, LockedFile> = {}

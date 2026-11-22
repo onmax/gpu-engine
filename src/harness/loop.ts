@@ -19,8 +19,8 @@ import type {
   SetKind,
   TrainResult,
 } from '../types.ts'
-import { runDataStep, SET_KINDS } from './dataset.ts'
-import type { DataLock, SetExamples } from './dataset.ts'
+import { LOCK_KINDS, runDataStep, SET_KINDS } from './dataset.ts'
+import type { DataLock, LockKind, SetExamples } from './dataset.ts'
 import { evaluate, meanScore, modelScores, scoreExamples } from './evaluate.ts'
 import { brotliSize, formatGateLine, gateLines, gatePasses, readGateFile } from './gate.ts'
 import { loadProject } from './project.ts'
@@ -40,8 +40,10 @@ export interface Candidate {
   readonly dirty: boolean
   /** Definition hash, as in the weights file header. */
   readonly definition: string
-  /** SHA-256 of every data file in `data.lock.json`, per set kind. */
-  readonly data: Readonly<Record<SetKind, Readonly<Record<string, string>>>>
+  /** SHA-256 of every data file in `data.lock.json`, per set kind, and of a retrieve head's `table`. */
+  readonly data: Readonly<Record<SetKind, Readonly<Record<string, string>>>> & {
+    readonly table?: Readonly<Record<string, string>>
+  }
   readonly seeds: readonly number[]
   readonly seed: number
   readonly checkpoint: TrainResult['checkpoint']
@@ -69,11 +71,12 @@ async function gitState(dir: string): Promise<{ readonly commit: string; readonl
   }
 }
 
-/** The data hashes a candidate records: every file of every set in the lock. */
+/** The data hashes a candidate records: every file of every set in the lock, and the table when it has one. */
 export function lockHashes(lock: DataLock): Candidate['data'] {
-  const entry = (kind: SetKind) =>
+  const entry = (kind: LockKind) =>
     Object.fromEntries(Object.entries(lock[kind]?.files ?? {}).map(([file, { sha256 }]) => [file, sha256]))
-  return { train: entry('train'), dev: entry('dev'), test: entry('test') }
+  const sets = { train: entry('train'), dev: entry('dev'), test: entry('test') }
+  return lock.table === undefined ? sets : { ...sets, table: entry('table') }
 }
 
 /** Why a candidate no longer matches the package, or `undefined` when it is fresh. */
@@ -81,7 +84,7 @@ export function staleReason(candidate: Candidate, definition: string, data: Cand
   if (candidate.definition !== definition) {
     return `the candidate was trained from definition ${candidate.definition}, the model file now hashes to ${definition}`
   }
-  const changed = SET_KINDS.filter((kind) => JSON.stringify(candidate.data[kind]) !== JSON.stringify(data[kind]))
+  const changed = LOCK_KINDS.filter((kind) => JSON.stringify(candidate.data[kind]) !== JSON.stringify(data[kind]))
   return changed.length === 0 ? undefined : `the ${changed.join(', ')} data changed after the candidate was trained`
 }
 

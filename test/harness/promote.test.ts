@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
@@ -499,4 +500,36 @@ describe('gpu-engine promote --verify', () => {
       (await examplesRows(promoted)).length - (code === 'VERIFY_READS_MISSING' ? 1 : 0),
     )
   })
+})
+
+describe('a retrieve promotion tracks the table', () => {
+  it('records the table hash in report.json, and doctor and promote --verify report DATA_HASH_CHANGED after a table edit', async () => {
+    const dir = await copyOf(retrieveFixture)
+    expect((await cli(dir, 'loop')).code).toBe(0)
+    expect((await cli(dir, 'promote')).code).toBe(0)
+    const report = parseReport(await readFile(join(dir, 'report.json'), 'utf8'))
+    const lock = await readJson(join(dir, 'data.lock.json'))
+    expect(report.data.table).toEqual(isRecord(lock.table) ? lock.table.files : undefined)
+    expect(Object.keys(report.data.table ?? {})).toEqual(['data/table.jsonl'])
+    expect((await cli(dir, 'promote', '--verify')).code).toBe(0)
+
+    // Edit a row's text and accept the change in the lock, the way deleting the entry and rerunning `loop` would.
+    const path = join(dir, 'data/table.jsonl')
+    await replaceInFile(path, '"text":"open file"', '"text":"open a file"')
+    const bytes = await readFile(path)
+    const entry = { sha256: createHash('sha256').update(bytes).digest('hex'), examples: 12 }
+    await writeFile(
+      join(dir, 'data.lock.json'),
+      JSON.stringify({ ...lock, table: { files: { 'data/table.jsonl': entry } } }),
+    )
+
+    const verified = await cli(dir, 'promote', '--verify')
+    expect(verified.code).toBe(1)
+    expect(verified.err).toContain(
+      'DATA_HASH_CHANGED (data/table.jsonl): data/table.jsonl has another SHA-256 in data.lock.json than the one report.json recorded',
+    )
+    const doctor = await cli(dir, 'doctor')
+    expect(doctor.code).toBe(1)
+    expect(doctor.err).toContain('DATA_HASH_CHANGED (data/table.jsonl)')
+  }, 120_000)
 })

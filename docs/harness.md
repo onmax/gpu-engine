@@ -133,7 +133,7 @@ The reference is `expect` when the row has one, else `decode(gold, input)`. The 
 
 The test set leaves `promote` as per-set aggregates only. Every string it prints or writes is first scanned for test inputs (`DATA_TEST_PRINTED`), and the package's own output is muted while test rows are scored. [sealed-test-set.md](./sealed-test-set.md) explains the levels and `promote --seal`.
 
-`report.json` holds the date, commit, definition hash, the weights' SHA-256, bytes and Brotli bytes, parameters, multiply-adds, the training run (seeds, chosen seed, steps, seconds, dev score per seed), the data hashes, the dev and test tables, the gate lines, `testReads` and the level. `MODEL_CARD.md` and `RESULTS.md` are rendered from it by pure functions and must not be edited by hand.
+`report.json` holds the date, commit, definition hash, the weights' SHA-256, bytes and Brotli bytes, parameters, multiply-adds, the training run (seeds, chosen seed, steps, seconds, dev score per seed), the data hashes (a retrieve head's table included), the dev and test tables, the gate lines, `testReads` and the level. `MODEL_CARD.md` and `RESULTS.md` are rendered from it by pure functions and must not be edited by hand.
 
 ## Verify
 

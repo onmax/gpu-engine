@@ -550,8 +550,13 @@ export interface Report {
     readonly seconds: number
     readonly devBySeed: Readonly<Record<string, number>>
   }
-  /** Per split kind, per named set: file hash and example count. */
-  readonly data: Readonly<Record<SetKind, Readonly<Record<string, SetData>>>>
+  /**
+   * Per split kind, per named set: file hash and example count. A retrieve head's `table` file adds its hash and row
+   * count; a report written before the table was recorded has none.
+   */
+  readonly data: Readonly<Record<SetKind, Readonly<Record<string, SetData>>>> & {
+    readonly table?: Readonly<Record<string, SetData>>
+  }
   readonly dev: ScoreTable
   readonly test: ScoreTable
   readonly gate: readonly GateLine[]
