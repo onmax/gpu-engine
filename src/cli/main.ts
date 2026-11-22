@@ -15,6 +15,10 @@ interface FlagSpec {
   readonly value?: string
   readonly values?: readonly string[]
   readonly required?: boolean
+  /** A flag this one needs: without it, this one would be ignored. */
+  readonly needs?: string
+  /** Flags this one cannot be combined with. */
+  readonly excludes?: readonly string[]
   readonly help: string
 }
 
@@ -48,8 +52,8 @@ const commands: Readonly<Record<CommandName, CommandSpec>> = {
     flags: {
       log: { value: 'idea', help: 'what this try changes, written to tries.jsonl' },
       status: { value: 'status', values: ['kept', 'dropped'], help: 'mark the try as kept or dropped' },
-      fail: { help: 'list dev misses only' },
-      set: { value: 'name', help: 'with --fail, one dev set' },
+      fail: { excludes: ['log', 'status'], help: 'list dev misses only' },
+      set: { value: 'name', needs: 'fail', help: 'with --fail, one dev set' },
       mark: { value: 'status', values: ['kept', 'dropped'], help: 'train nothing; mark the last try kept or dropped' },
       dir: dirFlag,
     },
@@ -60,9 +64,16 @@ const commands: Readonly<Record<CommandName, CommandSpec>> = {
     summary: 'the only command that reads the test set: scores, gates and writes the promoted model',
     positionals: [],
     flags: {
-      verify: { help: 'check the committed promotion without reading test data (the CI gate)' },
+      verify: {
+        excludes: ['seal', 'key-out'],
+        help: 'check the committed promotion without reading test data (the CI gate)',
+      },
       seal: { help: 'encrypt the test set so only CI can read it (level 3)' },
-      'key-out': { value: 'path', help: 'with --seal, where to write the key (default: outside the working tree)' },
+      'key-out': {
+        value: 'path',
+        needs: 'seal',
+        help: 'with --seal, where to write the key (default: outside the working tree)',
+      },
       dir: dirFlag,
     },
   },
@@ -142,6 +153,7 @@ function parseArguments(name: CommandName, args: readonly string[]): Parsed {
     const flag = equals === -1 ? arg.slice(2) : arg.slice(2, equals)
     const flagSpec = Object.hasOwn(spec.flags, flag) ? spec.flags[flag] : undefined
     if (flagSpec === undefined) throw engineError('CLI_FLAG_INVALID', `\`${name}\` has no flag --${flag}`)
+    if (Object.hasOwn(flags, flag)) throw engineError('CLI_FLAG_INVALID', `--${flag} is given twice`)
     if (flagSpec.value === undefined) {
       if (equals !== -1) throw engineError('CLI_FLAG_INVALID', `--${flag} takes no value`)
       flags[flag] = true
@@ -162,9 +174,16 @@ function parseArguments(name: CommandName, args: readonly string[]): Parsed {
   }
   if (help) return { positionals, flags, help }
   for (const [flag, flagSpec] of Object.entries(spec.flags)) {
-    if (flagSpec.required === true && !Object.hasOwn(flags, flag)) {
+    const given = Object.hasOwn(flags, flag)
+    if (flagSpec.required === true && !given) {
       throw engineError('CLI_FLAG_INVALID', `\`${name}\` needs --${flag} <${flagSpec.value ?? 'value'}>`)
     }
+    if (!given) continue
+    if (flagSpec.needs !== undefined && !Object.hasOwn(flags, flagSpec.needs)) {
+      throw engineError('CLI_FLAG_INVALID', `--${flag} needs --${flagSpec.needs}`)
+    }
+    const other = flagSpec.excludes?.find((excluded) => Object.hasOwn(flags, excluded))
+    if (other !== undefined) throw engineError('CLI_FLAG_INVALID', `--${flag} cannot be combined with --${other}`)
   }
   if (positionals.length < spec.positionals.length) {
     throw engineError('CLI_FLAG_INVALID', `\`${name}\` needs <${spec.positionals[positionals.length] ?? 'argument'}>`)
@@ -216,6 +235,7 @@ export async function main(argv: readonly string[], io: CliIo = processIo): Prom
       flags: parsed.flags,
       print: io.print,
       printError: io.printError,
+      ownsProcess: io === processIo,
     }
     return await commands[first].run(ctx)
   } catch (error) {

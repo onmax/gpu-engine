@@ -102,6 +102,10 @@ const harnessDiagnostics = {
     why: 'The test entry of `data.lock.json` does not describe the sealed files: it is missing, names a file that is not sealed, or lacks a `plaintext` hash. A sealed set cannot be fingerprinted again without the key.',
     fix: 'Restore `data.lock.json` and the `.enc` files from the commit that sealed them.',
   },
+  SEAL_GENERATOR_FOUND: {
+    why: 'The eval file declares `generate.test`. With that generator and `seed`, anyone who can read the eval file rebuilds the sealed test rows without the key, so level 3 guarantees nothing.',
+    fix: 'Remove `test` from `defineDataset({ generate })`, or move the generator to a script outside the package, then seal or run `doctor` again. The test set it already wrote stays.',
+  },
   SEAL_WORKFLOW_MISSING: {
     why: 'The package is sealed at level 3, but `.github/workflows/promote.yml` is missing or does not run `gpu-engine promote` with `GPU_ENGINE_TEST_KEY`, so nothing can promote it.',
     fix: 'Restore `.github/workflows/promote.yml` from the commit that sealed the test set.',
@@ -171,7 +175,7 @@ const harnessDiagnostics = {
     fix: 'Run `gpu-engine --help` to see the commands.',
   },
   CLI_FLAG_INVALID: {
-    why: 'A flag is unknown for this command, is missing its value, or a required argument is missing.',
+    why: 'A flag is unknown for this command, is missing its value, is given twice, would be ignored, or cannot be combined with another flag given, or a required argument is missing.',
     fix: 'Run `gpu-engine <command> --help` to see its arguments and flags.',
   },
 } as const satisfies Record<string, DiagnosticText>

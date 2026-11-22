@@ -264,7 +264,8 @@ export type DatasetGenerator<Output = unknown> = (random: Random) => readonly Ex
 export interface DatasetDefinition<Output = unknown> {
   readonly seed: number
   readonly minSize: Readonly<Record<SetKind, number>>
-  readonly generate?: Readonly<Record<SetKind, DatasetGenerator<Output>>>
+  /** A generator per set, each optional. At level 3 there is no `test` generator (SPEC.md section 7, Level 3). */
+  readonly generate?: Readonly<Partial<Record<SetKind, DatasetGenerator<Output>>>>
 }
 
 export interface TrainOptions {
@@ -469,6 +470,11 @@ export interface CommandContext {
   readonly flags: Readonly<Record<string, string | boolean>>
   readonly print: (line: string) => void
   readonly printError: (line: string) => void
+  /**
+   * True when the command runs as the `gpu-engine` process, which exits once it returns: `promote` then keeps the
+   * package's output muted until the process exits (SPEC.md section 6, Output mute).
+   */
+  readonly ownsProcess?: boolean
 }
 
 /** A harness command. Resolves to the process exit code. */

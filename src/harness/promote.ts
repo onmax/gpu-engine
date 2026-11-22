@@ -21,6 +21,7 @@ import type {
   PromotedEntry,
   Report,
   ScoreTable,
+  SealLevel,
 } from '../types.ts'
 import {
   checkData,
@@ -52,8 +53,10 @@ import {
   WEIGHTS_MODULE_FILE,
   weightsPath,
 } from './report.ts'
+import { muteOutput } from './mute.ts'
+import type { OutputMute } from './mute.ts'
 import { isSealed, levelAgrees, lockBeforeSeal, sealKey, sealTestSet } from './seal.ts'
-import { inputText, normalize, readSealed, scanTestReferences } from './sealed.ts'
+import { inputText, listTestFiles, normalize, readSealed, scanTestReferences } from './sealed.ts'
 
 const READS_FILE = 'reads.jsonl'
 
@@ -167,92 +170,37 @@ function checkTestRows(project: Project, sets: Readonly<Record<string, readonly 
   return found
 }
 
-/** The `console` methods that print. */
-const printingMethods = [
-  'log',
-  'info',
-  'warn',
-  'error',
-  'debug',
-  'trace',
-  'dir',
-  'dirxml',
-  'table',
-  'group',
-  'groupCollapsed',
-  'assert',
-  'count',
-  'timeLog',
-  'timeEnd',
-] as const
+const times = (count: number) => `${count} ${count === 1 ? 'time' : 'times'}`
 
 /**
- * Runs `score` with every `console` printing method and `process.stdout.write` and `process.stderr.write` replaced by
- * functions that write nothing and count the attempt, and restores them after. Returns the result and the attempts.
+ * Scores the test sets under the output mute, letting deferred output run after each set. A throw from the user's
+ * metric, decode or baselines keeps only the set and its row count; any attempt to print is `DATA_TEST_PRINTED` with
+ * the set and the count of attempts.
  */
-function muted<T>(score: () => T): { readonly result: T; readonly attempts: number } {
-  let attempts = 0
-  const restore: (() => void)[] = []
-  const replace = (target: object, key: string, value: unknown) => {
-    const own = Object.getOwnPropertyDescriptor(target, key)
-    Object.defineProperty(target, key, {
-      value,
-      writable: true,
-      configurable: true,
-      enumerable: own?.enumerable ?? false,
-    })
-    restore.push(() => {
-      if (own === undefined) Reflect.deleteProperty(target, key)
-      else Object.defineProperty(target, key, own)
-    })
-  }
-  const swallow = () => {
-    attempts++
-  }
-  const swallowWrite = (...args: unknown[]) => {
-    attempts++
-    const callback = args.at(-1)
-    if (typeof callback === 'function') queueMicrotask(() => Reflect.apply(callback, undefined, []))
-    return true
-  }
-  try {
-    for (const method of printingMethods) replace(console, method, swallow)
-    replace(process.stdout, 'write', swallowWrite)
-    replace(process.stderr, 'write', swallowWrite)
-    return { result: score(), attempts }
-  } finally {
-    for (const undo of restore.toReversed()) undo()
-  }
-}
-
-/**
- * Scores the test sets with the package's output muted. A throw from the user's metric, decode or baselines keeps only
- * the set and its row count; any attempt to print is `DATA_TEST_PRINTED` with the set and the count of attempts.
- */
-function scoreTestSets(
+async function scoreTestSets(
   project: Project,
   weights: Float32Array,
   sets: Readonly<Record<string, readonly Example[]>>,
-): ScoreTable {
+  mute: OutputMute,
+): Promise<ScoreTable> {
   const table: Record<string, ScoreTable[string]> = {}
   for (const [set, examples] of Object.entries(sets)) {
-    let failed = false
-    const { result, attempts } = muted(() => {
-      try {
-        return evaluate(project, weights, { [set]: examples })
-      } catch {
-        failed = true
-        return undefined
-      }
-    })
+    const before = mute.attempts()
+    let result: ScoreTable | undefined
+    try {
+      result = evaluate(project, weights, { [set]: examples })
+    } catch {
+      result = undefined
+    }
+    await mute.settle()
+    const attempts = mute.attempts() - before
     if (attempts > 0) {
-      const times = `${attempts} ${attempts === 1 ? 'time' : 'times'}`
       throw engineError(
         'DATA_TEST_PRINTED',
-        `metric, decode or a baseline tried to print ${times} while test set ${set} was scored; nothing was printed`,
+        `metric, decode or a baseline tried to print ${times(attempts)} while test set ${set} was scored; nothing was printed`,
       )
     }
-    if (failed || result === undefined) {
+    if (result === undefined) {
       // The original error can quote a test example, so only the set and its size leave this function.
       throw engineError(
         'PROMOTE_SCORE_FAILED',
@@ -303,7 +251,7 @@ async function writeText(project: Project, path: string, content: string | Uint8
   await writeFile(target, content)
 }
 
-async function promote(ctx: CommandContext, project: Project): Promise<number> {
+async function promote(ctx: CommandContext, project: Project, mute: OutputMute): Promise<number> {
   // Level 3: CI and the key before anything else (SPEC.md section 7, Level 3).
   const key = (await isSealed(project, (await readGateFile(project)).level)) ? sealKey(process.env) : undefined
   const modelPlan = planOf(project.model)
@@ -316,13 +264,20 @@ async function promote(ctx: CommandContext, project: Project): Promise<number> {
   const weights = dequantize(decode(bytes), modelPlan)
   const dev = evaluate(project, weights, step.examples.dev)
   const gate = await readGateFile(project)
+  // A promotion read from sealed files is a level 3 promotion, whatever gate.json said (SPEC.md section 7, Level 3).
+  const level = (await listTestFiles(project, setPattern(project, 'test'))).sealed.length > 0 ? 3 : gate.level
 
-  // The one counted read. From here every printed line, written file and error message is scanned first.
+  // The one counted read. From here the package's output is muted, and every printed line, written file and error
+  // message is scanned first.
+  mute.start()
   const testSets = await readSealed(ctx, project, key)
   const scan = testInputScanner(testSets)
   try {
-    if (printDiagnostics(ctx, checkTestRows(project, testSets))) return 1
-    const test = scoreTestSets(project, weights, testSets)
+    const rowFindings = checkTestRows(project, testSets)
+    const inRows = scan(rowFindings.map(formatDiagnostic))
+    if (inRows > 0) throw leaked(inRows, 'what promote was about to print or write')
+    if (printDiagnostics(ctx, rowFindings)) return 1
+    const test = await scoreTestSets(project, weights, testSets, mute)
     const brotliBytes = brotliSize(bytes)
     const data = lockData(step.lock)
     const lines = gateLines({
@@ -346,7 +301,7 @@ async function promote(ctx: CommandContext, project: Project): Promise<number> {
       dev,
       test,
       lines,
-      gate,
+      level,
       commit: await headCommit(project.dir),
       testReads: await countTestReads(project),
     })
@@ -363,9 +318,16 @@ async function promote(ctx: CommandContext, project: Project): Promise<number> {
         ? `promoted: ${weightsPath(report.name)} (${bytes.byteLength} bytes, ${brotliBytes} Brotli bytes); test reads ${report.testReads}`
         : 'not promoted: a gate line failed; nothing was written',
     ]
-    const files: [string, string][] = pass ? outputs(report, bytes, gate.level, parity, project.model) : []
+    const files: [string, string][] = pass ? outputs(report, bytes, level, parity, project.model) : []
     const found = scan([...printed, ...files.map(([, content]) => content)])
     if (found > 0) throw leaked(found, 'what promote was about to print or write')
+    await mute.settle()
+    if (mute.attempts() > 0) {
+      throw engineError(
+        'DATA_TEST_PRINTED',
+        `metric, decode or a baseline tried to print ${times(mute.attempts())} after the test sets were scored; nothing was printed or written`,
+      )
+    }
     if (pass) {
       await writeText(project, weightsPath(report.name), bytes)
       for (const [path, content] of files) await writeText(project, path, content)
@@ -387,7 +349,7 @@ interface ReportInput {
   readonly dev: ScoreTable
   readonly test: ScoreTable
   readonly lines: Report['gate']
-  readonly gate: GateFile
+  readonly level: SealLevel
   readonly commit: string
   readonly testReads: number
 }
@@ -415,7 +377,7 @@ function buildReport(input: ReportInput): Report {
     test: input.test,
     gate: input.lines,
     testReads: input.testReads,
-    level: input.gate.level,
+    level: input.level,
   }
 }
 
@@ -678,9 +640,50 @@ async function verify(ctx: CommandContext, project: Project): Promise<number> {
   return failures.length === 0 ? 0 : 1
 }
 
-/** Promotes the candidate, or with `--verify` checks the committed promotion without reading test data. */
+/**
+ * Promotes the candidate under the output mute (SPEC.md section 6, Output mute), installed before the package's code
+ * loads. With `--verify` checks the committed promotion without reading test data; with `--seal` seals the test set.
+ */
 export async function runPromote(ctx: CommandContext): Promise<number> {
-  const project = await loadProject(ctx.dir)
-  if (ctx.flags.seal === true) return sealTestSet(ctx, project)
-  return ctx.flags.verify === true ? verify(ctx, project) : promote(ctx, project)
+  if (ctx.flags.seal === true) return sealTestSet(ctx, await loadProject(ctx.dir))
+  if (ctx.flags.verify === true) return verify(ctx, await loadProject(ctx.dir))
+  const mute = muteOutput()
+  const printing: CommandContext = {
+    ...ctx,
+    print: (line) => mute.own(() => ctx.print(line)),
+    printError: (line) => mute.own(() => ctx.printError(line)),
+  }
+  let code: number
+  try {
+    code = await promote(printing, await loadProject(ctx.dir), mute)
+    await mute.settle()
+    if (code === 0 && mute.attempts() > 0) {
+      const message = `the package code tried to print ${times(mute.attempts())} after the promotion was written; nothing was printed`
+      printing.printError(formatDiagnostic(diagnostic('DATA_TEST_PRINTED', message)))
+      code = 1
+    }
+  } catch (error) {
+    await mute.settle()
+    if (ctx.ownsProcess !== true) {
+      mute.restore()
+      throw error
+    }
+    // The process keeps the mute until it exits, so the error is printed here, past it, and not by the CLI.
+    if (error instanceof GpuEngineError) printing.printError(formatDiagnostic(error.diagnostic))
+    else printing.printError(error instanceof Error ? error.message : String(error))
+    code = 1
+  }
+  if (ctx.ownsProcess !== true) {
+    mute.restore()
+    return code
+  }
+  let reported = false
+  mute.hold(() => {
+    process.exitCode = 1
+    if (reported) return
+    reported = true
+    const message = 'the package code tried to print after promote returned; nothing was printed'
+    printing.printError(formatDiagnostic(diagnostic('DATA_TEST_PRINTED', message)))
+  })
+  return code
 }

@@ -81,10 +81,10 @@ describe('DATA_TEST_READ: only promote reads the test set', () => {
     expect(await readsLog(project)).toEqual([])
   })
 
-  it('refuses a read from `promote --verify`, which reads no test data', async () => {
+  it.each(['verify', 'seal'])('refuses a read from `promote --%s`, which reads no test data', async (flag) => {
     const project = await copyFixture()
-    await expect(readSealed(context('promote', { verify: true }), project)).rejects.toThrow(
-      'DATA_TEST_READ: `promote --verify` asked to read the test set',
+    await expect(readSealed(context('promote', { [flag]: true }), project)).rejects.toThrow(
+      `DATA_TEST_READ: \`promote --${flag}\` asked to read the test set`,
     )
     expect(await readsLog(project)).toEqual([])
   })

@@ -58,6 +58,15 @@ describe('dispatch', () => {
     [['new', 'demo'], '`new` needs --head'],
     [['new', '--head', 'tag'], '`new` needs <name>'],
     [['inspect', 'a', 'b'], '`inspect` takes 1 argument(s), got 2'],
+    [['promote', '--verify', '--seal'], '--verify cannot be combined with --seal'],
+    [['promote', '--seal', '--verify'], '--verify cannot be combined with --seal'],
+    [['promote', '--verify', '--key-out', '/k'], '--verify cannot be combined with --key-out'],
+    [['promote', '--key-out', '/k'], '--key-out needs --seal'],
+    [['loop', '--set', 'main'], '--set needs --fail'],
+    [['loop', '--fail', '--log', 'x'], '--fail cannot be combined with --log'],
+    [['loop', '--fail', '--status', 'kept'], '--fail cannot be combined with --status'],
+    [['loop', '--log', 'a', '--log', 'b'], '--log is given twice'],
+    [['promote', '--verify', '--verify'], '--verify is given twice'],
   ])('%j reports CLI_FLAG_INVALID', async (argv, message) => {
     const { code, err } = await cli(...argv)
     expect(code).toBe(1)

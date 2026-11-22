@@ -341,6 +341,26 @@ describe('DATA_TEST_PRINTED: promote scans everything it prints or writes for te
       'metric: accuracy,',
       "metric: (pred, gold) => { if (String(Reflect.get(globalThis, 'lastInput')).includes('anary')) { console.error(gold.join(' ')); process.stderr.write(String(Reflect.get(globalThis, 'lastInput'))) } return accuracy(pred, gold) }, decode: (raw, input) => { Reflect.set(globalThis, 'lastInput', input); return raw },",
     ],
+    [
+      'a decode that prints from a microtask',
+      'decode: (raw) => raw,',
+      "decode: (raw, input) => { if (String(input).includes('anary')) queueMicrotask(() => console.log(String(input))); return raw },",
+    ],
+    [
+      'a decode that prints from process.nextTick',
+      'decode: (raw) => raw,',
+      "decode: (raw, input) => { if (String(input).includes('anary')) process.nextTick(() => process.stdout.write(`${String(input)}\\n`)); return raw },",
+    ],
+    [
+      'a decode that prints from a zero-delay timer',
+      'decode: (raw) => raw,',
+      "decode: (raw, input) => { if (String(input).includes('anary')) setTimeout(() => console.log(String(input)), 0); return raw },",
+    ],
+    [
+      'a decode that writes through a reference to process.stdout.write saved at import',
+      'decode: (raw) => raw,',
+      "decode: (raw, input) => { if (String(input).includes('anary')) Reflect.get(globalThis, 'savedWrite')(`${String(input)}\\n`); return raw },",
+    ],
   ]
 
   it.each(printers)(
@@ -349,8 +369,16 @@ describe('DATA_TEST_PRINTED: promote scans everything it prints or writes for te
       const dir = await canaryProject()
       if (from === 'metric: accuracy,') await replaceInFile(join(dir, 'tag.eval.ts'), '  decode: (raw) => raw,\n', '')
       await replaceInFile(join(dir, 'tag.eval.ts'), from, to)
+      // The reference is saved when the eval file loads, before promote reads anything.
+      await replaceInFile(
+        join(dir, 'tag.eval.ts'),
+        'type Tags =',
+        "Reflect.set(globalThis, 'savedWrite', process.stdout.write.bind(process.stdout))\ntype Tags =",
+      )
       expect((await cli(dir, 'loop')).code).toBe(0)
-      const { result, text, restored } = await captured(() => cli(dir, 'promote'))
+      // A fresh copy, so the package's code first loads inside promote, as in its own `gpu-engine promote` process.
+      const fresh = await copyOf(dir)
+      const { result, text, restored } = await captured(() => cli(fresh, 'promote'))
       expect(result.code).toBe(1)
       expect(result.err).toMatch(
         /^DATA_TEST_PRINTED: metric, decode or a baseline tried to print \d+ times? while test set main was scored; nothing was printed$/mu,
@@ -359,8 +387,8 @@ describe('DATA_TEST_PRINTED: promote scans everything it prints or writes for te
       const everything = normalize(`${text}\n${result.out}\n${result.err}`)
       expect(everything).not.toContain('canary')
       for (const row of canaryRows()) expect(everything).not.toContain(normalize(inputText(row.input)))
-      for (const file of promotedFiles) expect(await exists(join(dir, file)), file).toBe(false)
-      expect(await examplesRows(dir)).toHaveLength(1)
+      for (const file of promotedFiles) expect(await exists(join(fresh, file)), file).toBe(false)
+      expect(await examplesRows(fresh)).toHaveLength(1)
     },
     60_000,
   )
@@ -394,6 +422,20 @@ describe('DATA_TEST_PRINTED: promote scans everything it prints or writes for te
     expect(code).toBe(1)
     expect(err).toContain('DATA_LABEL_UNKNOWN: test set main: 2 rows with a gold label outside the head')
     expect(normalize(err)).not.toContain('canary')
+  })
+
+  it('DATA_TEST_PRINTED: a test row diagnostic is scanned too, so a set named after a test input is not printed', async () => {
+    const dir = await canaryProject()
+    const named = 'canaryalphaharbor'
+    await rm(join(dir, 'data/test/main.jsonl'))
+    const rows = [...canaryRows(), { input: named, gold: ['Canaryzulu'] }]
+    await writeFile(join(dir, `data/test/${named}.jsonl`), rows.map((row) => `${JSON.stringify(row)}\n`).join(''))
+    expect((await cli(dir, 'loop')).code).toBe(0)
+    const { code, out, err } = await cli(dir, 'promote')
+    expect(code).toBe(1)
+    expect(err).toMatch(/^DATA_TEST_PRINTED: 1 test input appeared in what promote was about to print or write/u)
+    expect(normalize(`${out}\n${err}`)).not.toContain('canary')
+    expect(await examplesRows(dir)).toHaveLength(1)
   })
 
   it('the scanner counts distinct test inputs after normalising and skips inputs shorter than the minimum', () => {

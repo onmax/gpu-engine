@@ -99,7 +99,7 @@ export function generatedFile(pattern: string): string {
 }
 
 /**
- * Runs the generator of each set whose folder holds no file and writes its rows, one JSON object per line. A folder
+ * Runs the generator, when there is one, of each set whose folder holds no file and writes its rows, one JSON object per line. A folder
  * with any file is left alone, and the write fails rather than replace a file. Returns the files written.
  */
 export async function generateData(project: Project): Promise<string[]> {
@@ -107,9 +107,10 @@ export async function generateData(project: Project): Promise<string[]> {
   if (generate === undefined) return []
   const written: string[] = []
   for (const kind of SET_KINDS) {
+    const generator = generate[kind]
     const pattern = setPattern(project, kind)
-    if (await hasAnyFile(project, dirname(pattern))) continue
-    const examples = generate[kind](createRandom(setSeed(seed, kind)))
+    if (generator === undefined || (await hasAnyFile(project, dirname(pattern)))) continue
+    const examples = generator(createRandom(setSeed(seed, kind)))
     const file = generatedFile(pattern)
     const text = examples.map((example) => `${JSON.stringify(example)}\n`).join('')
     await writeDataFile(project, file, text, 'create')

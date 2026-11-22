@@ -88,7 +88,7 @@ Report a model's quality as the test row of the last promotion, next to its base
 - Never move rows between sets, edit a set to change its score, or delete a lock entry to hide a changed file.
 - Never add a key with `test` in its name to a try or a log.
 - If the test set was seen, say so plainly and replace it with new groups before the next promotion.
-- For a guarantee instead of a rule, seal it: `npx gpu-engine promote --seal` (`docs/sealed-test-set.md`).
+- For a guarantee instead of a rule, seal it: remove the test generator from the eval file, then `npx gpu-engine promote --seal` (`docs/sealed-test-set.md`).
 
 ## Diagnostics
 

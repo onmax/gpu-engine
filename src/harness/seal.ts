@@ -191,6 +191,13 @@ function keyPath(ctx: CommandContext, project: Project): string {
     : join(homedir(), '.gpu-engine', 'keys', `${project.model.name}.key`)
 }
 
+/** Why the eval file's test generator breaks level 3, or `undefined` when it declares none. */
+function testGenerator(project: Project): string | undefined {
+  const { generate, seed } = project.evaluation.data
+  if (generate?.test === undefined) return undefined
+  return `${basename(project.evalFile)} declares generate.test; with it and seed ${seed} anyone can rebuild the sealed rows without the key`
+}
+
 /** Why `promote --seal` must not run, or `undefined`. Checks everything before anything is written. */
 async function refusal(project: Project, key: string): Promise<string | undefined> {
   const gate = await readGateFile(project)
@@ -212,6 +219,8 @@ async function refusal(project: Project, key: string): Promise<string | undefine
  * `gate.json` at level 3 and the promote workflow, and last the plaintext test files deleted. Prints no key.
  */
 export async function sealTestSet(ctx: CommandContext, project: Project): Promise<number> {
+  const generator = testGenerator(project)
+  if (generator !== undefined) throw engineError('SEAL_GENERATOR_FOUND', `${generator}; nothing was sealed`)
   const key = keyPath(ctx, project)
   const refused = await refusal(project, key)
   if (refused !== undefined) throw engineError('SEAL_REFUSED', `${refused}; nothing was sealed`)
@@ -256,7 +265,8 @@ export async function sealTestSet(ctx: CommandContext, project: Project): Promis
 
 /**
  * The static level 3 checks `doctor` runs when `gate.json` is at level 3: no plaintext test file, the lock's test
- * entry naming exactly the sealed files, and the promote workflow present. Reads and decrypts nothing.
+ * entry naming exactly the sealed files, the promote workflow present, and no test generator. Reads and decrypts
+ * nothing.
  */
 export async function checkSeal(project: Project): Promise<Diagnostic[]> {
   const found: Diagnostic[] = []
@@ -276,7 +286,10 @@ export async function checkSeal(project: Project): Promise<Diagnostic[]> {
   if (sealed.length === 0) {
     const message = `${GATE_FILE} is at level 3, but no file matches the sealed test pattern`
     found.push(diagnostic('SEAL_LOCK_INVALID', message, { file: LOCK_FILE }))
-  } else if (entry !== undefined) {
+  } else if (entry === undefined) {
+    const message = `${LOCK_FILE} has no test entry; the sealed files are ${sealed.join(', ')}`
+    found.push(diagnostic('SEAL_LOCK_INVALID', message, { file: LOCK_FILE }))
+  } else {
     const recorded = Object.keys(entry.files).toSorted()
     const unsealed = recorded.filter(
       (file) => !file.endsWith(SEALED_SUFFIX) || entry.files[file]?.plaintext === undefined,
@@ -299,6 +312,11 @@ export async function checkSeal(project: Project): Promise<Diagnostic[]> {
   } else if (!workflow.includes(KEY_VARIABLE) || !workflow.includes('gpu-engine promote')) {
     const message = `${PROMOTE_WORKFLOW} does not run \`gpu-engine promote\` with ${KEY_VARIABLE}`
     found.push(diagnostic('SEAL_WORKFLOW_MISSING', message, { file: PROMOTE_WORKFLOW }))
+  }
+
+  const generator = testGenerator(project)
+  if (generator !== undefined) {
+    found.push(diagnostic('SEAL_GENERATOR_FOUND', generator, { file: basename(project.evalFile) }))
   }
   return found
 }

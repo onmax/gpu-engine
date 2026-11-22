@@ -2,7 +2,7 @@
 
 `gpu-engine <command> [arguments]`. Six commands. Every command but `new` runs in a model package: the working directory, or the folder `--dir` names. `gpu-engine --help` lists the commands and `gpu-engine <command> --help` the flags of one.
 
-Exit codes: 0 when the command did what it says, 1 on any finding or failure. Every failure prints its diagnostic code with a why and a fix ([diagnostics.md](./diagnostics.md)). An unknown command is `CLI_COMMAND_UNKNOWN`; an unknown flag, a missing value or a missing argument is `CLI_FLAG_INVALID`. Flags take their value as the next argument or after `=`, such as `--head=tag`.
+Exit codes: 0 when the command did what it says, 1 on any finding or failure. Every failure prints its diagnostic code with a why and a fix ([diagnostics.md](./diagnostics.md)). An unknown command is `CLI_COMMAND_UNKNOWN`; an unknown flag, a missing value, a missing argument, a flag given twice, or a flag the command would ignore or cannot combine is `CLI_FLAG_INVALID`, and nothing runs. Flags take their value as the next argument or after `=`, such as `--head=tag`.
 
 | Command            | Reads the test set | Writes                                                                                                                                                        |
 | ------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -53,6 +53,8 @@ One try: level 1 scan, data step, training, dev table with baselines and oracle,
 | `--mark`   | `kept` or `dropped` | Train nothing; record the decision on the last try, once       |
 | `--dir`    | a path              | The model package folder                                       |
 
+`--set` needs `--fail`. `--fail` takes neither `--log` nor `--status`, since it appends no try. `--mark` takes no other flag but `--dir`.
+
 ## promote
 
 ```sh
@@ -69,6 +71,8 @@ gpu-engine promote --seal [--key-out <path>] [--dir <path>]
 | `--seal`    |        | Encrypt the test set and require CI and the key for every later `promote`                         |
 | `--key-out` | a path | With `--seal`, where to write the key (default `~/.gpu-engine/keys/<name>.key`, outside the tree) |
 | `--dir`     | a path | The model package folder                                                                          |
+
+`--verify` takes neither `--seal` nor `--key-out`, and `--key-out` needs `--seal`. `--seal` refuses while the eval file declares a test generator (`SEAL_GENERATOR_FOUND`).
 
 At level 3, `promote` refuses outside CI (`PROMOTE_OUTSIDE_CI`) and without the key in `GPU_ENGINE_TEST_KEY` (`SEAL_KEY_MISSING`, `SEAL_KEY_INVALID`).
 

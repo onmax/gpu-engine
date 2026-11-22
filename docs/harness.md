@@ -61,7 +61,7 @@ A row is one JSON object per line:
 
 Every command that trains runs the data step first:
 
-1. Generate. Each `generate.<set>` is `(random) => rows`, seeded from `data.seed`. It runs only when the set's folder holds no file, and never rewrites a file, so an existing test set is never touched.
+1. Generate. Each `generate.<set>` is `(random) => rows`, seeded from `data.seed`. It runs only when the set's folder holds no file, and never rewrites a file, so an existing test set is never touched. Each generator is optional. Before `promote --seal`, remove `generate.test` (`SEAL_GENERATOR_FOUND`): with it and the seed, anyone could rebuild the sealed rows.
 2. Check. The section 7 checks: every set exists and meets `minSize`, rows fit the head, no example is in two sets after normalising case and whitespace, no `group` or `vocab` word is shared by sets, and every file matches its hash in `data.lock.json`. Each failure names files and counts, never examples.
 3. Record. A set without an entry in `data.lock.json` gets one once every check passes.
 
@@ -131,7 +131,7 @@ The reference is `expect` when the row has one, else `decode(gold, input)`. The 
 
 `gpu-engine promote` turns the candidate into the promoted model, without training. It refuses a missing or stale candidate (`PROMOTE_CANDIDATE_MISSING`, `PROMOTE_CANDIDATE_STALE`: run `loop`), then reads the test set once, counted in `reads.jsonl`, scores dev and test, and runs the gate. On a pass it writes `weights/<name>.bin`, `src/weights.ts`, `gate.json`, `report.json`, `MODEL_CARD.md` and `RESULTS.md`. On a failure it prints the tables and the gate and writes nothing.
 
-The test set leaves `promote` as per-set aggregates only. Every string it prints or writes is first scanned for test inputs (`DATA_TEST_PRINTED`), and the package's own output is muted while test rows are scored. [sealed-test-set.md](./sealed-test-set.md) explains the levels and `promote --seal`.
+The test set leaves `promote` as per-set aggregates only. Every string it prints or writes is first scanned for test inputs (`DATA_TEST_PRINTED`), and the package's own output is muted from the read on: `console` and `process.stdout` and `process.stderr`, references saved when the package loaded and output deferred to a microtask, `process.nextTick` or a zero-delay timer included. Any attempt is `DATA_TEST_PRINTED`, and the `gpu-engine` process stays muted until it exits. [sealed-test-set.md](./sealed-test-set.md) explains the levels and `promote --seal`.
 
 `report.json` holds the date, commit, definition hash, the weights' SHA-256, bytes and Brotli bytes, parameters, multiply-adds, the training run (seeds, chosen seed, steps, seconds, dev score per seed), the data hashes (a retrieve head's table included), the dev and test tables, the gate lines, `testReads` and the level. `MODEL_CARD.md` and `RESULTS.md` are rendered from it by pure functions and must not be edited by hand.
 

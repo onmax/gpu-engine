@@ -8,7 +8,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { main } from '../../src/cli/main.ts'
 import { parseLock } from '../../src/harness/dataset.ts'
 import { parseReport } from '../../src/harness/report.ts'
-import { KEY_VARIABLE, parseKey, PROMOTE_WORKFLOW, sealKey } from '../../src/harness/seal.ts'
+import { loadProject } from '../../src/harness/project.ts'
+import { checkSeal, KEY_VARIABLE, parseKey, PROMOTE_WORKFLOW, sealKey } from '../../src/harness/seal.ts'
 import { inputText, normalize, openSealedBytes, sealBytes } from '../../src/harness/sealed.ts'
 import { parseRow } from '../../src/harness/io.ts'
 
@@ -74,6 +75,14 @@ let seal = { code: 0, out: '', err: '' }
 function setEnv(ci: string, testKey: string): void {
   vi.stubEnv('CI', ci)
   vi.stubEnv(KEY_VARIABLE, testKey)
+}
+
+/** Declares a test generator in the eval file, as a scaffolded package does until it is removed. */
+async function addTestGenerator(dir: string): Promise<void> {
+  const file = join(dir, 'tag.eval.ts')
+  const text = await readFile(file, 'utf8')
+  expect(text).toContain('seed: 1,')
+  await writeFile(file, text.replace('seed: 1,', 'seed: 1,\n    generate: { test: () => [] },'))
 }
 
 /** No output holds the key or a test input. */
@@ -207,6 +216,18 @@ describe('gpu-engine promote --seal', () => {
     )
   })
 
+  it('SEAL_GENERATOR_FOUND: refuses while the eval file declares a test generator, and writes nothing', async () => {
+    const dir = await copyOf(fixture)
+    await addTestGenerator(dir)
+    const keyPath = join(await tempDir('gpu-engine-key-'), 'k')
+    const { code, err } = await cli(dir, 'promote', '--seal', '--key-out', keyPath)
+    expect(code).toBe(1)
+    expect(err).toMatch(/^SEAL_GENERATOR_FOUND: /u)
+    expect(await exists(keyPath)).toBe(false)
+    expect(await exists(join(dir, 'data/test/main.jsonl.enc'))).toBe(false)
+    expect(await exists(join(dir, PROMOTE_WORKFLOW))).toBe(false)
+  })
+
   it('SEAL_REFUSED: a sealed package cannot be sealed again', async () => {
     const dir = await copyOf(sealed)
     const { code, err } = await cli(dir, 'promote', '--seal', '--key-out', join(await tempDir('gpu-engine-key-'), 'k'))
@@ -269,6 +290,31 @@ describe('a package sealed at level 3', () => {
     expect((await cli(dir, 'doctor')).code).toBe(0)
   }, 60_000)
 
+  it.each([
+    ['missing', undefined],
+    ['at level 2', 2],
+  ])(
+    'a promotion read from sealed files is level 3 when gate.json was %s',
+    async (_what, level) => {
+      const dir = await copyOf(sealed)
+      const gate = await readJson(join(dir, 'gate.json'))
+      if (level === undefined) await rm(join(dir, 'gate.json'))
+      else await writeFile(join(dir, 'gate.json'), JSON.stringify({ ...gate, level }))
+      expect((await cli(dir, 'loop')).code).toBe(0)
+      setEnv('true', key)
+      const pass = await cli(dir, 'promote')
+      expect(pass.err).toBe('')
+      expect(pass.code).toBe(0)
+      expect(parseReport(await readFile(join(dir, 'report.json'), 'utf8')).level).toBe(3)
+      expect((await readJson(join(dir, 'gate.json'))).level).toBe(3)
+      setEnv('false', '')
+      const verify = await cli(dir, 'promote', '--verify')
+      expect(verify.err).toBe('')
+      expect(verify.code).toBe(0)
+    },
+    60_000,
+  )
+
   it('SEAL_KEY_INVALID: a wrong key fails without printing data, and the failed read is counted', async () => {
     const dir = await copyOf(sealed)
     expect((await cli(dir, 'loop')).code).toBe(0)
@@ -308,6 +354,7 @@ describe('a package sealed at level 3', () => {
         await writeFile(join(dir, 'data.lock.json'), JSON.stringify(lock))
       },
     ],
+    ['a test generator in the eval file', 'SEAL_GENERATOR_FOUND', addTestGenerator],
   ]
 
   it.each(tampers)('doctor reports %s as %s', async (_what, code, tamper) => {
@@ -343,5 +390,16 @@ describe('the sealed file format', () => {
       /^SEAL_KEY_INVALID: GPU_ENGINE_TEST_KEY is not 64 hex characters$/u,
     )
     expect(sealKey({ CI: 'true', [KEY_VARIABLE]: ` ${'AB'.repeat(32)}\n` })).toEqual(secret)
+  })
+})
+
+describe('the level 3 checks', () => {
+  it('SEAL_LOCK_INVALID: a lock without a test entry beside sealed files fails the level 3 checks themselves', async () => {
+    const dir = await copyOf(sealed)
+    const lock = await readJson(join(dir, 'data.lock.json'))
+    delete lock.test
+    await writeFile(join(dir, 'data.lock.json'), JSON.stringify(lock))
+    const found = await checkSeal(await loadProject(dir))
+    expect(found.map((entry) => entry.code)).toEqual(['SEAL_LOCK_INVALID'])
   })
 })

@@ -72,11 +72,13 @@ async function isFolder(path: string): Promise<boolean> {
 
 const plural = (count: number, noun: string) => `${count} ${count === 1 ? noun : `${noun}s`}`
 
-/** Sets whose folder holds no file at all while `defineDataset` declares generators: `loop` will write them. */
+/** Sets whose folder holds no file at all while `defineDataset` declares their generator: `loop` will write them. */
 async function setsToGenerate(project: Project): Promise<SetKind[]> {
-  if (project.evaluation.data.generate === undefined) return []
+  const { generate } = project.evaluation.data
+  if (generate === undefined) return []
   const pending: SetKind[] = []
   for (const kind of SET_KINDS) {
+    if (generate[kind] === undefined) continue
     const folder = dirname(setPattern(project, kind))
     if (!(await hasAnyFile(project, folder))) pending.push(kind)
   }

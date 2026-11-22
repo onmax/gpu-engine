@@ -90,17 +90,17 @@ const data = defineDataset({
 })
 ```
 
-| Field      | Meaning                                                                 |
-| ---------- | ----------------------------------------------------------------------- |
-| `seed`     | Base seed for generators                                                |
-| `minSize`  | Minimum row count required in every file of `train`, `dev` and `test`   |
-| `generate` | Optional `{ train, dev, test }` functions, each `(random) => Example[]` |
+| Field      | Meaning                                                                    |
+| ---------- | -------------------------------------------------------------------------- |
+| `seed`     | Base seed for generators                                                   |
+| `minSize`  | Minimum row count required in every file of `train`, `dev` and `test`      |
+| `generate` | Optional `{ train?, dev?, test? }` functions, each `(random) => Example[]` |
 
 ## Generate, check and record
 
 `loop`, `promote` and `promote --seal` run the data step before training, scoring or sealing:
 
-1. **Generate.** When `generate` is declared, the harness checks each split's folder. If a folder holds no files at all, it runs `generate.<set>(random)` where `random` is mulberry32 seeded with `(seed + j * 2654435769) mod 2^32` (`j` = 0 for train, 1 for dev, 2 for test) and writes one `JSON.stringify(example)` per line to the pattern with `*` replaced by `main` and `?` replaced by `0` (for example `data/train/main.jsonl`). Folders that already contain any file are never touched, and writes use exclusive creation so existing files (especially `data/test/`) are never overwritten. Writing the test set produces rows and reads none.
+1. **Generate.** When `generate` is declared, the harness checks each split's folder. If a folder holds no files at all, it runs `generate.<set>(random)` where `random` is mulberry32 seeded with `(seed + j * 2654435769) mod 2^32` (`j` = 0 for train, 1 for dev, 2 for test) and writes one `JSON.stringify(example)` per line to the pattern with `*` replaced by `main` and `?` replaced by `0` (for example `data/train/main.jsonl`). Folders that already contain any file are never touched, and writes use exclusive creation so existing files (especially `data/test/`) are never overwritten. Writing the test set produces rows and reads none. A set without a generator is never generated. Remove `generate.test` before `promote --seal` (`SEAL_GENERATOR_FOUND`).
 2. **Check.** All section 7 checks run over hashes, row counts and fingerprints. `minSize.<set>` applies to each file in that set.
 3. **Record.** When every check passes, any split (or `retrieve` table) missing from `data.lock.json` is added to it.
 

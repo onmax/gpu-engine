@@ -14,7 +14,9 @@ Levels 1 and 2 catch an honest mistake and make every read visible. They do not 
 
 ## Turning on level 3
 
-Seal after the test set is final. Run it once per package:
+Seal after the test set is final. If the eval file generates the test set, remove `test` from `defineDataset({ generate })` first, or move that generator to a script outside the package. The test set it wrote stays in `data/test/`, but with the generator and `data.seed` anyone could write the same rows again without the key, so `promote --seal` refuses while it is there (`SEAL_GENERATOR_FOUND`), and so does `doctor` on a sealed package. The train and dev generators can stay.
+
+Then run it once per package:
 
 ```sh
 gpu-engine promote --seal --key-out ~/secrets/my-model.key
@@ -47,7 +49,7 @@ Nothing changes for the loop. `loop`, `loop --fail`, `doctor`, `inspect`, `parit
 
 - The guard's digest hashes the sealed files as they are stored and never decrypts them. Row counts and fingerprints come from the lock, so the overlap, group and vocabulary checks still compare every set with the test set.
 - A plaintext file back in `data/test/` is not in the lock, so every command reports `DATA_HASH_CHANGED`, and `doctor` reports `SEAL_PLAINTEXT_FOUND`.
-- `doctor` checks that the lock describes the sealed files (`SEAL_LOCK_INVALID`) and that the promote workflow is there (`SEAL_WORKFLOW_MISSING`).
+- `doctor` checks that the lock describes the sealed files (`SEAL_LOCK_INVALID`), that the promote workflow is there (`SEAL_WORKFLOW_MISSING`) and that the eval file declares no test generator (`SEAL_GENERATOR_FOUND`).
 - A report written before the seal still verifies: `promote --verify` and `doctor` compare its plaintext hashes with the `plaintext` field of each sealed file, and accept `gate.json` at level 3 over a report at level 2.
 
 `promote` refuses outside CI. It checks, before it reads or prints anything:
@@ -70,7 +72,7 @@ Run the `promote` workflow from the Actions tab (or `gh workflow run promote.yml
 3. runs `gpu-engine promote` with `GPU_ENGINE_TEST_KEY` from the secret. It decrypts the test set in memory, scores, gates, and on a pass writes the weights, `report.json`, `gate.json`, `MODEL_CARD.md` and `RESULTS.md`;
 4. commits what changed back to the branch, `reads.jsonl` and `tries.jsonl` included. It commits after a failed promote too, so the read stays counted.
 
-The promoted weights are the ones CI trained. Pull the branch afterwards; `promote --verify` then passes locally without the key.
+A promotion read from the sealed files writes level 3 into `report.json` and `gate.json`, even when `gate.json` was missing or said otherwise. The promoted weights are the ones CI trained. Pull the branch afterwards; `promote --verify` then passes locally without the key.
 
 Every shell step runs under `set -euo pipefail`. When the model package is a folder inside a larger repository, move the workflow to the repository's `.github/workflows/` and add `defaults.run.working-directory` with the package folder.
 
@@ -78,4 +80,4 @@ Every shell step runs under `set -euo pipefail`. When the model package is a fol
 
 - `CI=true` is a convention. The key is the guarantee: whoever can read it can decrypt the test set. Keep it in the secret store only.
 - The lock's fingerprints are a membership oracle. Someone who guesses a test input can hash it and find it in `data.lock.json`. Fingerprints never reveal an input nobody guessed.
-- Inside the CI job, the package's own code (metric, decode, baselines) runs on decrypted rows. `promote` mutes `console` and `process.stdout` and `process.stderr` while it scores them and fails with `DATA_TEST_PRINTED` on any attempt to print. Code that opens a file or a socket itself is not muted, so review changes to that code before you run the workflow.
+- Inside the CI job, the package's own code (metric, decode, baselines) runs on decrypted rows. `promote` mutes `console` and `process.stdout` and `process.stderr` from the read until the process exits, deferred output included, and fails with `DATA_TEST_PRINTED` on any attempt to print. Code that opens a file or a socket itself is not muted, so review changes to that code before you run the workflow.

@@ -252,7 +252,7 @@ async function testText(project: Project, file: string, key: Uint8Array | undefi
 
 /**
  * Reads the test set: examples per named set (one file is one set, named after the file). Throws `DATA_TEST_READ`
- * unless the command is `promote` without `--verify`. Every read appends an `examples` line to `reads.jsonl`. When
+ * unless the command is `promote` without `--verify` or `--seal`. Every read appends an `examples` line to `reads.jsonl`. When
  * the set is sealed, it reads the sealed files only and decrypts them in memory with `key` (SPEC.md section 7, Level 3).
  */
 export async function readSealed(
@@ -260,8 +260,9 @@ export async function readSealed(
   project: Project,
   key?: Uint8Array,
 ): Promise<Record<string, Example[]>> {
-  if (ctx.command !== 'promote' || ctx.flags.verify === true) {
-    const command = ctx.command === 'promote' ? 'promote --verify' : ctx.command
+  const mode = ['verify', 'seal'].find((flag) => ctx.flags[flag] === true)
+  if (ctx.command !== 'promote' || mode !== undefined) {
+    const command = ctx.command === 'promote' ? `promote --${mode}` : ctx.command
     throw engineError('DATA_TEST_READ', `\`${command}\` asked to read the test set; only \`promote\` reads it`)
   }
   const { plain, sealed } = await listTestFiles(project, project.evaluation.sets.test.path)
