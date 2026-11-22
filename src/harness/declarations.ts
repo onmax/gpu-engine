@@ -348,17 +348,31 @@ class Printer {
     const moduleSymbol = checker.getSymbolAtLocation(this.file)
     if (moduleSymbol === undefined) failed('src/index.ts is not a module')
     const exported: [string, string][] = []
+    let anonymous: TypeScript.Symbol | undefined
     for (const symbol of checker.getExportsOfModule(moduleSymbol)) {
       const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol
       if (this.isGlobal(target)) failed(`\`${symbol.name}\` re-exports a global, which the declarations cannot hold`)
-      // An anonymous `export default` is named `default`, which no declaration can take as its name.
-      const name = target.name === 'default' ? '_default' : target.name
-      this.want(target, name)
-      exported.push([name, symbol.name])
+      if (target.name === 'default') anonymous = target
+      else {
+        this.want(target, target.name)
+        exported.push([target.name, symbol.name])
+      }
     }
     const blocks: string[] = []
-    for (let next = this.queue.shift(); next !== undefined; next = this.queue.shift()) {
-      blocks.push(this.declarationOf(...next).join('\n'))
+    const declareQueued = () => {
+      for (let next = this.queue.shift(); next !== undefined; next = this.queue.shift()) {
+        blocks.push(this.declarationOf(...next).join('\n'))
+      }
+    }
+    declareQueued()
+    if (anonymous !== undefined) {
+      // An anonymous `export default` is named `default`, which no declaration can take as its name: it is declared
+      // under the first of `_default`, `_default1`, ... that no other declaration has taken.
+      let name = '_default'
+      for (let suffix = 1; this.named.has(name); suffix++) name = `_default${suffix}`
+      this.want(anonymous, name)
+      exported.push([name, 'default'])
+      declareQueued()
     }
     const list = exported.map(([inner, outer]) => (inner === outer ? inner : `${inner} as ${outer}`))
     return [

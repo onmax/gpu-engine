@@ -356,6 +356,22 @@ describe('declarations', () => {
     expect(await consumerErrors(pkg, 'shapes', app, ['es2023'])).toEqual([])
   })
 
+  it('declares an anonymous default export beside a named `_default` export', async () => {
+    const pkg = await tempDir()
+    await write(pkg, {
+      'package.json': JSON.stringify({ name: 'both', type: 'module', exports: { types: './dist/index.d.mts' } }),
+      'src/index.ts': "export const _default = 'named'\nexport default { size: 1 }\n",
+    })
+    await write(pkg, { 'dist/index.d.mts': declarations(join(pkg, 'src/index.ts'), pkg) })
+    const app = [
+      "import both, { _default } from 'both'",
+      'export const size: number = both.size',
+      "export const named: 'named' = _default",
+      '',
+    ].join('\n')
+    expect(await consumerErrors(pkg, 'both', app, ['es2023'])).toEqual([])
+  })
+
   it('BUILD_SOURCE_UNSUPPORTED when the written file would not typecheck, such as a key that is a local symbol', async () => {
     const pkg = await tempDir()
     await write(pkg, {
