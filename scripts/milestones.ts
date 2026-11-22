@@ -3,6 +3,7 @@
 // with the first failing assertion. Exits 1 only when a milestone named in `--require` fails.
 
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
   cpSync,
   existsSync,
@@ -10,12 +11,13 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve, sep } from 'node:path'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { runtimeSpecifiers } from './runtime-imports.ts'
 
@@ -26,15 +28,6 @@ const repo = resolve(import.meta.dirname, '..')
 const cli = join(repo, 'dist/cli.mjs')
 const layerKinds = ['embed', 'conv', 'biscan', 'dense']
 const headKinds = ['tag', 'pooled', 'retrieve']
-const sectionSevenCodes = [
-  'DATA_SET_MISSING',
-  'DATA_SET_TOO_SMALL',
-  'DATA_SPLIT_OVERLAP',
-  'DATA_GROUP_SHARED',
-  'DATA_HASH_CHANGED',
-  'DATA_TEST_READ',
-  'DATA_TEST_PRINTED',
-]
 
 class Failure extends Error {}
 
@@ -143,6 +136,41 @@ function exampleDirsWithReport(): string[] {
   return readdirSync(examples, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && existsSync(join(examples, entry.name, 'report.json')))
     .map((entry) => join(examples, entry.name))
+}
+
+/**
+ * A copy of `example` in a temp folder, so commands that append to reads.jsonl or rewrite parity.json leave the
+ * working tree alone. Its node_modules links to the example's own, which `pnpm install` created.
+ */
+function exampleCopy(example: string): string {
+  const modules = join(example, 'node_modules')
+  check(existsSync(modules), `${example}/node_modules is missing: run pnpm install`)
+  const copy = join(tempDir('example'), basename(example))
+  cpSync(example, copy, { recursive: true, filter: (source) => source !== modules })
+  symlinkSync(realpathSync(modules), join(copy, 'node_modules'), 'dir')
+  return copy
+}
+
+/** `git status` of examples/ with a hash of every changed file, so a run that changes a dirty file still shows. */
+function examplesState(): string {
+  const status = run('git', ['status', '--porcelain', '--untracked-files=all', '--', 'examples'], repo, 60_000)
+  expectExit(status, 0, 'git status examples')
+  return status.stdout
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => {
+      const path = join(repo, line.slice(3))
+      const hash = existsSync(path) ? createHash('sha256').update(readFileSync(path)).digest('hex') : 'deleted'
+      return `${line} ${hash}`
+    })
+    .join('\n')
+}
+
+/** Every `ERROR_CODE` SPEC.md section 7 names that docs/diagnostics.md documents. */
+function sectionSevenCodes(): string[] {
+  const documented = readText(join(repo, 'docs/diagnostics.md'))
+  const named = new Set(specSection(7).match(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g) ?? [])
+  return [...named].filter((code) => new RegExp(`^#+ ${code}\\s*$`, 'm').test(documented))
 }
 
 function vitest(args: readonly string[], timeoutMs: number, env: NodeJS.ProcessEnv = {}): Ran {
@@ -287,7 +315,11 @@ function m2(): void {
       return typeof name === 'string' ? name : ''
     })
     .join('\n')
-  for (const needle of [...sectionSevenCodes, 'only promote reads the test set']) {
+  const codes = sectionSevenCodes()
+  for (const code of ['DATA_SET_MISSING', 'DATA_VOCAB_SHARED', 'DATA_TEST_PRINTED', 'SEAL_LOCK_INVALID']) {
+    check(codes.includes(code), `SPEC.md section 7 does not name ${code} as a documented diagnostic`)
+  }
+  for (const needle of [...codes, 'only promote reads the test set']) {
     check(names.toLowerCase().includes(needle.toLowerCase()), `no test name in test/harness mentions "${needle}"`)
   }
 }
@@ -304,8 +336,9 @@ function m3(): void {
   const examples = exampleDirsWithReport()
   check(examples.includes(join(repo, 'examples/tag')), 'examples/tag has no report.json')
   for (const example of examples) {
-    expectExit(run('node', [cli, 'parity'], example, 300_000), 0, `gpu-engine parity in ${example}`)
-    const parityPath = join(example, 'parity.json')
+    const copy = exampleCopy(example)
+    expectExit(run('node', [cli, 'parity'], copy, 300_000), 0, `gpu-engine parity in a copy of ${example}`)
+    const parityPath = join(copy, 'parity.json')
     check(existsSync(parityPath), `gpu-engine parity did not write ${parityPath}`)
     const adapter = at(parseJson(readText(parityPath)), 'adapter')
     check(typeof adapter === 'string' && adapter !== '', `${parityPath} does not name the adapter`)
@@ -337,11 +370,12 @@ function m4(): void {
   const packed = parseJson(pack.stdout.slice(pack.stdout.search(/^\{$/m)))
   const listed = at(packed, 'files')
   const files = new Set((Array.isArray(listed) ? listed : []).map((file) => String(at(file, 'path'))))
-  for (const file of ['skills/gpu-engine/SKILL.md', 'llms.txt', 'docs/layers.md', 'dist/cli.mjs']) {
+  const shipped = ['skills/gpu-engine/SKILL.md', 'llms.txt', 'docs/layers.md', 'dist/cli.mjs', 'THIRD_PARTY_NOTICES.md']
+  for (const file of shipped) {
     check(files.has(file), `the pnpm pack file list has no ${file}`)
   }
-  const manifest = parseJson(readText(join(repo, 'package.json')))
-  check(at(manifest, 'private') === true, 'package.json is not private')
+  // The private flag is a release decision (SPEC.md section 15), so M4 checks only that nothing is a dependency of
+  // the runtime entry, below.
   const filename = at(packed, 'filename')
   check(typeof filename === 'string', 'pnpm pack did not report the tarball name')
   const tarball = resolve(packDir, filename)
@@ -355,17 +389,28 @@ function m4(): void {
   writeFileSync(join(runner, 'package.json'), '{ "private": true }\n')
   expectExit(run('pnpm', ['add', tarball], runner, 600_000), 0, 'installing the packed gpu-engine to run `new`')
   const packedCli = join(runner, 'node_modules/gpu-engine/dist/cli.mjs')
-  expectExit(
-    run('node', [packedCli, 'new', 'demo', '--head', 'tag'], work, 120_000),
-    0,
-    'gpu-engine new demo --head tag',
-  )
-  const demo = join(work, 'demo')
-  check(existsSync(demo), 'gpu-engine new did not create demo/')
-  expectExit(run('pnpm', ['add', '--save-dev', tarball], demo, 600_000), 0, 'installing the packed gpu-engine in demo/')
-  const installedCli = join(demo, 'node_modules/gpu-engine/dist/cli.mjs')
-  expectExit(run('node', [installedCli, 'doctor'], demo, 120_000), 0, 'gpu-engine doctor in demo/')
-  expectExit(run('node', [installedCli, 'loop', '--log', 'scaffold'], demo, 120_000), 0, 'gpu-engine loop in demo/')
+  for (const head of headKinds) {
+    const name = `demo-${head}`
+    expectExit(
+      run('node', [packedCli, 'new', name, '--head', head], work, 120_000),
+      0,
+      `gpu-engine new ${name} --head ${head}`,
+    )
+    const demo = join(work, name)
+    check(existsSync(demo), `gpu-engine new did not create ${name}/`)
+    expectExit(
+      run('pnpm', ['add', '--save-dev', tarball], demo, 600_000),
+      0,
+      `installing the packed gpu-engine in ${name}/`,
+    )
+    const installedCli = join(demo, 'node_modules/gpu-engine/dist/cli.mjs')
+    expectExit(run('node', [installedCli, 'doctor'], demo, 120_000), 0, `gpu-engine doctor in ${name}/`)
+    expectExit(
+      run('node', [installedCli, 'loop', '--log', 'scaffold'], demo, 120_000),
+      0,
+      `gpu-engine loop in ${name}/`,
+    )
+  }
 }
 
 function checkExample(name: string): void {
@@ -386,12 +431,25 @@ function checkExample(name: string): void {
     })
     check(complete, `examples/${name}/report.json has no ${split} row with model, a baseline and oracle`)
   }
+  // The model beats every rule baseline on dev, the set the loop tuned against.
+  const dev = at(report, 'dev')
+  for (const [set, row] of Object.entries(isRecord(dev) ? dev : {})) {
+    const model = at(row, 'model')
+    const baselines = at(row, 'baselines')
+    for (const [baseline, score] of Object.entries(isRecord(baselines) ? baselines : {})) {
+      check(
+        typeof model === 'number' && typeof score === 'number' && model > score,
+        `examples/${name}/report.json dev ${set}: model ${String(model)} does not beat baseline ${baseline} ${String(score)}`,
+      )
+    }
+  }
+  const copy = exampleCopy(example)
   expectExit(
-    run('node', [cli, 'promote', '--verify'], example, 300_000),
+    run('node', [cli, 'promote', '--verify'], copy, 300_000),
     0,
-    `gpu-engine promote --verify in examples/${name}`,
+    `gpu-engine promote --verify in a copy of examples/${name}`,
   )
-  expectExit(run('node', [cli, 'parity'], example, 300_000), 0, `gpu-engine parity in examples/${name}`)
+  expectExit(run('node', [cli, 'parity'], copy, 300_000), 0, `gpu-engine parity in a copy of examples/${name}`)
 }
 
 function m5(): void {
@@ -435,7 +493,10 @@ try {
     let error = buildError
     if (error === undefined) {
       try {
+        // A milestone works on copies, so it leaves examples/ as it found it (reads.jsonl, parity.json).
+        const before = examplesState()
         checks[milestone]()
+        check(examplesState() === before, `${milestone} changed files under examples/: ${examplesState()}`)
       } catch (caught) {
         error = caught instanceof Error ? caught.message : String(caught)
       }
