@@ -29,7 +29,19 @@ gpu-engine new <name> --head tag|pooled|retrieve [--dir <path>]
 
 Writes a model package into `<dir>/<name>` from the starter of the head kind: the model and eval files with a seeded generator per set and a rule baseline, `src/decode.ts`, `src/index.ts`, `src/weights.ts`, `AGENTS.md`, `SPEC.md`, the skill, a CI workflow, `package.json` with `gpu-engine`, `typescript` and `@types/node` as devDependencies and the `build` (`gpu-engine build`) and `typecheck` (`tsc -p .`) scripts. It writes no data and no data folder: the generators run on the first `loop`, which writes `data/train/`, `data/dev/` and `data/test/`. The first `loop` of a starter trains three seeds in a few seconds, beats the rule baseline on dev and leaves room to tune: the starter's `SPEC.md` names the layer its data needs.
 
-It then prints the next steps: `cd` into the package, install gpu-engine, `npx gpu-engine doctor` and `npx gpu-engine loop --log "starter"`. Until gpu-engine is on npm, the install step is `npm install --save-dev <path>/gpu-engine-<version>.tgz`, the file `npm pack` writes in a gpu-engine checkout, since a plain `npm install` would fetch the placeholder published under the name.
+It then prints the next steps: `cd` into the package, install gpu-engine, `npx gpu-engine doctor` and `npx gpu-engine loop --log "starter"`. Without gpu-engine installed anywhere, run it through npx; the whole quick start:
+
+```sh
+npx gpu-engine@latest new my-model --head tag
+cd my-model
+npm install
+npx gpu-engine doctor
+npx gpu-engine loop --log "starter"
+npx gpu-engine promote
+npm run build
+```
+
+Until gpu-engine is on npm, run `new` from a tarball packed in a gpu-engine checkout (`pnpm pack`), `npx --package "$PWD/gpu-engine-0.0.0.tgz" gpu-engine new my-model --head tag`, and the install step `new` prints is `npm install --save-dev <path>/gpu-engine-<version>.tgz`, since a plain `npm install` would fetch the placeholder published under the name.
 
 | Flag     | Value                         | What it does                                       |
 | -------- | ----------------------------- | -------------------------------------------------- |

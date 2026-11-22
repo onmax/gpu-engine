@@ -2,7 +2,8 @@
 // docs/layers.md and the layouts in the skill match plan(), and the worked example in docs/weights-format.md is the
 // encoder's output.
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
 import { main } from '../src/cli/main.ts'
@@ -506,5 +507,64 @@ describe('SPEC.md section 6 feature table', () => {
         expect(found, `${stage}: ${feature} names ${file}`).toBe(true)
       }
     }
+  })
+})
+
+describe('one quick start and one docs index', () => {
+  const readme = read('README.md')
+  const skill = read('skills/gpu-engine/SKILL.md')
+  const quickStart = readme.split(/^## Quick start$/mu)[1]?.split(/^## /mu)[0] ?? ''
+
+  it('the README quick start starts from npm and notes the tarball install until the first release', () => {
+    expect(quickStart).toContain('npx gpu-engine@latest new my-model --head tag')
+    expect(quickStart).toMatch(/npm pack|pnpm pack/u)
+    for (const doc of ['skills/gpu-engine/SKILL.md', 'docs/cli.md']) {
+      expect(read(doc), doc).toContain('npx gpu-engine@latest new')
+    }
+  })
+
+  it('shows the tag starter model file as `new` writes it', () => {
+    const model = read('templates/tag/NEW_MODEL_NAME.model.ts').replaceAll('NEW_MODEL_NAME', 'my-model')
+    expect(quickStart).toContain(`\`\`\`ts\n${model}\`\`\``)
+  })
+
+  it('runs every command `new` tells you to run next, in the same words', async () => {
+    const lines: string[] = []
+    const dir = mkdtempSync(join(tmpdir(), 'gpu-engine-quick-start-'))
+    try {
+      const code = await main(['new', 'my-model', '--head', 'tag', '--dir', dir], {
+        cwd: repo,
+        print: (line) => lines.push(line),
+        printError: (line) => lines.push(line),
+      })
+      expect(code).toBe(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+    const steps = lines
+      .filter((line) => line.trimStart().startsWith('npx '))
+      .map((line) => line.trim().split('   (')[0])
+    expect(steps.length).toBeGreaterThan(1)
+    for (const step of steps) {
+      expect(quickStart, step).toContain(step)
+      expect(skill, step).toContain(step)
+    }
+  })
+
+  it('llms.txt, the skill and the README link every doc directly in docs/', () => {
+    const library = markdownIn('docs').map((path) => path.slice('docs/'.length))
+    expect(library).toEqual(expect.arrayContaining(['data.md', 'apps.md']))
+    for (const doc of ['llms.txt', 'skills/gpu-engine/SKILL.md', 'README.md']) {
+      const text = read(doc)
+      expect(
+        library.filter((file) => !text.includes(`docs/${file}`)),
+        `${doc} misses`,
+      ).toEqual([])
+    }
+  })
+
+  it('package.json points its homepage at the site', () => {
+    const manifest: unknown = JSON.parse(read('package.json'))
+    expect(manifest).toMatchObject({ homepage: 'https://gpu-engine.dev' })
   })
 })

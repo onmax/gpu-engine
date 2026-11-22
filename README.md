@@ -1,100 +1,104 @@
 <h1>
-  <img src="./.github/assets/banner.svg" alt="gpu-engine: small neural networks you train from scratch and run locally" width="100%">
+  <img src="https://gpu-engine.dev/banner.svg" alt="gpu-engine: small neural networks you train from scratch and run locally" width="100%">
 </h1>
 
-## What it is
+gpu-engine is a TypeScript library for tiny models you define, train and ship yourself. You list the layers of a small neural network in a model file, train it on your own data on a laptop in seconds to minutes, tune it against a dev set while a sealed test set stays locked until promotion, and ship the int6 weights (a few kilobytes up to about 1 MB) inside your own package, which runs on the CPU or WebGPU with zero runtime dependencies. A model reads short text and tags its tokens, labels or scores the whole input, or ranks the rows of a table; your own plain code turns that into a result. The API is low-level and written for coding agents: `net` is always an explicit list, and there are no presets. [SPEC.md](./SPEC.md) is the source of truth.
 
-Define a small neural network in TypeScript, train it on a laptop in seconds to minutes, and ship the weights inside your own code. Models weigh a few kilobytes to 1 MB. They read short text, tag tokens or score the input, and your plain code decodes the result.
+## Requirements
 
-- **No pretrained models or cloud.** List the layers explicitly and train on your own data.
-- **One int6 weights file.** Run it on WebGPU with WGSL in browsers, or on the CPU in Node and servers, with zero runtime dependencies.
-- **A sealed test set.** Tune on dev data while the test set stays locked until promotion.
-- **Release checks.** Trainer, CPU and WGSL must agree, and size budgets are enforced.
+- Node 24 or later for the CLI and the harness (training, the dev loop, promote, build).
+- A built model package is one ES2023 module with no imports. It runs in Node and in browsers with ES2023 (Chrome 110, Firefox 115, Safari 16 or later), in pages and in workers.
+- The CPU is the v0.1 runtime. WebGPU is experimental: it runs where `navigator.gpu` exists, or in Node with the `webgpu` package, and `backend: 'auto'` picks the CPU for every model trained so far ([runtime.md](./docs/runtime.md#the-threshold)).
 
-The API is low-level and written for coding agents: `net` is always an explicit list, and there are no presets. [SPEC.md](./SPEC.md) is the source of truth.
-
-For this checkout, use the [quickstart](#quickstart) and [CLI reference](./docs/cli.md). The [project site](https://gpu-engine.dev) is built from [docs/](./docs) on every push to `main`.
-
-## Status
-
-Not published to npm yet; the package is private. Install it from a tarball (below).
-
-What works and is tested:
-
-- The model kit: featurizer, the four layers (`embed`, `conv`, `biScan`, `dense`) and the three heads (`tag`, `pooled`, `retrieve`), each with a hand-written backward pass, a finite-difference gradient test, a CPU implementation and a WGSL template; the trainer with Adam, warm-up and cosine decay, int6 QAT, seeds and a time budget; the [weights format](./docs/weights-format.md).
-- The runtime: `loadModel`, `run`, `inspect` and `availability` on the CPU and WebGPU, with the `auto` rule.
-- The harness: `new`, `loop`, `promote` (with `--verify` and `--seal`), `parity`, `inspect` and `doctor`, the data checks, the dev-only tries log, the gate, the ship checks and the sealed test set at levels 1 to 3.
-
-What ran only on a software adapter: every WebGPU result, the WGSL tests, `parity` and the `auto` threshold were measured on Mesa llvmpipe through Dawn (the `webgpu` package) in Node, on a shared 4-core VM. Real GPU: not run. Real browser: not run. The threshold (`AUTO_WEBGPU_MIN_MACS`) is a placeholder until someone measures real devices ([measurements](./docs/measurements/auto-threshold.md)).
-
-Examples: [examples/tag](./examples/tag) tags unit conversion phrases. It is promoted, with parity on the software adapter (llvmpipe); its [RESULTS.md](./examples/tag/RESULTS.md) has the model, the rule baseline and the oracle on dev and test. It took two attempts, both reported here. Attempt 1 trained on 14 sentence frames and beat the rule baseline on dev but lost to it on test: the model learned where slots sit in the frames it saw. Attempt 2 retired that test set, had a fresh one of 14 frames written blind, gave train 38 frames and dev 13, and promoted once ([protocol](./examples/tag/SPEC.md#attempt-2)). On each test set the sentence frames and unit words are ones train never saw.
-
-| test, `main` | Attempt 1 (300 rows, 5 frames) | Attempt 2 (600 rows, 14 frames) |
-| ------------ | ------------------------------ | ------------------------------- |
-| model        | 0.530                          | 0.418                           |
-| rules        | 0.713                          | 0.093                           |
-| oracle       | 1.000                          | 1.000                           |
-
-The two test sets differ, so the rows compare the model with the baseline within an attempt, not one attempt with the other. Attempt 2 beats the baseline on test, but the model still gets fewer than half of the unseen phrasings right. There is no third attempt.
-
-[examples/pooled](./examples/pooled) labels a short note as a question, a request or a statement, and [examples/retrieve](./examples/retrieve) finds the application command a typed request asks for. Each was promoted once, with parity on the software adapter (llvmpipe), and CI requires their reports (milestones M5 and M6). The tables are in their RESULTS.md:
-
-| `main`        | pooled dev | pooled test | retrieve dev | retrieve test |
-| ------------- | ---------- | ----------- | ------------ | ------------- |
-| model         | 0.921      | 0.688       | 0.840        | 0.877         |
-| rule baseline | 0.608      | 0.521       | 0.620        | 0.610         |
-| oracle        | 1.000      | 1.000       | 1.000        | 1.000         |
-
-The pooled model loses about a quarter of its dev score on the unseen test frames, and its seeds spread 0.121 on dev, four times the gate's noise of 0.030 ([its SPEC.md](./examples/pooled/SPEC.md#tuning-log)).
-
-Not done yet: level 3 switched on for an example (it needs a repository secret).
-
-## Quickstart
+## Quick start
 
 ```sh
-# build and pack gpu-engine
-git clone https://github.com/onmax/gpu-engine && cd gpu-engine
-pnpm install && pnpm build && pnpm pack --pack-destination ..
-cd ..
-
-# a model package with a tag head
-node gpu-engine/dist/cli.mjs new my-model --head tag
+npx gpu-engine@latest new my-model --head tag   # a model package with a tag head
 cd my-model
-npm install --save-dev ../gpu-engine-0.0.0.tgz
-
+npm install
 npx gpu-engine doctor                    # static checks, each finding with its fix
-npx gpu-engine loop --log "starter"      # generate data, train, dev table, one row in tries.jsonl
+npx gpu-engine loop --log "starter"      # generate data, train, print the dev table, log the try
 npx gpu-engine promote                   # the one command that reads the test set
-npm install --save-dev webgpu@^0.6.2     # a WebGPU adapter for parity (Linux: mesa-vulkan-drivers)
-npx gpu-engine parity                    # trainer = CPU = WGSL on dev and edge inputs
-npm run build                            # gpu-engine build: dist/index.mjs (no imports) and its types
+npm run build                            # gpu-engine build: dist/index.mjs and dist/index.d.mts
 ```
 
-Then in an app:
+gpu-engine is not on npm yet. Until the first release, pack it from a checkout and install the tarball instead of the first three lines:
+
+```sh
+git clone https://github.com/onmax/gpu-engine && cd gpu-engine
+pnpm install && pnpm pack --pack-destination ..   # writes ../gpu-engine-0.0.0.tgz
+cd ..
+npx --package "$PWD/gpu-engine-0.0.0.tgz" gpu-engine new my-model --head tag
+cd my-model
+npm install --save-dev ../gpu-engine-0.0.0.tgz
+```
+
+The package holds the model file, the eval file (data generators, training options, a rule baseline, the gate), `src/decode.ts` and an `AGENTS.md` for the agent that tunes it. The model file of the tag starter:
+
+```ts
+// The model: what it reads, its layers and its head. SPEC.md says what it is for; a change to that lands there first.
+import { defineModel, features as f, heads as h, int6, layers as l } from 'gpu-engine'
+
+export default defineModel({
+  name: 'my-model',
+  input: f.tokens({ max: 16, rows: [f.shape(), f.hash({ buckets: 256, k: 2 })] }),
+  net: [l.embed({ size: 16 }), l.conv({ taps: 3 }), l.biScan({ size: 8 }), l.dense({ size: 16, activation: 'relu' })],
+  head: h.tag({ labels: ['count', 'item', 'other'] }),
+  quant: int6({ qatFrom: 0.7 }),
+  budgets: { brotliBytes: 8_000, macsPerToken: 2_000 },
+})
+```
+
+`loop` trains it and prints the dev table: the model, the rule baseline, and the oracle (the gold run through your decode step):
+
+```
+dev             main (120)
+model                1.000
+baseline rules       0.533
+oracle               1.000
+```
+
+Then change one thing, run `loop` again and keep the change or revert it; the [skill](./skills/gpu-engine/SKILL.md) is the tuning guide. To train on rows you already have, see [data.md](./docs/data.md).
+
+## Use it in an app
+
+`npm run build` writes `dist/index.mjs` with the runtime, the weights and your decode step, and its types in `dist/index.d.mts`. Pack the model package and install it in the app:
+
+```sh
+npm pack                                   # in my-model: my-model-0.0.0.tgz
+cd ../my-app && npm install ../my-model/my-model-0.0.0.tgz
+```
 
 ```ts
 import { load } from 'my-model'
 
-const model = await load({ backend: 'auto' })
+const model = await load({ backend: 'cpu' })
 const [error, result] = await model.run('Ana bought 3 pens') // { count: 3, item: 'pens' }
+if (error) console.error(error.code, error.fix)
+await model.destroy()
 ```
 
-The package's `AGENTS.md` and `skills/gpu-engine/SKILL.md` tell a coding agent how to tune it.
+`run` never throws: it returns `[error, undefined]` or `[undefined, result]`. [apps.md](./docs/apps.md) covers bundlers, Node with WebGPU, workers and browser support.
 
-## Playground examples
+## Status
 
-[recipe-quantities](./examples/recipe-quantities) tags the amounts and units of a recipe line (a `tag` head), and [command-search](./examples/command-search) ranks editor commands for a typed query (a `retrieve` head). Each folder has the model file, `train.ts` with its data and training options, `input.txt` with inputs to try, and the trained `weights.bin`. `pnpm examples` trains them again.
-
-[playground/render.ts](./playground/render.ts) runs an example in the browser or Node: `render(files)` loads its weights, runs each line of the input file on the CPU and returns the output as HTML, with issues for broken input. An edit to the model file gives an issue that says the model needs training.
+- Not on npm yet; the package is private at version 0.0.0.
+- Three examples are promoted, each with parity on a software adapter (llvmpipe) and a report CI verifies. On their test sets: [examples/tag](./examples/tag/RESULTS.md) 0.418 against 0.093 for its rule baseline (the second attempt; [both attempts](./examples/tag/SPEC.md#attempt-2)), [examples/pooled](./examples/pooled/RESULTS.md) 0.688 against 0.521, [examples/retrieve](./examples/retrieve/RESULTS.md) 0.877 against 0.610.
+- Every WebGPU result so far ran on a software adapter (llvmpipe) through Dawn in Node. Real GPU: not run. Real browser: not run. The `auto` threshold is a placeholder until someone measures real devices ([measurements](./docs/measurements/auto-threshold.md)).
+- Level 3 of the sealed test set is built and tested but not switched on for an example.
 
 ## Docs
 
+The [site](https://gpu-engine.dev) has guides and a playground. The library docs ship in the package:
+
 - [Skill](./skills/gpu-engine/SKILL.md): starting layouts, tuning, the agent rules
+- [Data](./docs/data.md): bring your own rows, groups, vocab, splitting, the lock
+- [Apps](./docs/apps.md): use a built model in a bundler app, Node, a worker or a browser
 - [Layers](./docs/layers.md): what each layer costs and when it helps
-- [Harness](./docs/harness.md): data, loop, gate, promote, verify, parity, ship
+- [Harness](./docs/harness.md): the model package, loop, gate, promote, verify, parity, ship
 - [CLI](./docs/cli.md): every command and flag
 - [Runtime](./docs/runtime.md): `loadModel`, backends and the `auto` rule
-- [Sealed test set](./docs/sealed-test-set.md): the three levels
+- [Sealed test set](./docs/sealed-test-set.md): the three levels and what level 3 trusts
 - [Weights format](./docs/weights-format.md): the byte layout, for exporters
 - [Diagnostics](./docs/diagnostics.md): every code with its fix
 - [llms.txt](./llms.txt): the same index for agents
@@ -109,7 +113,10 @@ pnpm test
 pnpm test:gpu         # WGSL tests; needs a WebGPU adapter (lavapipe works)
 pnpm validate         # build and check the packed package
 pnpm milestones       # one pass or fail line per milestone
+pnpm examples         # retrain the playground examples
 ```
+
+The site's playground runs [examples/recipe-quantities](./examples/recipe-quantities) and [examples/command-search](./examples/command-search) on the CPU through [playground/render.ts](./playground/render.ts).
 
 ## License
 

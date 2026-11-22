@@ -7,7 +7,19 @@ description: Build, tune, evaluate and ship a tiny gpu-engine model package. Use
 
 A model package holds one tiny model: `<name>.model.ts` (input, `net`, head, budgets), `<name>.eval.ts` (`defineEval(model, { ... })`: data, training, decode, metric, baselines, gate), `src/decode.ts` (your decode step) and three data sets. The eval takes the model first and infers every type from it and from `decode`, so it needs no type arguments; keep `decode` before `metric`. You find the layout by trying: change one thing, run `loop`, read the dev score, keep or revert. `promote` measures the result once on the sealed test set.
 
-The package's `SPEC.md` says what this model is for; read it first. The library's docs are in `node_modules/gpu-engine/docs/`: `layers.md` (what each layer costs and when it helps), `harness.md`, `cli.md`, `runtime.md`, `sealed-test-set.md`, `diagnostics.md` (every code with its fix).
+The package's `SPEC.md` says what this model is for; read it first. The library's docs are in `node_modules/gpu-engine/`: `docs/layers.md` (what each layer costs and when it helps), `docs/data.md` (bringing your own rows, splitting, the lock), `docs/harness.md`, `docs/cli.md`, `docs/runtime.md`, `docs/apps.md` (using the built package in an app), `docs/sealed-test-set.md`, `docs/weights-format.md` and `docs/diagnostics.md` (every code with its fix).
+
+## Start
+
+```sh
+npx gpu-engine@latest new my-model --head tag   # or pooled, or retrieve
+cd my-model
+npm install
+npx gpu-engine doctor
+npx gpu-engine loop --log "starter"
+```
+
+Until gpu-engine's first release it is not on npm: run `pnpm pack` in a gpu-engine checkout, then `npx --package "$PWD/gpu-engine-0.0.0.tgz" gpu-engine new my-model --head tag` and, in the package, `npm install --save-dev <path>/gpu-engine-0.0.0.tgz` instead of `npm install`. `new` prints the steps that apply.
 
 ## Rules
 

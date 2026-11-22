@@ -36,18 +36,28 @@ export const pages: Page[] = [
   },
 ]
 
-// Sentences written for people editing the library repository. The site's readers cannot open its files.
-const repoNotes: [string, string][] = [
-  [
-    'Generated from `src/errors.ts` by `pnpm docs:diagnostics`; do not edit by hand.',
-    'Generated from the diagnostic registry in the library.',
-  ],
+// Notes written for people editing the library repository. The site's readers cannot open its files, so each pattern
+// matches the note by its shape, not its exact words, and keeps matching when the sentence around it is reworded.
+const repoNotes: [RegExp, string][] = [
+  // docs/diagnostics.md: "Generated from `src/errors.ts`, ... by `pnpm docs:diagnostics`; do not edit by hand."
+  [/Generated from `src\/[^\n]*?do not edit by hand\./g, "Generated from the library's diagnostic registry."],
+  // docs/layers.md names the repository test that proves a claim: "(`test/gpu/conv.test.ts`)" or "(`test/x.test.ts`, ..."
+  [/ in this repository \(`test\/[^`]+`\)/g, ''],
+  [/ \(`test\/[^`]+`\)/g, ''],
+  [/\(`test\/[^`]+`, /g, '('],
+  [/ in this repository/g, ' in the gpu-engine source'],
 ]
+
+/** The text without the notes written for the library repository. */
+export function dropRepoNotes(text: string): string {
+  let out = text
+  for (const [pattern, to] of repoNotes) out = out.replace(pattern, to)
+  return out
+}
 
 /** The page body: the source without its `# Title` line, with links into the repository turned into plain text. */
 export function body(markdown: string): string {
-  let text = markdown.replace(/^# .*\n+/, '')
-  for (const [from, to] of repoNotes) text = text.replaceAll(from, to)
+  let text = dropRepoNotes(markdown.replace(/^# .*\n+/, ''))
   // A link to a repository file or to github.com keeps its text. Site pages (`/docs/...`) and anchors stay links.
   text = text.replace(/(?<!!)\[([^\]]+)\]\(([^)\s]+)\)/g, (link, label: string, target: string) =>
     target.startsWith('/') || target.startsWith('#') || (/^https?:/.test(target) && !target.includes('github.com'))

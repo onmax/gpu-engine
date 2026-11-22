@@ -9,7 +9,7 @@
     "webgpu",
     "wgsl"
   ],
-  "homepage": "https://github.com/onmax/gpu-engine#readme",
+  "homepage": "https://gpu-engine.dev",
   "bugs": "https://github.com/onmax/gpu-engine/issues",
   "license": "MIT",
   "author": "onmax",

@@ -12,6 +12,8 @@ A model package keeps three sets: `data/train/`, `data/dev/` and `data/test/`. T
 
 Levels 1 and 2 catch an honest mistake and make every read visible. They do not stop an agent that opens `data/test/main.jsonl` with `cat`. Level 3 does: once it is on, the working tree holds no plaintext test file and no key.
 
+Level 3 trusts three things, and [What level 3 does not cover](#what-level-3-does-not-cover) says what happens when one fails: the eval file and everything it imports were reviewed before the promote workflow runs, since that code scores the decrypted rows in CI; no plaintext test file was ever committed, since git history keeps it; and nothing left in the package can rebuild the rows, which is why the test generator must go before the seal.
+
 ## Turning on level 3
 
 Seal after the test set is final. If the eval file generates the test set, remove `test` from `defineDataset({ generate })` first, or move that generator to a script outside the package. The test set it wrote stays in `data/test/`, but with the generator and `data.seed` anyone could write the same rows again without the key, so `promote --seal` refuses while it is there (`SEAL_GENERATOR_FOUND`), and so does `doctor` on a sealed package. The train and dev generators can stay.
@@ -101,3 +103,5 @@ Every shell step runs under `set -euo pipefail`. When the model package is a fol
 - The lock's fingerprints are a membership oracle. Someone who guesses a test input can hash it and find it in `data.lock.json`. Fingerprints never reveal an input nobody guessed.
 - Level 3 assumes the eval file and everything it imports were reviewed before the workflow runs. Inside the CI job that code (metric, decode, baselines) runs on decrypted rows. `promote` mutes `console`, `process.stdout` and `process.stderr`, `process._rawDebug` and the `node:fs` writers on descriptors 1 and 2 from the read until the process exits, deferred output included, and fails with `DATA_TEST_PRINTED` on any attempt to print. An unhandled rejection or uncaught exception is counted and dropped unprinted (`PROMOTE_SCORE_FAILED`). `promote` and `promote --scan` remove test inputs the code wrote into the files the workflow commits. Code that opens another file, a socket or a child process is not stopped, so review changes to that code before you run the workflow.
 - Plaintext test files committed before the seal stay readable in git history (Plaintext in git history, above).
+- A test generator and `data.seed` rebuild the test rows without the key. `promote --seal` and `doctor` refuse a sealed package whose eval file still declares one (`SEAL_GENERATOR_FOUND`), but a copy of the generator kept anywhere else, such as a script in another folder or an old commit of the eval file, rebuilds them too. Delete it, or keep it where no agent reads.
+- The train and dev generators stay and run in CI. They never see a test row, but a change to them is eval code like any other: review it before the workflow runs.
