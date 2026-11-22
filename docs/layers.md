@@ -2,6 +2,8 @@
 
 The layer catalog is closed: `embed`, `conv`, `biScan`, `dense`, then one head, `tag`, `pooled` or `retrieve`. A model is `featurize -> net -> head -> decode`: `net` is an explicit list that starts with one `embed`, the head comes last, and your decode step turns the head's output into your result. Each section says what the layer does, what it costs in bytes and multiply-adds, when it helps and when it does not.
 
+Each section starts with its builder. Every builder from `gpu-engine` (`features`, `layers`, `heads`, `int6`) takes one options object named after the fields it writes, such as `layers.dense({ size: 16, activation: 'relu' })`, and returns that plain object with its `kind`: `{ kind: 'dense', size: 16, activation: 'relu' }`, which is what the weights file hashes. Nothing is defaulted.
+
 Widths are per token: `in` is the width the layer reads, `out` the width it writes, `n` the token count. Bytes are for int6 weights (6 bits per parameter, packed per tensor) before Brotli; the [weights file](./weights-format.md) adds the definition and a small record per tensor. The formulas are what `plan(definition)` from `gpu-engine/harness` computes; a test in this repository (`test/docs.test.ts`) evaluates every formula on this page and compares it with `plan()`.
 
 | Op         | Output width | Parameters                 | Multiply-adds per token    | Sees other tokens          |
@@ -21,7 +23,7 @@ The contract every layer implements (forward, backward, WGSL bindings, numeric r
 ## embed
 
 ```ts
-layers.embed(size) // must be the first layer, once
+layers.embed({ size }) // must be the first layer, once
 ```
 
 What it does: turns each token's feature rows into one vector. The featurizer gives every token `slots` embedding row indices (`-1` for an empty slot); `embed` adds the matching rows of a `[rows, size]` table to a bias of length `size`: `y[t] = b + sum of table[r]` over the token's filled slots. `in = slots`, `out = size`. A row that fills two slots, or two tokens, is added each time. `rows` and `slots` come from `features.tokens({ rows })` (SPEC.md section 5, Feature rows). It sees one token at a time.
@@ -32,7 +34,7 @@ What it does: turns each token's feature rows into one vector. The featurizer gi
 | Bytes (int6, packed)    | `ceil(6 * rows * size / 8) + ceil(6 * size / 8)` |
 | Multiply-adds per token | `slots * size` (additions: no multiplies)        |
 
-For example `embed(20)` over `features.shape()` and `features.hash({ buckets: 2048, k: 2 })` (2061 rows, 4 slots): 41,240 parameters, 30,930 bytes, 80 multiply-adds per token. The table is nearly all of a small model's bytes, while its compute is the cheapest of any layer.
+For example `embed({ size: 20 })` over `features.shape()` and `features.hash({ buckets: 2048, k: 2 })` (2061 rows, 4 slots): 41,240 parameters, 30,930 bytes, 80 multiply-adds per token. The table is nearly all of a small model's bytes, while its compute is the cheapest of any layer.
 
 Initial values: the table starts at zero and the bias uniform in `±0.1`. A row that no training token reaches, such as a hash bucket only unseen words land in, stays zero, so it adds nothing at run time and Brotli shrinks it to almost nothing. The bias is not zero because an all-zero `embed` sends zeros forward: a `relu` layer after it then sits at its kink, passes no gradient, and the table never learns.
 
@@ -85,7 +87,7 @@ WGSL: one pass, one invocation per (token, channel), `ceil(n * in / 64)` workgro
 ## dense
 
 ```ts
-layers.dense(size, activation) // activation: 'relu' | 'tanh' | 'none'
+layers.dense({ size, activation }) // activation: 'relu' | 'tanh' | 'none'
 ```
 
 What it does: a fully connected layer applied to each token on its own. For token `t`, `y[t] = act(W x[t] + b)` with `W` of shape `[size, in]` and `b` of length `size`. `out = size`. It mixes the channels of one token and never looks at other tokens.
@@ -96,7 +98,7 @@ What it does: a fully connected layer applied to each token on its own. For toke
 | Bytes (int6, packed)    | `ceil(6 * size * in / 8) + ceil(6 * size / 8)` |
 | Multiply-adds per token | `size * in`                                    |
 
-For example `dense(20, 'relu')` after a 40-wide `biScan`: 820 parameters, 615 bytes, 800 multiply-adds per token.
+For example `dense({ size: 20, activation: 'relu' })` after a 40-wide `biScan`: 820 parameters, 615 bytes, 800 multiply-adds per token.
 
 Initial values: weights uniform in `±sqrt(6 / in)` for `relu` (He) and `±sqrt(6 / (in + size))` for `tanh` and `none` (Glorot); biases zero.
 
@@ -117,7 +119,7 @@ WGSL: one pass, one invocation per (token, output channel), `ceil(n * size / 64)
 ## biScan
 
 ```ts
-layers.biScan(size)
+layers.biScan({ size })
 ```
 
 What it does: a bidirectional gated scan over the tokens. Each direction keeps `size` channels of state. For channel `d` at token `t`, `gate = sigmoid(Wg x[t] + bg)`, `candidate = (1 - gate) * tanh(Wc x[t] + bc)` and `state[t] = gate * state[t-1] + candidate`, with the state at 0 before the first token. The forward direction runs left to right, the backward direction right to left, and the output for token `t` is the forward states followed by the backward states, so `out = 2 * size`. Because of the `(1 - gate)` factor each state is a weighted mix of the previous state and a value in (-1, 1), so it stays in (-1, 1) at any length. A gate near 1 keeps what the channel holds; a gate near 0 replaces it with the current token.
@@ -128,7 +130,7 @@ What it does: a bidirectional gated scan over the tokens. Each direction keeps `
 | Bytes (int6, packed)    | `4 * ceil(6 * size * in / 8) + 4 * ceil(6 * size / 8)` |
 | Multiply-adds per token | `4 * size * in + 2 * size`                             |
 
-For example `biScan(20)` after a 32-wide `conv`: 2640 parameters, 1980 bytes, 2600 multiply-adds per token, output 40 wide.
+For example `biScan({ size: 20 })` after a 32-wide `conv`: 2640 parameters, 1980 bytes, 2600 multiply-adds per token, output 40 wide.
 
 Initial values: gate and candidate weights uniform in `±sqrt(6 / (in + size))` (Glorot); gate biases spread evenly from 0 to 3 across the channels, so at the start some channels forget within a step (gate 0.5) and others keep a token for about twenty steps (gate 0.95); candidate biases zero.
 
@@ -149,7 +151,7 @@ WGSL: one pass, one invocation per (direction, channel), `ceil(2 * size / 64)` w
 ## tag head
 
 ```ts
-head: { kind: 'tag', labels: ['amount', 'from', 'to', 'none'] }
+head: heads.tag({ labels: ['amount', 'from', 'to', 'none'] })
 ```
 
 What it does: a linear step from the last layer to one logit per label for every token, `logits[t] = W x[t] + b` with `W` of shape `[labels, in]`. `run` decodes each token to the label with the largest logit (the first label on a tie). Softmax is not part of the forward pass; training uses softmax cross-entropy per token, averaged over the tokens. Gold is one label per token of the tokenized text; labels for tokens cut at `input.max` are dropped with them.
@@ -160,7 +162,7 @@ What it does: a linear step from the last layer to one logit per label for every
 | Bytes (int6, packed)    | `ceil(6 * labels * in / 8) + ceil(6 * labels / 8)` |
 | Multiply-adds per token | `in * labels`                                      |
 
-For example four labels after `dense(20, 'relu')`: 84 parameters, 63 bytes, 80 multiply-adds per token.
+For example four labels after `dense({ size: 20, activation: 'relu' })`: 84 parameters, 63 bytes, 80 multiply-adds per token.
 
 Initial values: weights uniform in `±sqrt(6 / (in + labels))` (Glorot); biases zero.
 
@@ -178,8 +180,8 @@ WGSL: one pass, one invocation per (token, label), `ceil(n * labels / 64)` workg
 ## pooled head
 
 ```ts
-head: { kind: 'pooled', labels: ['question', 'request', 'statement'] } // class form
-head: { kind: 'pooled', outputs: 2 } // values form
+head: heads.pooled({ labels: ['question', 'request', 'statement'] }) // class form
+head: heads.pooled({ outputs: 2 }) // values form
 ```
 
 What it does: one output for the whole input. It pools the last layer over the tokens, mean then max per channel, into a vector of `2 * in`, then takes one linear step to `out` logits: `logits = W pooled + b` with `W` of shape `[out, 2 * in]`. `out` is the label count in the class form and `outputs` in the values form. An empty input pools to zeros, so it returns the bias. The class form decodes to the label with the largest logit (the first on a tie) and trains with softmax cross-entropy; gold is one label. The values form returns the logits as numbers and trains with mean squared error over the outputs; gold is an array of `outputs` numbers.
@@ -192,7 +194,7 @@ In the backward pass the mean half spreads its gradient evenly over the tokens a
 | Bytes (int6, packed)    | `ceil(6 * out * 2 * in / 8) + ceil(6 * out / 8)`           |
 | Multiply-adds per token | `2 * in + 2 * in * out` (the plan's count, an upper bound) |
 
-The plan counts the linear step per token, an upper bound: it runs once per input, so a run costs about `2 * in` per token for the pool plus `2 * in * out` once. For example three labels after `dense(20, 'relu')`: 123 parameters, 93 bytes, 160 multiply-adds per token in the plan.
+The plan counts the linear step per token, an upper bound: it runs once per input, so a run costs about `2 * in` per token for the pool plus `2 * in * out` once. For example three labels after `dense({ size: 20, activation: 'relu' })`: 123 parameters, 93 bytes, 160 multiply-adds per token in the plan.
 
 Initial values: weights uniform in `±sqrt(6 / (2 * in + out))` (Glorot); biases zero.
 
@@ -212,7 +214,7 @@ WGSL: two passes. The pool is one invocation per channel, `ceil(in / 64)` workgr
 ## retrieve head
 
 ```ts
-head: { kind: 'retrieve', size: 16 }
+head: heads.retrieve({ size: 16 })
 // eval: table: 'data/table.jsonl', train: { ..., negatives: 8 }
 // app:  loadModel(weights, { backend: 'auto', table: [{ id: 'dark-mode', text: 'toggle dark mode' }] })
 ```
@@ -229,7 +231,7 @@ Training: gold is the array of ids of the rows that answer the input. Each examp
 | Score step, per run     | `rows * size` multiply-adds, not in the plan's count; no parameters         |
 | At load                 | one tower pass per table row; `rows * size` floats kept, uploaded to WebGPU |
 
-For example `size` 16 after `dense(16, 'tanh')`: 528 parameters, 396 bytes, 544 multiply-adds per token in the plan, and 960 multiply-adds per run for a table of 60 rows.
+For example `size` 16 after `dense({ size: 16, activation: 'tanh' })`: 528 parameters, 396 bytes, 544 multiply-adds per token in the plan, and 960 multiply-adds per run for a table of 60 rows.
 
 Initial values: weights uniform in `±sqrt(6 / (2 * in + size))` (Glorot); biases zero.
 

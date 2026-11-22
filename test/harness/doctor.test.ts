@@ -150,7 +150,11 @@ const cases: [DiagnosticCode, Base, (dir: string) => Promise<void>][] = [
   ['PROJECT_FILE_MISSING', 'fixture', (dir) => rm(join(dir, model))],
   ['PROJECT_FILE_AMBIGUOUS', 'fixture', (dir) => cp(join(dir, model), join(dir, 'other.model.ts'))],
   ['PROJECT_EXPORT_INVALID', 'fixture', (dir) => writeFile(join(dir, model), 'export default 1\n')],
-  ['DEFINE_NET_ORDER', 'fixture', (dir) => edit(join(dir, model), 'net: [l.embed(8),', 'net: [l.dense(8, "relu"),')],
+  [
+    'DEFINE_NET_ORDER',
+    'fixture',
+    (dir) => edit(join(dir, model), 'net: [l.embed({ size: 8 }),', 'net: [l.dense({ size: 8, activation: "relu" }),'),
+  ],
   ['DEFINE_LAYER_SHAPE', 'fixture', (dir) => edit(join(dir, model), 'taps: 3', 'taps: 2')],
   ['DEFINE_FEATURE_ROW', 'fixture', (dir) => edit(join(dir, model), 'k: 2', 'k: 0')],
   ['DEFINE_HEAD_LABELS', 'fixture', (dir) => edit(join(dir, model), "'number', 'name', 'other'", "'other', 'other'")],
@@ -205,7 +209,8 @@ const cases: [DiagnosticCode, Base, (dir: string) => Promise<void>][] = [
   [
     'WEIGHTS_DEFINITION_MISMATCH',
     'promoted',
-    (dir) => edit(join(dir, model), "l.dense(8, 'relu')", "l.dense(6, 'relu')"),
+    (dir) =>
+      edit(join(dir, model), "l.dense({ size: 8, activation: 'relu' })", "l.dense({ size: 6, activation: 'relu' })"),
   ],
   [
     'VERIFY_WEIGHTS_CHANGED',

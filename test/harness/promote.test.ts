@@ -529,7 +529,12 @@ describe('gpu-engine promote --verify', () => {
     [
       'a changed model file',
       'WEIGHTS_DEFINITION_MISMATCH',
-      (dir) => replaceInFile(join(dir, 'tag.model.ts'), "l.dense(8, 'relu')", "l.dense(9, 'relu')"),
+      (dir) =>
+        replaceInFile(
+          join(dir, 'tag.model.ts'),
+          "l.dense({ size: 8, activation: 'relu' })",
+          "l.dense({ size: 9, activation: 'relu' })",
+        ),
     ],
   ]
 

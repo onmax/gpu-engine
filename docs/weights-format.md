@@ -47,7 +47,7 @@ One symmetric scale per tensor: `scale = float32(max |w| / 31)`, `level = clamp(
 
 ## Definition JSON and hash
 
-The JSON is the object `{ head, input, name, net, quant }` (`quant` only when the model has one; `budgets` is never part of it), keys sorted by code unit at every level, no whitespace, as `JSON.stringify` writes it. It is the definition as the builders return it, such as `{"kind":"embed","size":2}` for `layers.embed(2)`.
+The JSON is the object `{ head, input, name, net, quant }` (`quant` only when the model has one; `budgets` is never part of it), keys sorted by code unit at every level, no whitespace, as `JSON.stringify` writes it. It is the definition as the builders return it, such as `{"kind":"embed","size":2}` for `layers.embed({ size: 2 })`.
 
 The hash is two 32-bit FNV-1a lanes over the JSON's UTF-8 bytes, without the padding. Lane `j` starts at `basis_j = (2166136261 + j * 2654435769) mod 2^32`, so lane 0 starts at `0x811c9dc5` and lane 1 at `0x1f54177e`; then for each byte `h = (h XOR byte) * 16777619 mod 2^32`. As text it is 16 lowercase hex characters, lane 0 then lane 1, which is what `gpu-engine inspect`, `report.json` and `tries.jsonl` print as the definition hash.
 
@@ -55,17 +55,17 @@ The hash is two 32-bit FNV-1a lanes over the JSON's UTF-8 bytes, without the pad
 
 A tensor's name is `<op index>.<kind>.<tensor>`. The ops are the `net` layers in order, then the head, counted from 0. Tensors follow op after op, each op's in this order. `in` is the op's input width: `slots` for `embed`, the previous op's output width otherwise. A matrix `[out, in]` is row-major: element `(o, i)` is value `o * in + i`.
 
-| Op               | Tensors, in order                                                                                                                                          | Output width |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| `embed(size)`    | `table [rows, size]`, `bias [size]`                                                                                                                        | `size`       |
-| `conv({ taps })` | `kernel [taps, in]`, `bias [in]`                                                                                                                           | `in`         |
-| `biScan(size)`   | `forward.gateWeight [size, in]`, `forward.gateBias [size]`, `forward.candidateWeight [size, in]`, `forward.candidateBias [size]`, the same four `backward` | `2 * size`   |
-| `dense(size)`    | `weight [size, in]`, `bias [size]`                                                                                                                         | `size`       |
-| `tag` head       | `weight [labels, in]`, `bias [labels]`                                                                                                                     | `labels`     |
-| `pooled` head    | `weight [out, 2 * in]`, `bias [out]`; `out` is the label count or `outputs`                                                                                | `out`        |
-| `retrieve` head  | `weight [size, 2 * in]`, `bias [size]`                                                                                                                     | `size`       |
+| Op                 | Tensors, in order                                                                                                                                          | Output width |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| `embed({ size })`  | `table [rows, size]`, `bias [size]`                                                                                                                        | `size`       |
+| `conv({ taps })`   | `kernel [taps, in]`, `bias [in]`                                                                                                                           | `in`         |
+| `biScan({ size })` | `forward.gateWeight [size, in]`, `forward.gateBias [size]`, `forward.candidateWeight [size, in]`, `forward.candidateBias [size]`, the same four `backward` | `2 * size`   |
+| `dense({ size })`  | `weight [size, in]`, `bias [size]`                                                                                                                         | `size`       |
+| `tag` head         | `weight [labels, in]`, `bias [labels]`                                                                                                                     | `labels`     |
+| `pooled` head      | `weight [out, 2 * in]`, `bias [out]`; `out` is the label count or `outputs`                                                                                | `out`        |
+| `retrieve` head    | `weight [size, 2 * in]`, `bias [size]`                                                                                                                     | `size`       |
 
-`rows` and `slots` come from the feature rows (SPEC.md section 5, Feature rows): `features.shape()` is 13 rows and 2 slots, `features.hash({ buckets, k })` is `buckets` rows and `k` slots, `features.flag(name)` is 1 row and 1 slot, in list order. `plan(definition)` from `gpu-engine/harness` returns every tensor's name, shape and offset; [layers.md](./layers.md) explains what each one computes.
+`rows` and `slots` come from the feature rows (SPEC.md section 5, Feature rows): `features.shape()` is 13 rows and 2 slots, `features.hash({ buckets, k })` is `buckets` rows and `k` slots, `features.flag({ name })` is 1 row and 1 slot, in list order. `plan(definition)` from `gpu-engine/harness` returns every tensor's name, shape and offset; [layers.md](./layers.md) explains what each one computes.
 
 ## Reader errors
 
@@ -79,14 +79,14 @@ A tensor's name is `<op index>.<kind>.<tensor>`. The ops are the `net` layers in
 
 ## Worked example
 
-A model with one flag row, `embed(2)` and a two-label tag head, quantized to int6:
+A model with one flag row, `embed({ size: 2 })` and a two-label tag head, quantized to int6:
 
 ```ts
 defineModel({
   name: 'tiny',
-  input: features.tokens({ max: 4, rows: [features.flag('x')] }),
-  net: [layers.embed(2)],
-  head: { kind: 'tag', labels: ['a', 'b'] },
+  input: features.tokens({ max: 4, rows: [features.flag({ name: 'x' })] }),
+  net: [layers.embed({ size: 2 })],
+  head: heads.tag({ labels: ['a', 'b'] }),
   quant: int6({ qatFrom: 0.5 }),
   budgets: { brotliBytes: 1_000, macsPerToken: 100 },
 })

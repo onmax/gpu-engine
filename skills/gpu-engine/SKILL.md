@@ -41,16 +41,16 @@ npm run build                                # dist/index.mjs, one module with n
 
 ## Starting layouts
 
-Every `net` is an explicit list; there are no presets. Start from the row that matches the task, run `loop`, then tune. All rows use `rows: [f.shape(), f.hash({ buckets: 256, k: 2 })]` and `quant: int6({ qatFrom: 0.7 })`, with `f`, `l` and `int6` from `gpu-engine`. Costs are from `plan()`: multiply-adds per token, and int6 bytes before Brotli (the trained file is smaller, since unused hash rows stay zero).
+Every `net` is an explicit list; there are no presets. Start from the row that matches the task, run `loop`, then tune. All rows use `rows: [f.shape(), f.hash({ buckets: 256, k: 2 })]` and `quant: int6({ qatFrom: 0.7 })`, with `f`, `l`, `h` and `int6` from `gpu-engine` (`features`, `layers`, `heads`). Costs are from `plan()`: multiply-adds per token, and int6 bytes before Brotli (the trained file is smaller, since unused hash rows stay zero).
 
-| Task                                               | `max` | `net`                                                                  | `head`                                 | Multiply-adds | Bytes |
-| -------------------------------------------------- | ----- | ---------------------------------------------------------------------- | -------------------------------------- | ------------- | ----- |
-| Tag tokens, label set by the next or previous word | 16    | `[l.embed(16), l.conv({ taps: 3 }), l.dense(16, 'relu')]`              | `{ kind: 'tag', labels }`, 3 labels    | 416           | 3531  |
-| Tag tokens, label set by words farther away        | 16    | `[l.embed(16), l.conv({ taps: 3 }), l.biScan(8), l.dense(16, 'relu')]` | `{ kind: 'tag', labels }`, 3 labels    | 944           | 3939  |
-| One class per input, marker words decide           | 12    | `[l.embed(12), l.conv({ taps: 3 }), l.dense(12, 'relu')]`              | `{ kind: 'pooled', labels }`, 3 labels | 324           | 2640  |
-| One class per input, word order decides            | 12    | `[l.embed(12), l.conv({ taps: 3 }), l.biScan(8), l.dense(12, 'relu')]` | `{ kind: 'pooled', labels }`, 3 labels | 772           | 2988  |
-| A few numbers per input                            | 16    | `[l.embed(16), l.biScan(8), l.dense(16, 'tanh')]`                      | `{ kind: 'pooled', outputs: 2 }`       | 944           | 3902  |
-| Rank the rows of a table                           | 12    | `[l.embed(16), l.dense(16, 'tanh')]`                                   | `{ kind: 'retrieve', size: 16 }`       | 864           | 3840  |
+| Task                                               | `max` | `net`                                                                                                            | `head`                           | Multiply-adds | Bytes |
+| -------------------------------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------- | ------------- | ----- |
+| Tag tokens, label set by the next or previous word | 16    | `[l.embed({ size: 16 }), l.conv({ taps: 3 }), l.dense({ size: 16, activation: 'relu' })]`                        | `h.tag({ labels })`, 3 labels    | 416           | 3531  |
+| Tag tokens, label set by words farther away        | 16    | `[l.embed({ size: 16 }), l.conv({ taps: 3 }), l.biScan({ size: 8 }), l.dense({ size: 16, activation: 'relu' })]` | `h.tag({ labels })`, 3 labels    | 944           | 3939  |
+| One class per input, marker words decide           | 12    | `[l.embed({ size: 12 }), l.conv({ taps: 3 }), l.dense({ size: 12, activation: 'relu' })]`                        | `h.pooled({ labels })`, 3 labels | 324           | 2640  |
+| One class per input, word order decides            | 12    | `[l.embed({ size: 12 }), l.conv({ taps: 3 }), l.biScan({ size: 8 }), l.dense({ size: 12, activation: 'relu' })]` | `h.pooled({ labels })`, 3 labels | 772           | 2988  |
+| A few numbers per input                            | 16    | `[l.embed({ size: 16 }), l.biScan({ size: 8 }), l.dense({ size: 16, activation: 'tanh' })]`                      | `h.pooled({ outputs: 2 })`       | 944           | 3902  |
+| Rank the rows of a table                           | 12    | `[l.embed({ size: 16 }), l.dense({ size: 16, activation: 'tanh' })]`                                             | `h.retrieve({ size: 16 })`       | 864           | 3840  |
 
 The `gpu-engine new` starters use the second (tag), third (pooled, 2 labels) and last (retrieve) rows; on their generated data each trains in under two seconds. Set `max` above the longest input you expect: tokens past it get no output.
 

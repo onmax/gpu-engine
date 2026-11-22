@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
 import { main } from '../src/cli/main.ts'
-import { features as f, int6, layers as l } from '../src/define.ts'
+import { features as f, heads as h, int6, layers as l } from '../src/define.ts'
 import { definitionJson, plan } from '../src/kit/plan.ts'
 import { encode, toWeightsFile } from '../src/kit/weights.ts'
 import type { CanonicalDefinition, OpPlan } from '../src/types.ts'
@@ -275,32 +275,39 @@ function scopeOf(op: OpPlan, rows: number, slots: number): Record<string, number
   return scope
 }
 
-const tokens = (max: number) => f.tokens({ max, rows: [f.shape(), f.hash({ buckets: 64, k: 3 }), f.flag('x')] })
+const tokens = (max: number) =>
+  f.tokens({ max, rows: [f.shape(), f.hash({ buckets: 64, k: 3 }), f.flag({ name: 'x' })] })
 const quant = int6({ qatFrom: 0.7 })
 
 const definitions: readonly CanonicalDefinition[] = [
   {
     name: 'every-layer',
     input: tokens(8),
-    net: [l.embed(10), l.conv({ taps: 5 }), l.biScan(6), l.dense(7, 'tanh')],
-    head: { kind: 'tag', labels: ['a', 'b', 'c', 'd'] },
+    net: [l.embed({ size: 10 }), l.conv({ taps: 5 }), l.biScan({ size: 6 }), l.dense({ size: 7, activation: 'tanh' })],
+    head: h.tag({ labels: ['a', 'b', 'c', 'd'] }),
     quant,
   },
   {
     name: 'class',
     input: tokens(5),
-    net: [l.embed(9), l.dense(5, 'relu')],
-    head: { kind: 'pooled', labels: ['a', 'b', 'c'] },
+    net: [l.embed({ size: 9 }), l.dense({ size: 5, activation: 'relu' })],
+    head: h.pooled({ labels: ['a', 'b', 'c'] }),
     quant,
   },
   {
     name: 'values',
     input: tokens(5),
-    net: [l.embed(6), l.conv({ taps: 3 })],
-    head: { kind: 'pooled', outputs: 2 },
+    net: [l.embed({ size: 6 }), l.conv({ taps: 3 })],
+    head: h.pooled({ outputs: 2 }),
     quant,
   },
-  { name: 'rank', input: tokens(6), net: [l.embed(8), l.biScan(3)], head: { kind: 'retrieve', size: 11 }, quant },
+  {
+    name: 'rank',
+    input: tokens(6),
+    net: [l.embed({ size: 8 }), l.biScan({ size: 3 })],
+    head: h.retrieve({ size: 11 }),
+    quant,
+  },
 ]
 
 describe('docs/layers.md formulas', () => {
@@ -351,62 +358,72 @@ describe('the skill', () => {
   const three = ['a', 'b', 'c']
   const layouts: readonly (readonly [string, CanonicalDefinition])[] = [
     [
-      "[l.embed(16), l.conv({ taps: 3 }), l.dense(16, 'relu')]",
+      "[l.embed({ size: 16 }), l.conv({ taps: 3 }), l.dense({ size: 16, activation: 'relu' })]",
       {
         name: 'a',
         input: starter(16),
-        net: [l.embed(16), l.conv({ taps: 3 }), l.dense(16, 'relu')],
-        head: { kind: 'tag', labels: three },
+        net: [l.embed({ size: 16 }), l.conv({ taps: 3 }), l.dense({ size: 16, activation: 'relu' })],
+        head: h.tag({ labels: three }),
         quant,
       },
     ],
     [
-      "[l.embed(16), l.conv({ taps: 3 }), l.biScan(8), l.dense(16, 'relu')]",
+      "[l.embed({ size: 16 }), l.conv({ taps: 3 }), l.biScan({ size: 8 }), l.dense({ size: 16, activation: 'relu' })]",
       {
         name: 'a',
         input: starter(16),
-        net: [l.embed(16), l.conv({ taps: 3 }), l.biScan(8), l.dense(16, 'relu')],
-        head: { kind: 'tag', labels: three },
+        net: [
+          l.embed({ size: 16 }),
+          l.conv({ taps: 3 }),
+          l.biScan({ size: 8 }),
+          l.dense({ size: 16, activation: 'relu' }),
+        ],
+        head: h.tag({ labels: three }),
         quant,
       },
     ],
     [
-      "[l.embed(12), l.conv({ taps: 3 }), l.dense(12, 'relu')]",
+      "[l.embed({ size: 12 }), l.conv({ taps: 3 }), l.dense({ size: 12, activation: 'relu' })]",
       {
         name: 'a',
         input: starter(12),
-        net: [l.embed(12), l.conv({ taps: 3 }), l.dense(12, 'relu')],
-        head: { kind: 'pooled', labels: three },
+        net: [l.embed({ size: 12 }), l.conv({ taps: 3 }), l.dense({ size: 12, activation: 'relu' })],
+        head: h.pooled({ labels: three }),
         quant,
       },
     ],
     [
-      "[l.embed(12), l.conv({ taps: 3 }), l.biScan(8), l.dense(12, 'relu')]",
+      "[l.embed({ size: 12 }), l.conv({ taps: 3 }), l.biScan({ size: 8 }), l.dense({ size: 12, activation: 'relu' })]",
       {
         name: 'a',
         input: starter(12),
-        net: [l.embed(12), l.conv({ taps: 3 }), l.biScan(8), l.dense(12, 'relu')],
-        head: { kind: 'pooled', labels: three },
+        net: [
+          l.embed({ size: 12 }),
+          l.conv({ taps: 3 }),
+          l.biScan({ size: 8 }),
+          l.dense({ size: 12, activation: 'relu' }),
+        ],
+        head: h.pooled({ labels: three }),
         quant,
       },
     ],
     [
-      "[l.embed(16), l.biScan(8), l.dense(16, 'tanh')]",
+      "[l.embed({ size: 16 }), l.biScan({ size: 8 }), l.dense({ size: 16, activation: 'tanh' })]",
       {
         name: 'a',
         input: starter(16),
-        net: [l.embed(16), l.biScan(8), l.dense(16, 'tanh')],
-        head: { kind: 'pooled', outputs: 2 },
+        net: [l.embed({ size: 16 }), l.biScan({ size: 8 }), l.dense({ size: 16, activation: 'tanh' })],
+        head: h.pooled({ outputs: 2 }),
         quant,
       },
     ],
     [
-      "[l.embed(16), l.dense(16, 'tanh')]",
+      "[l.embed({ size: 16 }), l.dense({ size: 16, activation: 'tanh' })]",
       {
         name: 'a',
         input: starter(12),
-        net: [l.embed(16), l.dense(16, 'tanh')],
-        head: { kind: 'retrieve', size: 16 },
+        net: [l.embed({ size: 16 }), l.dense({ size: 16, activation: 'tanh' })],
+        head: h.retrieve({ size: 16 }),
         quant,
       },
     ],
@@ -439,9 +456,9 @@ describe('docs/weights-format.md worked example', () => {
   const doc = read('docs/weights-format.md').split('## Worked example')[1] ?? ''
   const definition: CanonicalDefinition = {
     name: 'tiny',
-    input: f.tokens({ max: 4, rows: [f.flag('x')] }),
-    net: [l.embed(2)],
-    head: { kind: 'tag', labels: ['a', 'b'] },
+    input: f.tokens({ max: 4, rows: [f.flag({ name: 'x' })] }),
+    net: [l.embed({ size: 2 })],
+    head: h.tag({ labels: ['a', 'b'] }),
     quant: int6({ qatFrom: 0.5 }),
   }
   const modelPlan = plan(definition)

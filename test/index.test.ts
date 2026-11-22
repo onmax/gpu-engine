@@ -13,6 +13,7 @@ import {
   defineModel,
   features as f,
   GpuEngineError,
+  heads as h,
   int6,
   layers as l,
   loadModel,
@@ -70,12 +71,54 @@ describe('builders', () => {
     const built = {
       ...tagModel,
       input: f.tokens({ max: 64, rows: [f.shape(), f.hash({ buckets: 128, k: 2 })] }),
-      net: [l.embed(20), l.conv({ taps: 3 }), l.biScan(20), l.dense(20, 'relu')],
+      net: [
+        l.embed({ size: 20 }),
+        l.conv({ taps: 3 }),
+        l.biScan({ size: 20 }),
+        l.dense({ size: 20, activation: 'relu' }),
+      ],
+      head: h.tag({ labels: ['start', 'inside', 'none'] }),
       quant: int6({ qatFrom: 0.7 }),
     }
     expect(built).toEqual(tagModel)
-    expect(f.flag('unit')).toEqual({ kind: 'flag', name: 'unit' })
+    expect(JSON.stringify(built)).toBe(JSON.stringify(tagModel))
+    expect(f.flag({ name: 'unit' })).toEqual({ kind: 'flag', name: 'unit' })
+    expect(h.pooled({ labels: ['warm', 'cold'] })).toEqual({ kind: 'pooled', labels: ['warm', 'cold'] })
+    expect(h.pooled({ outputs: 3 })).toEqual({ kind: 'pooled', outputs: 3 })
+    expect(h.retrieve({ size: 8 })).toEqual({ kind: 'retrieve', size: 8 })
     expect(sealed('data/test/*.jsonl')).toEqual({ kind: 'sealed', path: 'data/test/*.jsonl' })
+  })
+
+  it('copy only the fields they name, so a stray key never reaches the hashed definition', () => {
+    const stray = { size: 4, activation: 'none', label: 'x' } as const
+    expect(l.embed(stray)).toEqual({ kind: 'embed', size: 4 })
+    expect(l.dense(stray)).toEqual({ kind: 'dense', size: 4, activation: 'none' })
+    expect(h.retrieve(stray)).toEqual({ kind: 'retrieve', size: 4 })
+  })
+
+  it('keep head labels as literal types, so they type the result', () => {
+    const model = defineModel({ ...tagModel, head: h.pooled({ labels: ['warm', 'cold'] }) })
+    expectTypeOf<ModelOutput<typeof model>>().toEqualTypeOf<'warm' | 'cold'>()
+    const tagged = defineModel({ ...tagModel, head: h.tag({ labels: ['start', 'none'] }) })
+    expectTypeOf<ModelOutput<typeof tagged>>().toEqualTypeOf<('start' | 'none')[]>()
+    const values = defineModel({ ...tagModel, head: h.pooled({ outputs: 2 }) })
+    expectTypeOf<ModelOutput<typeof values>>().toEqualTypeOf<number[]>()
+  })
+
+  it('take one options object, never a positional argument', () => {
+    // @ts-expect-error a size is an option, not a positional argument
+    l.embed(16)
+    // @ts-expect-error a dense layer names its activation
+    l.dense({ size: 16 })
+    // @ts-expect-error a flag row names its flag
+    f.flag('unit')
+    // @ts-expect-error a pooled head takes labels or outputs, not both
+    h.pooled({ labels: ['a', 'b'], outputs: 2 })
+  })
+
+  it('leave a pooled head with both or neither form to defineModel', () => {
+    const both: { readonly outputs: number } = JSON.parse('{"labels":["a","b"],"outputs":2}')
+    expect(() => defineModel({ ...tagModel, head: h.pooled(both) })).toThrow('DEFINE_HEAD_LABELS')
   })
 })
 

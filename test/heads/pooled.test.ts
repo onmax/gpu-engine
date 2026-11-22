@@ -140,7 +140,7 @@ const netOf = { input: f.tokens({ max: 16, rows: [f.shape(), f.hash({ buckets: 6
 const classModel = defineModel({
   name: 'pooled-class',
   ...netOf,
-  net: [l.embed(12), l.dense(12, 'relu')],
+  net: [l.embed({ size: 12 }), l.dense({ size: 12, activation: 'relu' })],
   head: { kind: 'pooled', labels: ['question', 'request', 'statement'] },
   quant: int6({ qatFrom: 0.7 }),
   budgets: { brotliBytes: 20000, macsPerToken: 5000 },
@@ -149,7 +149,7 @@ const classModel = defineModel({
 const valuesModel = defineModel({
   name: 'pooled-values',
   ...netOf,
-  net: [l.embed(12), l.dense(12, 'relu')],
+  net: [l.embed({ size: 12 }), l.dense({ size: 12, activation: 'relu' })],
   head: { kind: 'pooled', outputs: 2 },
   quant: int6({ qatFrom: 0.7 }),
   budgets: { brotliBytes: 20000, macsPerToken: 5000 },

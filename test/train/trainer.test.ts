@@ -60,7 +60,7 @@ function isQuantized(modelPlan: ModelPlan, weights: Float32Array): boolean {
 const milestoneModel = defineModel({
   name: 'milestone-tag',
   input: f.tokens({ max: 16, rows: [f.shape(), f.hash({ buckets: 64, k: 2 })] }),
-  net: [l.embed(16), l.conv({ taps: 3 }), l.dense(16, 'relu')],
+  net: [l.embed({ size: 16 }), l.conv({ taps: 3 }), l.dense({ size: 16, activation: 'relu' })],
   head: { kind: 'tag', labels: ['det', 'object', 'none'] },
   quant: int6({ qatFrom: 0.7 }),
   budgets: { brotliBytes: 20000, macsPerToken: 5000 },
@@ -77,7 +77,7 @@ const milestoneOptions: TrainOptions = {
 const scanModel = defineModel({
   name: 'scan-tag',
   input: f.tokens({ max: 16, rows: [f.shape(), f.hash({ buckets: 64, k: 2 })] }),
-  net: [l.embed(12), l.conv({ taps: 3 }), l.biScan(8), l.dense(12, 'relu')],
+  net: [l.embed({ size: 12 }), l.conv({ taps: 3 }), l.biScan({ size: 8 }), l.dense({ size: 12, activation: 'relu' })],
   head: { kind: 'tag', labels: ['det', 'object', 'subject', 'none'] },
   quant: int6({ qatFrom: 0.7 }),
   budgets: { brotliBytes: 20000, macsPerToken: 5000 },
@@ -87,7 +87,7 @@ describe('whole-model gradient', () => {
   const tiny: ModelDefinition = {
     name: 'tiny',
     input: f.tokens({ max: 6, rows: [f.shape(), f.hash({ buckets: 5, k: 2 })] }),
-    net: [l.embed(3), l.conv({ taps: 3 }), l.biScan(2), l.dense(3, 'tanh')],
+    net: [l.embed({ size: 3 }), l.conv({ taps: 3 }), l.biScan({ size: 2 }), l.dense({ size: 3, activation: 'tanh' })],
     head: { kind: 'tag', labels: ['a', 'b', 'c'] },
     budgets: { brotliBytes: 10000, macsPerToken: 10000 },
   }

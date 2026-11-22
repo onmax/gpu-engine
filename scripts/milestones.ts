@@ -181,7 +181,7 @@ function vitest(args: readonly string[], timeoutMs: number, env: NodeJS.ProcessE
 const m1Script = `
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-const { defineModel, features: f, layers: l, int6, loadModel } = await import(process.env.M1_INDEX)
+const { defineModel, features: f, heads: h, layers: l, int6, loadModel } = await import(process.env.M1_INDEX)
 const { train, encode, decode, toWeightsFile } = await import(process.env.M1_HARNESS)
 let state = 12345
 const random = () => ((state = (Math.imul(state, 1103515245) + 12345) >>> 0) / 4294967296)
@@ -203,8 +203,8 @@ const heldOut = Array.from({ length: 200 }, example)
 const definition = defineModel({
   name: 'milestone-tag',
   input: f.tokens({ max: 16, rows: [f.shape(), f.hash({ buckets: 64, k: 2 })] }),
-  net: [l.embed(16), l.conv({ taps: 3 }), l.dense(16, 'relu')],
-  head: { kind: 'tag', labels: ['det', 'object', 'none'] },
+  net: [l.embed({ size: 16 }), l.conv({ taps: 3 }), l.dense({ size: 16, activation: 'relu' })],
+  head: h.tag({ labels: ['det', 'object', 'none'] }),
   quant: int6({ qatFrom: 0.7 }),
   budgets: { brotliBytes: 20000, macsPerToken: 5000 },
 })

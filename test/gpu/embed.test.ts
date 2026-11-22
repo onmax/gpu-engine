@@ -10,7 +10,7 @@ const maxTokens = 48
 const layout = rowLayout(
   features.tokens({
     max: maxTokens,
-    rows: [features.shape(), features.hash({ buckets: 64, k: 3 }), features.flag('name')],
+    rows: [features.shape(), features.hash({ buckets: 64, k: 3 }), features.flag({ name: 'name' })],
   }),
 )
 

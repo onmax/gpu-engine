@@ -11,7 +11,7 @@ import { gradcheck, planOp, testRandom } from '../helpers/gradcheck.ts'
 // 5 slots over 20 rows: shape (rows 0 to 12, slots 0 and 1), hash (rows 13 to 18, slots 2 and 3), flag (row 19, slot 4).
 const input = features.tokens({
   max: 8,
-  rows: [features.shape(), features.hash({ buckets: 6, k: 2 }), features.flag('name')],
+  rows: [features.shape(), features.hash({ buckets: 6, k: 2 }), features.flag({ name: 'name' })],
 })
 const layout = rowLayout(input)
 const layer = (size: number): EmbedLayer => ({ kind: 'embed', size })

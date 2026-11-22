@@ -126,7 +126,7 @@ describe('whole-model gradient with a pooled head', () => {
   const net: Omit<ModelDefinition, 'head'> = {
     name: 'tiny-pooled',
     input: f.tokens({ max: 6, rows: [f.shape(), f.hash({ buckets: 5, k: 2 })] }),
-    net: [l.embed(3), l.conv({ taps: 3 }), l.biScan(2), l.dense(3, 'tanh')],
+    net: [l.embed({ size: 3 }), l.conv({ taps: 3 }), l.biScan({ size: 2 }), l.dense({ size: 3, activation: 'tanh' })],
     budgets: { brotliBytes: 10000, macsPerToken: 10000 },
   }
 

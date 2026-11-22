@@ -9,7 +9,7 @@ import type { ModelInput, TokensInput } from '../../src/types.ts'
 const ACUTE = String.fromCodePoint(0x301)
 const EMOJI_STYLE = String.fromCodePoint(0xfe0f)
 
-const input = f.tokens({ max: 8, rows: [f.shape(), f.hash({ buckets: 64, k: 2 }), f.flag('unit')] })
+const input = f.tokens({ max: 8, rows: [f.shape(), f.hash({ buckets: 64, k: 2 }), f.flag({ name: 'unit' })] })
 
 /** Rows per token, so a failure shows which token moved. */
 const byToken = (value: ModelInput, definition: TokensInput = input) => {
@@ -50,9 +50,9 @@ describe('rowLayout', () => {
     ['k is zero', f.tokens({ max: 4, rows: [f.hash({ buckets: 8, k: 0 })] }), 'rows[0].k is 0'],
     ['k exceeds buckets', f.tokens({ max: 4, rows: [f.hash({ buckets: 2, k: 3 })] }), 'from 1 to 2'],
     ['k is fractional', f.tokens({ max: 4, rows: [f.hash({ buckets: 8, k: 1.5 })] }), 'rows[0].k is 1.5'],
-    ['a flag name is empty', f.tokens({ max: 4, rows: [f.flag('')] }), 'empty flag name'],
+    ['a flag name is empty', f.tokens({ max: 4, rows: [f.flag({ name: '' })] }), 'empty flag name'],
     ['two shape rows', f.tokens({ max: 4, rows: [f.shape(), f.shape()] }), 'more than one shape row'],
-    ['a repeated flag', f.tokens({ max: 4, rows: [f.flag('x'), f.flag('x')] }), "flag 'x' twice"],
+    ['a repeated flag', f.tokens({ max: 4, rows: [f.flag({ name: 'x' }), f.flag({ name: 'x' })] }), "flag 'x' twice"],
   ])('throws DEFINE_FEATURE_ROW when %s', (_, definition, message) => {
     const error = thrown(() => rowLayout(definition))
     expect(error.code).toBe('DEFINE_FEATURE_ROW')
@@ -133,7 +133,7 @@ describe('featurize', () => {
   })
 
   it('reads only flags the input owns, so a flag named like an Object member stays off', () => {
-    const named = f.tokens({ max: 4, rows: [f.flag('constructor'), f.flag('toString')] })
+    const named = f.tokens({ max: 4, rows: [f.flag({ name: 'constructor' }), f.flag({ name: 'toString' })] })
     expect(byToken('x y', named)).toEqual([
       [-1, -1],
       [-1, -1],
@@ -182,7 +182,10 @@ describe('featurize', () => {
 
   it('offsets hashed rows by their block and hashes each block alike', () => {
     const one = f.tokens({ max: 4, rows: [f.hash({ buckets: 32, k: 2 })] })
-    const two = f.tokens({ max: 4, rows: [f.flag('a'), f.hash({ buckets: 32, k: 2 }), f.hash({ buckets: 32, k: 2 })] })
+    const two = f.tokens({
+      max: 4,
+      rows: [f.flag({ name: 'a' }), f.hash({ buckets: 32, k: 2 }), f.hash({ buckets: 32, k: 2 })],
+    })
     const [plain = []] = byToken('word', one)
     const [placed] = byToken('word', two)
     expect(placed).toEqual([-1, ...plain.map((row) => row + 1), ...plain.map((row) => row + 33)])

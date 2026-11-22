@@ -3,7 +3,7 @@ import { defineEval, defineModel } from '../../src/define.ts'
 import { diagnostics, GpuEngineError, type DiagnosticCode } from '../../src/errors.ts'
 import type { Layer, ModelDefinition } from '../../src/types.ts'
 
-// One flag row: 1 slot, 1 embedding row. embed(4) 4 + 4 params, dense(4) 16 + 4, tag 2 x 4 + 2; macs 4 + 16 + 8 = 28.
+// One flag row: 1 slot, 1 embedding row. embed size 4: 4 + 4 params, dense size 4: 16 + 4, tag 2 x 4 + 2; macs 4 + 16 + 8 = 28.
 const base: ModelDefinition = {
   name: 'checks',
   input: { kind: 'tokens', max: 8, rows: [{ kind: 'flag', name: 'on' }] },
@@ -59,7 +59,7 @@ describe('defineModel', () => {
       /net\[1\] is a second 'embed'/,
     ],
   ] satisfies [string, Layer[], RegExp][])('throws DEFINE_NET_ORDER for %s', (_name, net, message) => {
-    expectCode(withNet(net), 'DEFINE_NET_ORDER', message, 'Put one `layers.embed(size)` first')
+    expectCode(withNet(net), 'DEFINE_NET_ORDER', message, 'Put one `layers.embed({ size })` first')
   })
 
   it.each([

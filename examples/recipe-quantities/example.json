@@ -3,5 +3,5 @@
   "model": "recipe-quantities.model.ts",
   "input": "input.txt",
   "weights": "weights.bin",
-  "trained": "12caba1446044a2d"
+  "trained": "58f39e3913ad26a8"
 }

@@ -13,7 +13,7 @@ export interface DiagnosticText {
 export const runtimeDiagnostics = {
   DEFINE_NET_ORDER: {
     why: '`net` must start with exactly one `embed` layer, and `embed` may not appear anywhere else.',
-    fix: 'Put one `layers.embed(size)` first in `net` and remove any other `embed` layer.',
+    fix: 'Put one `layers.embed({ size })` first in `net` and remove any other `embed` layer.',
   },
   DEFINE_LAYER_SHAPE: {
     why: 'A layer has a size, tap count or activation it cannot run with.',

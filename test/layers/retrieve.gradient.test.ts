@@ -100,7 +100,7 @@ describe('whole-model gradient with a retrieve head, through both towers', () =>
   const definition = {
     name: 'tiny-retrieve',
     input: f.tokens({ max: 6, rows: [f.shape(), f.hash({ buckets: 31, k: 2 })] }),
-    net: [l.embed(3), l.conv({ taps: 3 }), l.biScan(2), l.dense(3, 'tanh')],
+    net: [l.embed({ size: 3 }), l.conv({ taps: 3 }), l.biScan({ size: 2 }), l.dense({ size: 3, activation: 'tanh' })],
     head,
     budgets: { brotliBytes: 10_000, macsPerToken: 10_000 },
   }

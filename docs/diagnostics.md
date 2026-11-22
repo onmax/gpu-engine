@@ -8,7 +8,7 @@ Every code gpu-engine reports, with why it happens and how to fix it. Generated 
 
 Why: `net` must start with exactly one `embed` layer, and `embed` may not appear anywhere else.
 
-Fix: Put one `layers.embed(size)` first in `net` and remove any other `embed` layer.
+Fix: Put one `layers.embed({ size })` first in `net` and remove any other `embed` layer.
 
 ### DEFINE_LAYER_SHAPE
 

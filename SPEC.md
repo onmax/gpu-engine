@@ -100,7 +100,7 @@ Consequences: `3km` is `3`, `km`; `don't` is `don`, `'`, `t`; `e-mail` is `e`, `
 | ------------------------------- | ----- | -------------- | ----------------------------------------------------------------------- |
 | `features.shape()`              | 2     | 13             | Slot 0: the character class, rows 0 to 7. Slot 1: 8 + the length bucket |
 | `features.hash({ buckets, k })` | `k`   | `buckets`      | Slot `j`: the `j`-th distinct hashed row of the token                   |
-| `features.flag(name)`           | 1     | 1              | Row 0 when the caller's flag is on for the token, else `-1`             |
+| `features.flag({ name })`       | 1     | 1              | Row 0 when the caller's flag is on for the token, else `-1`             |
 
 Character class of a token, slot 0 of a shape row:
 
@@ -142,7 +142,7 @@ The catalog is closed. v1 has four layers:
 | `biScan` | A bidirectional gated affine scan: `state[t] = gate[t] * state[t-1] + candidate[t]`, run in both directions |
 | `dense`  | A fully connected layer with an activation                                                                  |
 
-`biScan(size)` in full, per direction and channel: `gate[t] = sigmoid(Wg x[t] + bg)`, `candidate[t] = (1 - gate[t]) * tanh(Wc x[t] + bc)`, `state[t] = gate[t] * state[t-1] + candidate[t]` with `state` starting at 0 before the first token. The forward direction runs `t = 0` to `n - 1`, the backward direction `t = n - 1` to `0`. The candidate term carries the factor `(1 - gate)`, so each state is a convex mix of the previous state and `tanh(...)` and stays in (-1, 1) for any length: a gate near 1 keeps the memory, a gate near 0 replaces it. Gate biases start spread evenly from 0 to 3 across the channels (every channel 0 when `size` is 1), so some channels keep a token for about one step and others for about twenty; candidate biases start at 0.
+`biScan({ size })` in full, per direction and channel: `gate[t] = sigmoid(Wg x[t] + bg)`, `candidate[t] = (1 - gate[t]) * tanh(Wc x[t] + bc)`, `state[t] = gate[t] * state[t-1] + candidate[t]` with `state` starting at 0 before the first token. The forward direction runs `t = 0` to `n - 1`, the backward direction `t = n - 1` to `0`. The candidate term carries the factor `(1 - gate)`, so each state is a convex mix of the previous state and `tanh(...)` and stays in (-1, 1) for any length: a gate near 1 keeps the memory, a gate near 0 replaces it. Gate biases start spread evenly from 0 to 3 across the channels (every channel 0 when `size` is 1), so some channels keep a token for about one step and others for about twenty; candidate biases start at 0.
 
 The `tag` head is a linear step to one logit per label for every token. Decode is the argmax per token (the first label on a tie); softmax stays on the CPU and is used only by the training loss, softmax cross-entropy per token averaged over the `n` tokens. Its gold is one head label per token of the tokenized text, counted before truncation: a label count other than the token count is `DATA_ROW_INVALID`, a label outside the head is `DATA_LABEL_UNKNOWN`, and labels for tokens cut at `input.max` are checked the same way, then dropped with their tokens.
 
@@ -170,7 +170,7 @@ Every layer MUST ship, in one change:
 
 The contract these five parts follow (data layout, what the backward pass may write, the fixed WGSL bindings) is written at the top of `src/kit/ops.ts`. Each layer's cost and use are in `docs/layers.md`.
 
-`embed(size)` computes `out[t] = bias + sum of table[r]` over the token's slots `r`: an empty slot (`-1`) adds nothing, and a row that appears in several slots adds once per slot. The table starts at zero, so a row that no training token reaches, such as an unseen hash bucket, adds nothing at run time. The bias starts uniform in [-0.1, 0.1): with the bias at zero too, every activation after `embed` starts at zero, a `relu` there passes no gradient, and the model cannot learn. `conv({ taps })` is depthwise, one kernel per channel: `out[t, i] = tanh(bias[i] + sum over j of kernel[j, i] * x[t + j - (taps - 1) / 2, i])`, where tokens before the first and after the last read as zero. Its centre tap starts at 1.
+`embed({ size })` computes `out[t] = bias + sum of table[r]` over the token's slots `r`: an empty slot (`-1`) adds nothing, and a row that appears in several slots adds once per slot. The table starts at zero, so a row that no training token reaches, such as an unseen hash bucket, adds nothing at run time. The bias starts uniform in [-0.1, 0.1): with the bias at zero too, every activation after `embed` starts at zero, a `relu` there passes no gradient, and the model cannot learn. `conv({ taps })` is depthwise, one kernel per channel: `out[t, i] = tanh(bias[i] + sum over j of kernel[j, i] * x[t + j - (taps - 1) / 2, i])`, where tokens before the first and after the last read as zero. Its centre tap starts at 1.
 
 ### Plan
 
@@ -182,15 +182,15 @@ The contract these five parts follow (data layout, what the backward pass may wr
 
 A tensor's name in the plan and in the weights file is `<op index>.<kind>.<tensor>`, for example `0.embed.table` or `2.biScan.forward.gateWeight`. A matrix `[out, in]` is row-major: element `(o, i)` is at `offset + o * in + i`, and a linear step computes `y[o] = bias[o] + sum over i of weight[o, i] * x[i]`. `in` is the op's input width: `slots` for `embed`, the previous op's output width otherwise.
 
-| Op               | Tensors, in order                                                                                                                                                   | Output width                       | Multiply-adds per token    |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | -------------------------- |
-| `embed(size)`    | `table [rows, size]`, `bias [size]`                                                                                                                                 | `size`                             | `slots * size`             |
-| `conv({ taps })` | `kernel [taps, in]` (tap `j` reads token `t + j - (taps - 1) / 2`), `bias [in]`                                                                                     | `in`                               | `taps * in`                |
-| `biScan(size)`   | `forward.gateWeight [size, in]`, `forward.gateBias [size]`, `forward.candidateWeight [size, in]`, `forward.candidateBias [size]`, then the same four for `backward` | `2 * size`, forward channels first | `4 * size * in + 2 * size` |
-| `dense(size)`    | `weight [size, in]`, `bias [size]`                                                                                                                                  | `size`                             | `size * in`                |
-| `tag` head       | `weight [labels, in]`, `bias [labels]`                                                                                                                              | `labels`                           | `in * labels`              |
-| `pooled` head    | `weight [out, 2 * in]`, `bias [out]`, after mean then max pooling over tokens; `out` is the label count or `outputs`                                                | `out`                              | `2 * in + 2 * in * out`    |
-| `retrieve` head  | As `pooled`, with `out = size`                                                                                                                                      | `size`                             | `2 * in + 2 * in * size`   |
+| Op                 | Tensors, in order                                                                                                                                                   | Output width                       | Multiply-adds per token    |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | -------------------------- |
+| `embed({ size })`  | `table [rows, size]`, `bias [size]`                                                                                                                                 | `size`                             | `slots * size`             |
+| `conv({ taps })`   | `kernel [taps, in]` (tap `j` reads token `t + j - (taps - 1) / 2`), `bias [in]`                                                                                     | `in`                               | `taps * in`                |
+| `biScan({ size })` | `forward.gateWeight [size, in]`, `forward.gateBias [size]`, `forward.candidateWeight [size, in]`, `forward.candidateBias [size]`, then the same four for `backward` | `2 * size`, forward channels first | `4 * size * in + 2 * size` |
+| `dense({ size })`  | `weight [size, in]`, `bias [size]`                                                                                                                                  | `size`                             | `size * in`                |
+| `tag` head         | `weight [labels, in]`, `bias [labels]`                                                                                                                              | `labels`                           | `in * labels`              |
+| `pooled` head      | `weight [out, 2 * in]`, `bias [out]`, after mean then max pooling over tokens; `out` is the label count or `outputs`                                                | `out`                              | `2 * in + 2 * in * out`    |
+| `retrieve` head    | As `pooled`, with `out = size`                                                                                                                                      | `size`                             | `2 * in + 2 * in * size`   |
 
 `rows` and `slots` come from the feature rows (Featurizer above). The linear step of a `pooled` or `retrieve` head runs once per input; it is counted in full per token, an upper bound. The `retrieve` score step has no tensors and costs `rows * size` multiply-adds per run for a table of `rows` rows, which `macsPerToken` does not count.
 
@@ -724,13 +724,13 @@ Nothing reachable from `gpu-engine` (`src/index.ts`) imports a `node:` module or
 
 ```ts
 // my-model.model.ts
-import { defineModel, features as f, layers as l, int6 } from 'gpu-engine'
+import { defineModel, features as f, heads as h, int6, layers as l } from 'gpu-engine'
 
 export default defineModel({
   name: 'my-model',
   input: f.tokens({ max: 64, rows: [f.shape(), f.hash({ buckets: 128, k: 2 })] }),
-  net: [l.embed(20), l.conv({ taps: 3 }), l.biScan(20), l.dense(20, 'relu')],
-  head: { kind: 'tag', labels: ['start', 'inside', 'none'] },
+  net: [l.embed({ size: 20 }), l.conv({ taps: 3 }), l.biScan({ size: 20 }), l.dense({ size: 20, activation: 'relu' })],
+  head: h.tag({ labels: ['start', 'inside', 'none'] }),
   quant: int6({ qatFrom: 0.7 }),
   budgets: { brotliBytes: 5_000, macsPerToken: 3_200 },
 })
@@ -792,6 +792,8 @@ API style rules:
 - Results are `[error, data]` and never throw at run time. Definition errors throw at define time.
 - Diagnostic codes are named `<PREFIX>_<WHAT_FAILED>`, for example `DATA_SPLIT_OVERLAP`. Each has a why and a fix. The codes the runtime reports (`DEFINE_*`, `WEIGHTS_*`, `RUN_*`, and the `DATA_ROW_INVALID` and `DATA_LABEL_UNKNOWN` that head code throws) are registered in `src/runtime-errors.ts`, so a shipped model carries the text of those codes only, and a run-time error still has its why and fix. `src/errors.ts` adds every other code and is the full registry that the harness, the CLI and the docs read. `docs/diagnostics.md` lists every code with its why and fix; `pnpm docs:diagnostics` writes it from the registry, and a test fails when the two differ.
 - Types are inferred from the definition. The labels of a head type the result.
+- Every part of a model definition is written with one builder, and every builder takes one options object whose keys are the fields of the part it returns, named as in the definition JSON. A part with no fields takes no argument. The builders are `features.tokens({ max, rows })`, `features.shape()`, `features.hash({ buckets, k })`, `features.flag({ name })`, `layers.embed({ size })`, `layers.conv({ taps })`, `layers.biScan({ size })`, `layers.dense({ size, activation })`, `heads.tag({ labels })`, `heads.pooled({ labels })` or `heads.pooled({ outputs })`, `heads.retrieve({ size })` and `int6({ qatFrom })`. A builder returns `{ kind, ...fields }` with the fields in that order, the plain object the definition JSON holds, copies no key it does not name, fills in no default and checks nothing: `defineModel` checks the whole definition (Definition-time checks). No builder takes a positional argument, so a call names every number it sets, a model file reads the same as its definition JSON, and a new field never shifts an argument. A part written as a plain object is the same definition; templates, examples, the skill and the docs use the builders. `budgets` is a plain object, and `sealed(path)` marks a set path in the eval file, not a part of the model.
+- A `pooled` head is one kind in both forms. The op, its tensors, its plan and its WGSL are the same; `labels` or `outputs` changes only the loss, the gold and the decode. `heads.pooled` takes exactly one of them: both or neither is a type error, and in plain JavaScript `DEFINE_HEAD_LABELS` at define time.
 - `inspect` shows what would happen before or after it happens.
 
 ## 12. Agent support

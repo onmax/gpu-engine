@@ -160,7 +160,13 @@ describe('gpu-engine inspect', () => {
   it('exits 1 with WEIGHTS_DEFINITION_MISMATCH when the model file changed after promotion', async () => {
     const dir = await copyOf(promoted)
     const path = join(dir, 'tag.model.ts')
-    await writeFile(path, (await readFile(path, 'utf8')).replace("l.dense(8, 'relu')", "l.dense(6, 'relu')"))
+    await writeFile(
+      path,
+      (await readFile(path, 'utf8')).replace(
+        "l.dense({ size: 8, activation: 'relu' })",
+        "l.dense({ size: 6, activation: 'relu' })",
+      ),
+    )
     const { code, out, err } = await cli(dir, 'inspect', text)
     expect(code).toBe(1)
     expect(out).toMatch(/^reason: the model did not load: WEIGHTS_DEFINITION_MISMATCH/mu)

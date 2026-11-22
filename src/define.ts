@@ -13,7 +13,11 @@ import type {
   FeatureRow,
   Int6Quantization,
   ModelDefinition,
+  PooledClassHead,
+  PooledValuesHead,
+  RetrieveHead,
   SealedSet,
+  TagHead,
   TokensInput,
 } from './types.ts'
 
@@ -83,7 +87,10 @@ export function defineDataset<Output>(definition: DatasetDefinition<Output>): Da
   return definition
 }
 
-/** Feature row builders. They return plain objects; `rowLayout` checks them (`DEFINE_FEATURE_ROW`). */
+// Builders (SPEC.md section 11): one options object each, keyed by the fields of the part they return. Each copies
+// only the fields it names, in definition order, and checks nothing: `defineModel` checks the whole definition.
+
+/** Feature row builders. `rowLayout` checks what they return (`DEFINE_FEATURE_ROW`). */
 export const features = {
   /** Token input: at most `max` tokens, each with the given feature rows. */
   tokens(options: { readonly max: number; readonly rows: readonly FeatureRow[] }): TokensInput {
@@ -98,24 +105,64 @@ export const features = {
     return { kind: 'hash', buckets: options.buckets, k: options.k }
   },
   /** One embedding row, on for a token when the caller's flag `name` is true for it. */
-  flag(name: string): FeatureRow {
-    return { kind: 'flag', name }
+  flag(options: { readonly name: string }): FeatureRow {
+    return { kind: 'flag', name: options.name }
   },
 }
 
 /** Layer builders for the closed catalog. */
 export const layers = {
-  embed(size: number): EmbedLayer {
-    return { kind: 'embed', size }
+  /** Sums each token's feature rows into `size` values. The first layer, once. */
+  embed(options: { readonly size: number }): EmbedLayer {
+    return { kind: 'embed', size: options.size }
   },
+  /** Mixes each token with its neighbours over `taps` (odd) positions, one kernel per channel. */
   conv(options: { readonly taps: number }): ConvLayer {
     return { kind: 'conv', taps: options.taps }
   },
-  biScan(size: number): BiScanLayer {
-    return { kind: 'biScan', size }
+  /** A gated scan of `size` channels in each direction; writes `2 * size` values per token. */
+  biScan(options: { readonly size: number }): BiScanLayer {
+    return { kind: 'biScan', size: options.size }
   },
-  dense(size: number, activation: Activation): DenseLayer {
-    return { kind: 'dense', size, activation }
+  /** A fully connected layer of `size` values with an activation. */
+  dense(options: { readonly size: number; readonly activation: Activation }): DenseLayer {
+    return { kind: 'dense', size: options.size, activation: options.activation }
+  },
+}
+
+/** What `heads.pooled` returns before `defineModel` checks that exactly one of `labels` and `outputs` is set. */
+interface PooledFields {
+  readonly kind: 'pooled'
+  readonly labels?: readonly string[]
+  readonly outputs?: number
+}
+
+function pooled<const Labels extends readonly string[]>(options: {
+  readonly labels: Labels
+  readonly outputs?: never
+}): PooledClassHead<Labels>
+function pooled(options: { readonly outputs: number; readonly labels?: never }): PooledValuesHead
+function pooled(options: { readonly labels?: readonly string[]; readonly outputs?: number }): PooledFields {
+  // Both or neither form reaches `defineModel`, which names the mistake (`DEFINE_HEAD_LABELS`).
+  const { labels, outputs } = options
+  return {
+    kind: 'pooled',
+    ...(labels === undefined ? {} : { labels }),
+    ...(outputs === undefined ? {} : { outputs }),
+  }
+}
+
+/** Head builders, one per head kind. Labels keep their literal types, so they type the result. */
+export const heads = {
+  /** A label for every token. */
+  tag<const Labels extends readonly string[]>(options: { readonly labels: Labels }): TagHead<Labels> {
+    return { kind: 'tag', labels: options.labels }
+  },
+  /** One answer for the whole input: one of `labels`, or `outputs` numbers. */
+  pooled,
+  /** Scores the input against each table row through one shared tower of `size` values. */
+  retrieve(options: { readonly size: number }): RetrieveHead {
+    return { kind: 'retrieve', size: options.size }
   },
 }
 

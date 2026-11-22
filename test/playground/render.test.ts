@@ -115,7 +115,10 @@ describe('render, tag head', () => {
     const source = String(files[manifest.model])
     const edited = await render({
       ...files,
-      [manifest.model]: source.replace("l.dense(12, 'relu')", "l.dense(16, 'relu')"),
+      [manifest.model]: source.replace(
+        "l.dense({ size: 12, activation: 'relu' })",
+        "l.dense({ size: 16, activation: 'relu' })",
+      ),
     })
     expect(edited.issues).toHaveLength(1)
     expect(edited.issues?.[0]?.file).toBe(manifest.model)
