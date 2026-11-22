@@ -5,7 +5,7 @@
 // is escaped, so a record can add no Markdown, HTML or component of its own.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { categories, dropBanned, type Ecosystem, parseEcosystem, type Project } from './ecosystem.ts'
+import { categories, type Ecosystem, parseEcosystem, type Project } from './ecosystem.ts'
 import { formatBytes, formatCount } from './format.ts'
 
 const site = fileURLToPath(new URL('../', import.meta.url))
@@ -102,9 +102,12 @@ function intro(projects: Project[]): string {
   return `${list}${range}.`
 }
 
-/** The page's Markdown for an already checked ecosystem.json. */
+/**
+ * The page's Markdown for an already checked ecosystem.json. The sync dropped the banned entries and `pnpm leak`
+ * checks the file, so the page renders every entry and the build needs no pattern.
+ */
 export function renderEcosystem(ecosystem: Ecosystem): string {
-  const projects = dropBanned(ecosystem.projects).kept
+  const { projects } = ecosystem
   const names = new Map(projects.map((project) => [project.repo, project.name]))
   const frontmatter = [
     '---',

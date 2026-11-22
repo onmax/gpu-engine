@@ -1,11 +1,12 @@
 // `pnpm ecosystem [path]`: writes docs/ecosystem.json from projects.json of the private list repository
 // onmax/awesome-tiny-webgpu-models, through `gh api`, or from a local copy at `path`. It drops every entry whose record
-// names a word that `pnpm leak` bans, checks the shape the Ecosystem page reads, and writes the rest. Never edit
+// names a word that `pnpm leak` bans, read from the same pattern (scripts/leak-pattern.ts), checks the shape the
+// Ecosystem page reads, and writes the rest. Without a valid pattern it exits 2 and writes nothing. Never edit
 // docs/ecosystem.json by hand (AGENTS.md).
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { banned } from '../../scripts/banned.ts'
+import { loadLeakPattern } from '../../scripts/leak-pattern.ts'
 
 export const listRepo = 'onmax/awesome-tiny-webgpu-models'
 
@@ -187,8 +188,8 @@ export function parseEcosystem(value: unknown): Ecosystem {
   return { refreshedAt: data.refreshedAt, projects: data.projects as Project[] }
 }
 
-/** Splits the entries into those the site keeps and those whose record names a banned word. */
-export function dropBanned<T>(projects: T[]): { kept: T[]; dropped: T[] } {
+/** Splits the entries into those the site keeps and those whose record matches `banned`, the `pnpm leak` pattern. */
+export function dropBanned<T>(projects: T[], banned: RegExp): { kept: T[]; dropped: T[] } {
   const kept: T[] = []
   const dropped: T[] = []
   for (const project of projects) (banned.test(JSON.stringify(project)) ? dropped : kept).push(project)
@@ -200,9 +201,9 @@ export function dropBanned<T>(projects: T[]): { kept: T[]; dropped: T[] } {
  * the file to write with the indexes of the dropped entries in `projects`. Throws, before anything is written, when
  * the outer shape or a kept entry is wrong.
  */
-export function sync(data: unknown): { ecosystem: Ecosystem; dropped: number[] } {
+export function sync(data: unknown, banned: RegExp): { ecosystem: Ecosystem; dropped: number[] } {
   const { refreshedAt, projects } = parseShape(data)
-  const named = new Set(dropBanned(projects).dropped)
+  const named = new Set(dropBanned(projects, banned).dropped)
   const ecosystem = parseEcosystem({ refreshedAt, projects: projects.filter((entry) => !named.has(entry)) })
   const dropped = projects.flatMap((entry, index) => (named.has(entry) ? [index] : []))
   return { ecosystem, dropped }
@@ -232,6 +233,17 @@ export function serialize(ecosystem: Ecosystem): string {
 }
 
 if (import.meta.main) {
+  const pattern = loadLeakPattern()
+  if (pattern.status !== 'ok') {
+    console.error(
+      `ecosystem: wrote nothing. ${
+        pattern.status === 'missing'
+          ? `No banned-name pattern: set GPU_ENGINE_LEAK_PATTERN or write ${pattern.file}, as for pnpm leak.`
+          : `The banned-name pattern is invalid: ${pattern.reason}.`
+      }`,
+    )
+    process.exit(2)
+  }
   const path = process.argv[2]
   const text = path
     ? readFileSync(path, 'utf8')
@@ -242,7 +254,7 @@ if (import.meta.main) {
       )
   let result: ReturnType<typeof sync>
   try {
-    result = sync(JSON.parse(text))
+    result = sync(JSON.parse(text), pattern.banned)
   } catch (error) {
     console.error(`ecosystem: wrote nothing. ${(error as Error).message}`)
     process.exit(1)

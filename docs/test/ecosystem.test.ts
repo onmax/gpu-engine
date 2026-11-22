@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from 'vitest'
-import { banned } from '../../scripts/banned.ts'
 import { escapeText, renderEcosystem } from '../scripts/ecosystem-page.ts'
 import { droppedMessage, entryProblems, parseEcosystem, type Project, serialize, sync } from '../scripts/ecosystem.ts'
 
@@ -14,8 +13,10 @@ const fixture = JSON.parse(readFileSync(`${site}test/fixtures/projects.json`, 'u
   refreshedAt: string
   projects: Project[]
 }
+// The real pattern lives outside the repository (scripts/leak-pattern.ts), so these tests ban a made-up word.
+const banned = /blorpton/i
 const bannedEntries = fixture.projects.filter((project) => banned.test(JSON.stringify(project)))
-const synced = sync(fixture)
+const synced = sync(fixture, banned)
 const page = renderEcosystem(synced.ecosystem)
 
 test('the fixture holds a banned entry, an integration and an entry with no homepage and no npm', () => {
@@ -37,10 +38,9 @@ test('the fixture round-trips through the shape check and the written file', () 
   expect(parseEcosystem(JSON.parse(written))).toEqual(synced.ecosystem)
 })
 
-test('the committed ecosystem.json passes the shape check and names no banned word', () => {
+test('the committed ecosystem.json passes the shape check', () => {
   const text = readFileSync(`${site}ecosystem.json`, 'utf8')
   expect(text.endsWith('\n')).toBe(true)
-  expect(banned.test(text)).toBe(false)
   expect(parseEcosystem(JSON.parse(text)).projects.length).toBeGreaterThan(0)
 })
 
@@ -73,22 +73,46 @@ test('the sync rejects a file whose projects is missing or not a list', () => {
     null,
     [],
   ])
-    expect(() => sync(data)).toThrow(/expected \{ refreshedAt: <ISO 8601 date-time>, projects: \[\.\.\.\] \}/)
+    expect(() => sync(data, banned)).toThrow(/expected \{ refreshedAt: <ISO 8601 date-time>, projects: \[\.\.\.\] \}/)
 })
 
-test('the sync command exits 1 on a malformed file and leaves ecosystem.json alone', () => {
-  const before = readFileSync(`${site}ecosystem.json`, 'utf8')
+/** Runs the sync command on `data` with only the given pattern settings, never the maintainer's own. */
+function runSync(data: unknown, env: Record<string, string>) {
   const dir = mkdtempSync(join(tmpdir(), 'ecosystem-'))
   try {
     const file = join(dir, 'projects.json')
-    writeFileSync(file, JSON.stringify({ refreshedAt: fixture.refreshedAt, projects: null }))
-    const run = spawnSync(process.execPath, [`${site}scripts/ecosystem.ts`, file], { encoding: 'utf8' })
-    expect(run.status).toBe(1)
-    expect(run.stderr).toContain('ecosystem: wrote nothing.')
-    expect(readFileSync(`${site}ecosystem.json`, 'utf8')).toBe(before)
+    writeFileSync(file, JSON.stringify(data))
+    return spawnSync(process.execPath, [`${site}scripts/ecosystem.ts`, file], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH ?? '', HOME: dir, XDG_CONFIG_HOME: join(dir, 'config'), ...env },
+    })
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+}
+
+test('the sync command exits 1 on a malformed file and leaves ecosystem.json alone', () => {
+  const before = readFileSync(`${site}ecosystem.json`, 'utf8')
+  const run = runSync(
+    { refreshedAt: fixture.refreshedAt, projects: null },
+    { GPU_ENGINE_LEAK_PATTERN: `banned: ${banned.source}` },
+  )
+  expect(run.status).toBe(1)
+  expect(run.stderr).toContain('ecosystem: wrote nothing.')
+  expect(readFileSync(`${site}ecosystem.json`, 'utf8')).toBe(before)
+})
+
+test('the sync command exits 2 without a valid pattern, writes nothing and never prints the pattern', () => {
+  const before = readFileSync(`${site}ecosystem.json`, 'utf8')
+  const missing = runSync(fixture, {})
+  expect(missing.status).toBe(2)
+  expect(missing.stderr).toContain('ecosystem: wrote nothing. No banned-name pattern')
+  expect(missing.stderr).toContain('GPU_ENGINE_LEAK_PATTERN')
+  const invalid = runSync(fixture, { GPU_ENGINE_LEAK_PATTERN: 'banned: blorpton(\n' })
+  expect(invalid.status).toBe(2)
+  expect(invalid.stderr).toContain('ecosystem: wrote nothing. The banned-name pattern is invalid')
+  expect(invalid.stdout + invalid.stderr).not.toContain('blorpton')
+  expect(readFileSync(`${site}ecosystem.json`, 'utf8')).toBe(before)
 })
 
 test('the sync log names how many entries it dropped and their indexes, never their text', () => {
@@ -218,11 +242,10 @@ test('the page renders every kept entry with its repository slug as text', () =>
   }
 })
 
-test('the page has no github.com link and no banned entry, even when given one', () => {
+test('the page has no github.com link and no entry the sync dropped', () => {
   expect(page).not.toContain('github.com')
-  const unfiltered = renderEcosystem({ refreshedAt: fixture.refreshedAt, projects: fixture.projects })
-  expect(banned.test(unfiltered)).toBe(false)
-  for (const project of bannedEntries) expect(unfiltered).not.toContain(escapeText(project.description))
+  expect(banned.test(page)).toBe(false)
+  for (const project of bannedEntries) expect(page).not.toContain(`\`${project.repo}\``)
 })
 
 test('an entry with no homepage and no npm renders with no links', () => {
