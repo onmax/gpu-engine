@@ -22,7 +22,6 @@ export default defineNuxtConfig({
         { label: 'Ecosystem', to: '/ecosystem', icon: 'i-lucide-boxes' },
       ],
     },
-    banner: 'Pre-release on npm: M0 to M6 pass in CI, and WebGPU is experimental.',
     llms: { details: status },
     mcp: { name: 'gpu-engine' },
     github: false,
