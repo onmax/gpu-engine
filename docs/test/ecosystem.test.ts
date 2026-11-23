@@ -402,6 +402,23 @@ test('the sync checks both homepage forms for banned names and stores only canon
   expect(entryProblems({ ...base, homepage: 'https://Example.com' })).toEqual([expect.stringMatching(/^homepage: /)])
 })
 
+test('icon sync rejects a line-anchored SVG match before checking the resulting snapshot', () => {
+  const project = fixture.projects.find((entry) => entry.icon?.endsWith('.svg'))
+  if (!project) throw new Error('the fixture needs an SVG icon')
+  const data = { ...fixture, projects: [project] }
+  const bytes = new TextEncoder().encode(
+    '<svg xmlns="http://www.w3.org/2000/svg">\n  <title>synthetic-label</title>\n  <rect width="32" height="32"/>\n</svg>',
+  )
+  const anchored = /^  <title>synthetic-label<\/title>$/i
+  const result = syncIcons(sync(data, anchored).ecosystem, () => bytes, anchored)
+  expect(result.files.size).toBe(0)
+  expect(result.ecosystem.projects[0]?.icon).toBeNull()
+
+  const finalPattern = /^\s+"icon": null,?$/i
+  const initial = sync(data, finalPattern).ecosystem
+  expect(() => syncIcons(initial, () => null, finalPattern)).toThrow(/outside any dropped record match/)
+})
+
 test('an icon path must be icons/<owner>--<repo>.<ext> for the entry repo', () => {
   const time = fixture.projects.find((project) => project.repo === 'arikchakma/gpu-time')
   if (!time) throw new Error('the fixture needs gpu-time')
