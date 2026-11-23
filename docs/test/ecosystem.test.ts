@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { renderHtml } from '@comark/html'
 import { expect, test } from 'vitest'
-import { escapeText, renderEcosystem } from '../scripts/ecosystem-page.ts'
+import { escapeText, renderEcosystem, runsOn } from '../scripts/ecosystem-page.ts'
 import { droppedMessage, entryProblems, parseEcosystem, type Project, serialize, sync } from '../scripts/ecosystem.ts'
 
 const site = fileURLToPath(new URL('../', import.meta.url))
@@ -236,9 +236,10 @@ test('the page escapes Markdown, HTML and component syntax and folds every line 
   expect(item).toContain('\\<img src\\=x onerror\\=alert\\(1\\)\\>')
   expect(item).not.toMatch(/\r/)
   expect(item.split('\n').filter((line) => line !== '')).toHaveLength(2)
-  // Outside the escapes, the item has only the page's own syntax: one strong name, one code slug.
+  // Outside the escapes, the item has only the page's own syntax: one strong name, one code slug and three badges.
   const bare = item.replaceAll(/\\[\s\S]/g, '')
-  expect(bare.match(/[<>[\]()`*{}:]/g)).toEqual(['*', '*', '*', '*', '`', '`', ':'])
+  const badge = [':', '[', ']']
+  expect(bare.match(/[<>[\]()`*{}:]/g)).toEqual(['*', '*', '*', '*', '`', '`', ':', ...badge, ...badge, ...badge])
 })
 
 test('the page renders every kept entry with its repository slug as text', () => {
@@ -268,12 +269,14 @@ test('each category is a list of two-line entries, with no table and no n/a', ()
   expect(page).not.toContain('n/a')
   expect(page).toContain(
     [
-      '- **gpu-time** `arikchakma/gpu-time`: Parses English dates, times and recurrence rules into structured values, on CPU or WebGPU.\\',
-      '  41K params, 30.7 kB int6, WebGPU and CPU. 217 stars, last push 2026-11-19. [demo](https://gpu-time.example.dev/), [npm](https://www.npmjs.com/package/gpu-time)',
+      '- **gpu-time** `arikchakma/gpu-time`: Parses English dates, times and recurrence rules into structured values, on CPU or WebGPU. [Demo](https://gpu-time.example.dev/), [npm](https://www.npmjs.com/package/gpu-time)\\',
+      '  :badge[41K params] :badge[30.7 kB int6 weights] :badge[WebGPU with CPU fallback]',
     ].join('\n'),
   )
-  expect(page).toContain('\n  98K params, 73.5 kB int6, WebGPU and CPU. 1.2K stars, last push 2026-11-18.\n')
-  expect(page).toContain('\n  Integrates gpu-time, WebGPU and CPU. 38 stars, last push 2026-11-10. [demo]')
+  expect(page).toContain('\n  :badge[98K params] :badge[73.5 kB int6 weights] :badge[WebGPU with CPU fallback]\n')
+  expect(page).toContain('\n  :badge[uses gpu-time] :badge[WebGPU with CPU fallback]\n')
+  // Stars, downloads and push dates stay in ecosystem.json; the page shows none of them.
+  expect(page).not.toMatch(/\bstars?\b|downloads|last push/)
 })
 
 test('unknown facts are left out of an entry', () => {
@@ -289,12 +292,13 @@ test('unknown facts are left out of an entry', () => {
     stats: { ...time.stats, stars: null, pushedAt: null },
   }
   const bare = renderEcosystem({ refreshedAt: fixture.refreshedAt, projects: [unknown] })
-  expect(bare).toContain(`${time.description}\\\n  WebGPU and CPU.\n`)
+  expect(bare).toContain(`${time.description}\\\n  :badge[WebGPU with CPU fallback]\n`)
 })
 
 test('the page links homepages and npm pages, groups by category and lists integrations', () => {
   for (const project of synced.ecosystem.projects) {
-    if (project.homepage) expect(page).toContain(`[demo](${new URL(project.homepage).href})`)
+    if (project.homepage)
+      expect(page).toContain(`[${project.kind === 'toolkit' ? 'Docs' : 'Demo'}](${new URL(project.homepage).href})`)
     if (project.npm) expect(page).toContain(`[npm](https://www.npmjs.com/package/${project.npm})`)
   }
   expect(page).toMatch(/^## Code models$/m)
@@ -306,14 +310,32 @@ test('the page links homepages and npm pages, groups by category and lists integ
     expect(integrations).toContain(`\`${project.repo}\``)
 })
 
-test('the page has search frontmatter, a data-driven intro and the refresh date', () => {
+test('the page has search frontmatter and a data-driven intro', () => {
   expect(page).toMatch(/^---\ntitle: "Tiny WebGPU models"\ndescription: "[^"]+"\n/)
-  expect(page).toContain('Stats refreshed 2026-11-22.')
   expect(page).toMatch(
     /\n\n2 tiny models that run in the browser on WebGPU or the CPU, 1 toolkit for building them and 1 integration that ships them in apps, with weights from 30.7 kB to 73.5 kB\./,
   )
   // No en or em dash (U+2013, U+2014) on the page.
   for (const dash of [0x2013, 0x2014]) expect(page).not.toContain(String.fromCharCode(dash))
+})
+
+test('runs-on names WebGPU first and any other backend as its fallback', () => {
+  expect(runsOn(['webgpu'])).toBe('WebGPU')
+  expect(runsOn(['webgpu', 'cpu'])).toBe('WebGPU with CPU fallback')
+  expect(runsOn(['webgpu', 'cpu', 'wasm'])).toBe('WebGPU with CPU or WebAssembly fallback')
+  expect(runsOn(['cpu'])).toBe('CPU')
+  expect(runsOn(['cpu', 'wasm'])).toBe('CPU or WebAssembly')
+})
+
+test('an archived project gets a warning badge, and every badge parses as a badge component', async () => {
+  const time = synced.ecosystem.projects.find((project) => project.repo === 'arikchakma/gpu-time')
+  if (!time) throw new Error('the fixture needs gpu-time')
+  const archived = { ...time, stats: { ...time.stats, archived: true } }
+  const markdown = renderEcosystem({ refreshedAt: fixture.refreshedAt, projects: [archived] })
+  expect(markdown).toContain(':badge[WebGPU with CPU fallback] :badge[archived]{color="warning"}')
+  const html = await renderHtml(markdown)
+  expect(html).not.toContain(':badge')
+  expect([...html.matchAll(/<badge\b/g)]).toHaveLength(4)
 })
 
 test('a homepage renders through the docs Markdown parser as its absolute URL with the query intact', async () => {

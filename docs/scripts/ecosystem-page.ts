@@ -1,8 +1,9 @@
 // Writes the Ecosystem page, content/ecosystem.md at /ecosystem, from docs/ecosystem.json, which `pnpm ecosystem`
-// syncs from the list repository. The page is gitignored. It links each project to its homepage and its npm page and
-// shows the repository slug as text: the site links to no github.com page (AGENTS.md). The shape check refuses a
-// homepage or npm name that is unsafe in a link and any printed field that names github.com, and every other string
-// is escaped, so a record can add no Markdown, HTML or component of its own.
+// syncs from the list repository. The page is gitignored. It links each project to its demo and its npm page, shows
+// its facts as comark text badges, which search engines read as text, and shows the repository slug as text: the
+// site links to no github.com page (AGENTS.md). The shape check refuses a homepage or npm name that is unsafe in a
+// link and any printed field that names github.com, and every other string is escaped, so a record can add no
+// Markdown, HTML or component of its own.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { categories, type Ecosystem, parseEcosystem, type Project } from './ecosystem.ts'
@@ -23,7 +24,7 @@ const headings: Record<Project['category'], string> = {
 const backendLabels: Record<Project['backends'][number], string> = {
   webgpu: 'WebGPU',
   cpu: 'CPU',
-  wasm: 'WASM',
+  wasm: 'WebAssembly',
   webgl: 'WebGL',
 }
 
@@ -34,35 +35,36 @@ const specials = /[\\`*_{}[\]()<>#+!|~&$^=:]/g
 export const escapeText = (text: string) => text.replace(/\r\n?|\n/g, ' ').replace(specials, '\\$&')
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
-const day = (iso: string) => new Date(iso).toISOString().slice(0, 10)
-const joinList = (items: string[]) =>
-  items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
-const sentence = (parts: string[]) => (parts.length > 0 ? `${parts.join(', ')}.` : null)
+const joinList = (items: string[], last = 'and') =>
+  items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} ${last} ${items.at(-1)}`
 
-function facts(project: Project, names: Map<string, string>): string | null {
-  const parts: string[] = []
+/** WebGPU first, with any other backend named as its fallback; the list README prints the same words. */
+export function runsOn(backends: Project['backends']): string {
+  const labels = backends.map((backend) => backendLabels[backend])
+  if (!backends.includes('webgpu') || backends.length === 1) return joinList(labels, 'or')
+  const fallbacks = backends.filter((backend) => backend !== 'webgpu').map((backend) => backendLabels[backend])
+  return `WebGPU with ${joinList(fallbacks, 'or')} fallback`
+}
+
+/** A comark text badge in the default style; `text` is already escaped. */
+const badge = (text: string, color?: string) => `:badge[${text}]${color ? `{color="${color}"}` : ''}`
+
+function badges(project: Project, names: Map<string, string>): string {
+  const out: string[] = []
   if (project.integrates) {
     const name = names.get(project.integrates)
-    parts.push(`Integrates ${name === undefined ? `\`${project.integrates}\`` : escapeText(name)}`)
+    out.push(badge(`uses ${name === undefined ? escapeText(project.integrates) : escapeText(name)}`))
   }
-  if (project.params !== null) parts.push(`${formatCount(project.params)} params`)
+  if (project.params !== null) out.push(badge(`${formatCount(project.params)} params`))
   const weights = [
     project.weightsBytes === null ? null : formatBytes(project.weightsBytes),
     project.precision === null ? null : escapeText(project.precision),
   ]
   const weightText = weights.filter((part) => part !== null).join(' ')
-  if (weightText) parts.push(weightText)
-  parts.push(joinList(project.backends.map((backend) => backendLabels[backend])))
-  return sentence(parts)
-}
-
-function activity(project: Project): string | null {
-  const { stars, pushedAt, archived } = project.stats
-  const parts: string[] = []
-  if (stars !== null) parts.push(`${formatCount(stars)} ${stars === 1 ? 'star' : 'stars'}`)
-  if (pushedAt) parts.push(`${parts.length > 0 ? 'last' : 'Last'} push ${day(pushedAt)}`)
-  if (archived) parts.push(parts.length > 0 ? 'archived' : 'Archived')
-  return sentence(parts)
+  if (weightText) out.push(badge(`${weightText} weights`))
+  out.push(badge(runsOn(project.backends)))
+  if (project.stats.archived) out.push(badge('archived', 'warning'))
+  return out.join(' ')
 }
 
 /** The stored homepage, already its parsed `href`, with `&` as `&amp;` so Markdown never decodes a query entity. */
@@ -72,16 +74,16 @@ function destination(homepage: string): string {
 
 function links(project: Project): string | null {
   const out: string[] = []
-  if (project.homepage) out.push(`[demo](${destination(project.homepage)})`)
+  if (project.homepage) out.push(`[${project.kind === 'toolkit' ? 'Docs' : 'Demo'}](${destination(project.homepage)})`)
   if (project.npm) out.push(`[npm](https://www.npmjs.com/package/${project.npm})`)
   return out.length > 0 ? out.join(', ') : null
 }
 
-/** One list item on two lines: name, slug and description, then facts, activity and links. */
+/** One list item on two lines: name, slug, description and links, then the fact badges. */
 function entry(project: Project, names: Map<string, string>): string {
-  const first = `- **${escapeText(project.name)}** \`${project.repo}\`: ${escapeText(project.description)}`
-  const second = [facts(project, names), activity(project), links(project)].filter((part) => part !== null)
-  return second.length > 0 ? `${first}\\\n  ${second.join(' ')}` : first
+  const link = links(project)
+  const first = `- **${escapeText(project.name)}** \`${project.repo}\`: ${escapeText(project.description)}${link ? ` ${link}` : ''}`
+  return `${first}\\\n  ${badges(project, names)}`
 }
 
 function intro(projects: Project[]): string {
@@ -118,7 +120,7 @@ export function renderEcosystem(ecosystem: Ecosystem): string {
     '---',
     'title: "Tiny WebGPU models"',
     `description: ${JSON.stringify(
-      'Tiny machine learning models that run in the browser on WebGPU or the CPU, with their parameters, weight size, backends, stars and npm packages.',
+      'Tiny machine learning models that run in the browser on WebGPU or the CPU, with their parameters, weight size, backends, demos and npm packages.',
     )}`,
     'seo.title: "Tiny WebGPU models, toolkits and integrations"',
     'keywords: [tiny models, WebGPU, WebGPU models, in-browser machine learning, on-device ML, int6, WGSL]',
@@ -134,8 +136,7 @@ export function renderEcosystem(ecosystem: Ecosystem): string {
   const integrations = projects.filter((project) => project.kind === 'integration')
   if (integrations.length > 0)
     sections.push(`## Integrations\n\n${integrations.map((project) => entry(project, names)).join('\n')}`)
-  const refreshed = `Stats refreshed ${day(ecosystem.refreshedAt)}. Stars and last activity come from each project's repository, shown as \`owner/name\`.`
-  return `${frontmatter.join('\n')}\n\n${intro(projects)}\n\n${refreshed}\n\n${sections.join('\n\n')}\n`
+  return `${frontmatter.join('\n')}\n\n${intro(projects)}\n\n${sections.join('\n\n')}\n`
 }
 
 if (import.meta.main) {
