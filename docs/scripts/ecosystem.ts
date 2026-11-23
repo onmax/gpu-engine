@@ -246,24 +246,31 @@ export function dropBanned<T>(projects: T[], banned: RegExp): { kept: T[]; dropp
   return { kept, dropped }
 }
 
-/**
- * Reads projects.json (a parsed value), checks its outer shape, drops the banned entries, checks the rest and returns
- * the file to write with the indexes of the dropped entries in `projects`. Throws, before anything is written, when
- * the outer shape or a kept entry is wrong.
- */
 /** The entry with a valid homepage input replaced by its parsed `href`, the URL the page publishes. */
 function canonicalHomepage(entry: unknown): unknown {
   if (!isObject(entry) || !isHomepageInput(entry.homepage)) return entry
   return { ...entry, homepage: new URL(entry.homepage).href }
 }
 
+/**
+ * Reads projects.json (a parsed value), checks its outer shape, drops the banned entries, checks the rest and returns
+ * the file to write with the indexes of the dropped entries in `projects`. Throws, before anything is written, when
+ * the outer shape or a kept entry is wrong.
+ */
 export function sync(data: unknown, banned: RegExp): { ecosystem: Ecosystem; dropped: number[] } {
-  const parsed = parseShape(data)
-  const refreshedAt = parsed.refreshedAt
-  const projects = parsed.projects.map(canonicalHomepage)
-  const named = new Set(dropBanned(projects, banned).dropped)
-  const ecosystem = parseEcosystem({ refreshedAt, projects: projects.filter((entry) => !named.has(entry)) })
-  const dropped = projects.flatMap((entry, index) => (named.has(entry) ? [index] : []))
+  const { refreshedAt, projects } = parseShape(data)
+  const kept: unknown[] = []
+  const dropped: number[] = []
+  for (const [index, source] of projects.entries()) {
+    if (namesBanned(source, banned)) {
+      dropped.push(index)
+      continue
+    }
+    const canonical = canonicalHomepage(source)
+    if (canonical !== source && namesBanned(canonical, banned)) dropped.push(index)
+    else kept.push(canonical)
+  }
+  const ecosystem = parseEcosystem({ refreshedAt, projects: kept })
   // Lines outside every record (braces, separators, refreshedAt) are checked on the file itself, so a sync that
   // succeeds always writes a file pnpm leak accepts. The message counts lines and never quotes them.
   const matched = serialize(ecosystem)

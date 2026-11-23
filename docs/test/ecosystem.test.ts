@@ -389,13 +389,15 @@ test('the sync writes nothing when the pattern matches a line outside every reco
     expect(() => sync(fixture, pattern), String(pattern)).toThrow(/outside any dropped record match/)
 })
 
-test('the sync stores each homepage as the URL the page publishes and checks that form for banned names', () => {
+test('the sync checks both homepage forms for banned names and stores only canonical URLs', () => {
   const base = fixture.projects.find((project) => project.kind === 'model' && project.homepage !== null)
   if (!base) throw new Error('the fixture needs a model with a homepage')
   const plain = { ...base, repo: 'example-org/plain', homepage: 'https://Example.com', icon: null }
   const encoded = { ...base, repo: 'example-org/encoded', homepage: 'https://bl%6Frpton.test/', icon: null }
-  const result = sync({ ...fixture, projects: [plain, encoded] }, banned)
-  expect(result.dropped).toEqual([1])
+  const unicode = { ...base, repo: 'example-org/unicode', homepage: 'https://bücher.example/', icon: null }
+  const dotSegment = { ...base, repo: 'example-org/path', homepage: 'https://example.com/blorpton/../', icon: null }
+  const result = sync({ ...fixture, projects: [unicode, plain, encoded, dotSegment] }, /blorpton|bücher/i)
+  expect(result.dropped).toEqual([0, 2, 3])
   expect(result.ecosystem.projects.map((project) => project.homepage)).toEqual(['https://example.com/'])
   expect(entryProblems({ ...base, homepage: 'https://Example.com' })).toEqual([expect.stringMatching(/^homepage: /)])
 })
