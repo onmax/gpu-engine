@@ -8,7 +8,7 @@ icon: i-lucide-play
 ---
 
 > [!NOTE]
-> gpu-engine is pre-release: it is on npm, and the API can change between 0.0.x releases. Every step below runs today. `gpu-engine parity` has run on a software adapter (llvmpipe) only; one real GPU in a real browser (Chrome on an Apple M1) matched the CPU on the browser demo. You can also run two trained models in the browser on the [playground](/playground). See [Status](/docs/start/status).
+> gpu-engine is released and on npm; the API can change between 0.0.x releases. Every step below runs today. `gpu-engine parity` has run on a software adapter (llvmpipe) only; one real GPU in a real browser (Chrome on an Apple M1) matched the CPU on the browser demo. You can also run two trained models in the browser on the [playground](/playground). See [Status](/docs/start/status).
 
 | Step                   | What it does                                                                                                                                                                       |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
