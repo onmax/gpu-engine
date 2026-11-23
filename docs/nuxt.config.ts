@@ -14,11 +14,6 @@ export default defineNuxtConfig({
       description:
         'Define tiny models in TypeScript, train int6 weights and gate releases on a sealed test set. Run them on WebGPU or CPU with zero runtime dependencies.',
       logo: { light: '/logo.svg', dark: '/logo-dark.svg' },
-      badge: {
-        label: 'pre-release',
-        tooltip:
-          'On npm as a 0.0.x pre-release; all v1 commands and heads (tag, pooled, retrieve) work, and WebGPU is experimental.',
-      },
     },
     start: {
       section: 'start',

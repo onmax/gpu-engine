@@ -122,3 +122,9 @@ img[src^='/ecosystem/'] {
   /* A thin ring keeps a dark logo visible on the dark page and a light one on the light page. */
   box-shadow: 0 0 0 1px var(--border);
 }
+
+/* No rule above section headings: the docs theme draws one over every h2, and the space alone separates sections. */
+.docs-content :is(h2:not(.cl-heading > h2), .cl-heading:has(> h2)):not(.not-prose *) {
+  border-top: 0;
+  padding-top: 0;
+}
