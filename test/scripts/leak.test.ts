@@ -103,6 +103,13 @@ describe('pnpm leak', () => {
     expect(run.stdout).toContain('docs/ecosystem.json:1:')
   })
 
+  it('checks the logos in docs/public/ecosystem/ as published content, without the docs-code exception', () => {
+    write('docs/public/ecosystem/a--b.svg', '<svg><title>okapi</title></svg>\n')
+    const run = leak({ GPU_ENGINE_LEAK_PATTERN: pattern })
+    expect(run.status).toBe(1)
+    expect(run.stdout).toContain('docs/public/ecosystem/a--b.svg:1:')
+  })
+
   it('rejects a pattern without a banned line, an unknown key, a regex that does not compile, an empty line or a banned regex that matches empty text', () => {
     for (const bad of [
       'docs-code-allowed: okapi\n',

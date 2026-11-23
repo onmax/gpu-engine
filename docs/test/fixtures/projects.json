@@ -23,6 +23,7 @@
         "training": "https://raw.githubusercontent.com/vercel-labs/gpu-lexer/main/README.md"
       },
       "added": "2026-11-22",
+      "icon": null,
       "stats": {
         "stars": 1240,
         "createdAt": "2026-09-30T10:12:00Z",
@@ -50,6 +51,7 @@
         "backends": "https://www.npmjs.com/package/chrono-field"
       },
       "added": "2026-11-22",
+      "icon": null,
       "stats": {
         "stars": 38,
         "createdAt": "2026-10-20T14:00:00Z",
@@ -81,6 +83,7 @@
         "training": "https://raw.githubusercontent.com/arikchakma/gpu-time/main/README.md"
       },
       "added": "2026-11-22",
+      "icon": "icons/arikchakma--gpu-time.svg",
       "stats": {
         "stars": 217,
         "createdAt": "2026-10-02T17:30:00Z",
@@ -112,6 +115,7 @@
         "training": "https://docs-search.example.dev/model"
       },
       "added": "2026-11-22",
+      "icon": null,
       "stats": {
         "stars": 12,
         "createdAt": "2026-11-01T12:00:00Z",
@@ -140,6 +144,7 @@
         "training": "https://raw.githubusercontent.com/AnandChowdhary/gpu-utils/main/README.md"
       },
       "added": "2026-11-22",
+      "icon": null,
       "stats": {
         "stars": 540,
         "createdAt": "2026-10-11T08:00:00Z",

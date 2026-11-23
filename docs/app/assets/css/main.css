@@ -112,3 +112,13 @@
 .docs-content h4:not(.not-prose *) {
   letter-spacing: -0.01em;
 }
+
+/* Ecosystem logos (scripts/ecosystem-page.ts): 20px, inline before the project name. Images are blocks by default. */
+img[src^='/ecosystem/'] {
+  display: inline-block;
+  margin: 0 0.375rem 0 0;
+  vertical-align: -0.25rem;
+  border-radius: 0.25rem;
+  /* A thin ring keeps a dark logo visible on the dark page and a light one on the light page. */
+  box-shadow: 0 0 0 1px var(--border);
+}

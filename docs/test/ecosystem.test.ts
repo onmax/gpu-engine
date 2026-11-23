@@ -6,7 +6,15 @@ import { fileURLToPath } from 'node:url'
 import { renderHtml } from '@comark/html'
 import { expect, test } from 'vitest'
 import { escapeText, renderEcosystem, runsOn } from '../scripts/ecosystem-page.ts'
-import { droppedMessage, entryProblems, parseEcosystem, type Project, serialize, sync } from '../scripts/ecosystem.ts'
+import {
+  droppedMessage,
+  entryProblems,
+  parseEcosystem,
+  type Project,
+  serialize,
+  sync,
+  syncIcons,
+} from '../scripts/ecosystem.ts'
 
 const site = fileURLToPath(new URL('../', import.meta.url))
 const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -226,6 +234,7 @@ test('the page escapes Markdown, HTML and component syntax and folds every line 
     precision: '<img src=x onerror=alert(1)>',
     homepage: null,
     npm: null,
+    icon: null,
   }
   expect(entryProblems(hostile)).toEqual([])
   const out = renderEcosystem({ refreshedAt: fixture.refreshedAt, projects: [hostile] })
@@ -269,7 +278,7 @@ test('each category is a list of two-line entries, with no table and no n/a', ()
   expect(page).not.toContain('n/a')
   expect(page).toContain(
     [
-      '- **gpu-time** `arikchakma/gpu-time`: Parses English dates, times and recurrence rules into structured values, on CPU or WebGPU. [Demo](https://gpu-time.example.dev/), [npm](https://www.npmjs.com/package/gpu-time)\\',
+      '- ![](/ecosystem/arikchakma--gpu-time.svg){width="20" height="20" alt="" zoom="false" :zoom="false"} **gpu-time** `arikchakma/gpu-time`: Parses English dates, times and recurrence rules into structured values, on CPU or WebGPU. [Demo](https://gpu-time.example.dev/), [npm](https://www.npmjs.com/package/gpu-time)\\',
       '  :badge[41K params] :badge[30.7 kB int6 weights] :badge[WebGPU with CPU fallback]',
     ].join('\n'),
   )
@@ -383,10 +392,76 @@ test('the sync writes nothing when the pattern matches a line outside every reco
 test('the sync stores each homepage as the URL the page publishes and checks that form for banned names', () => {
   const base = fixture.projects.find((project) => project.kind === 'model' && project.homepage !== null)
   if (!base) throw new Error('the fixture needs a model with a homepage')
-  const plain = { ...base, repo: 'example-org/plain', homepage: 'https://Example.com' }
-  const encoded = { ...base, repo: 'example-org/encoded', homepage: 'https://bl%6Frpton.test/' }
+  const plain = { ...base, repo: 'example-org/plain', homepage: 'https://Example.com', icon: null }
+  const encoded = { ...base, repo: 'example-org/encoded', homepage: 'https://bl%6Frpton.test/', icon: null }
   const result = sync({ ...fixture, projects: [plain, encoded] }, banned)
   expect(result.dropped).toEqual([1])
   expect(result.ecosystem.projects.map((project) => project.homepage)).toEqual(['https://example.com/'])
   expect(entryProblems({ ...base, homepage: 'https://Example.com' })).toEqual([expect.stringMatching(/^homepage: /)])
+})
+
+test('an icon path must be icons/<owner>--<repo>.<ext> for the entry repo', () => {
+  const time = fixture.projects.find((project) => project.repo === 'arikchakma/gpu-time')
+  if (!time) throw new Error('the fixture needs gpu-time')
+  expect(entryProblems({ ...time, icon: null })).toEqual([])
+  for (const icon of ['icons/arikchakma--gpu-time.png', 'icons/arikchakma--gpu-time.svg'])
+    expect(entryProblems({ ...time, icon })).toEqual([])
+  for (const icon of [
+    'icons/other--repo.png',
+    'icons/arikchakma--gpu-time.html',
+    '../icons/arikchakma--gpu-time.png',
+    'https://evil.dev/arikchakma--gpu-time.png',
+    'icons/arikchakma--gpu-time.png){onerror=x}',
+  ])
+    expect(entryProblems({ ...time, icon })).toEqual([expect.stringMatching(/^icon: /)])
+})
+
+test('the sync publishes only served images, leaves out the rest and nulls their icon', () => {
+  const svg = (body: string) =>
+    new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${body}</svg>`.padEnd(80))
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, ...new Array(80).fill(0)])
+  const base = synced.ecosystem.projects.find((project) => project.repo === 'arikchakma/gpu-time')
+  if (!base) throw new Error('the fixture needs gpu-time')
+  const entry = (owner: string, ext: string) => ({
+    ...base,
+    repo: `${owner}/x`,
+    icon: `icons/${owner}--x.${ext}`,
+  })
+  const files: Record<string, Uint8Array> = {
+    'icons/good--x.svg': svg('<rect width="32" height="32"/>'),
+    'icons/raster--x.png': png,
+    'icons/script--x.svg': svg('<script>alert(1)</script>'),
+    'icons/named--x.svg': svg('<title>blorpton</title><rect/>'),
+    'icons/lies--x.png': svg('<rect/>'),
+  }
+  const projects = ['good:svg', 'raster:png', 'script:svg', 'named:svg', 'lies:png', 'gone:png'].map((spec) => {
+    const [owner = '', ext = ''] = spec.split(':')
+    return entry(owner, ext)
+  })
+  const result = syncIcons({ refreshedAt: fixture.refreshedAt, projects }, (icon) => files[icon] ?? null, banned)
+  expect([...result.files.keys()]).toEqual(['good--x.svg', 'raster--x.png'])
+  expect(result.rejected).toBe(4)
+  expect(result.ecosystem.projects.map((project) => project.icon)).toEqual([
+    'icons/good--x.svg',
+    'icons/raster--x.png',
+    null,
+    null,
+    null,
+    null,
+  ])
+  const page = renderEcosystem(result.ecosystem)
+  expect(page).toContain(
+    '- ![](/ecosystem/good--x.svg){width="20" height="20" alt="" zoom="false" :zoom="false"} **gpu-time**',
+  )
+  expect(page.match(/!\[\]\(/g)).toHaveLength(2)
+})
+
+test('an icon renders through the docs Markdown parser as a 20px image', async () => {
+  const time = synced.ecosystem.projects.find((project) => project.repo === 'arikchakma/gpu-time')
+  if (!time) throw new Error('the fixture needs gpu-time')
+  const html = await renderHtml(renderEcosystem({ refreshedAt: fixture.refreshedAt, projects: [time] }))
+  expect(html).toMatch(/<img[^>]*src="\/ecosystem\/arikchakma--gpu-time\.svg"/)
+  expect(html).toMatch(/<img[^>]*width="20"/)
+  expect(html).toMatch(/<img[^>]*alt=""/)
+  expect(html).toMatch(/<img[^>]*zoom="false"/)
 })

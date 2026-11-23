@@ -22,6 +22,7 @@
         "training": "https://github.com/MatrixAges/gpu-code-spacer/blob/master/models/training.json#L2"
       },
       "added": "2026-11-22",
+      "icon": "icons/MatrixAges--gpu-code-spacer.svg",
       "stats": {
         "archived": false,
         "createdAt": "2026-09-10T07:51:10Z",
@@ -53,6 +54,7 @@
         "training": "https://github.com/vercel-labs/gpu-lexer/blob/main/README.md#L52"
       },
       "added": "2026-11-22",
+      "icon": "icons/vercel-labs--gpu-lexer.png",
       "stats": {
         "archived": false,
         "createdAt": "2026-09-09T15:23:14Z",
@@ -80,6 +82,7 @@
         "backends": "https://github.com/slorber/gpu-lexer-textarea/blob/main/README.md#L22"
       },
       "added": "2026-11-22",
+      "icon": "icons/slorber--gpu-lexer-textarea.jpg",
       "stats": {
         "archived": false,
         "createdAt": "2026-09-15T15:04:18Z",
@@ -110,6 +113,7 @@
         "training": "https://github.com/NicoAvanzDev/gpu-md/blob/main/README.md#L3"
       },
       "added": "2026-11-22",
+      "icon": "icons/NicoAvanzDev--gpu-md.svg",
       "stats": {
         "archived": false,
         "createdAt": "2026-09-16T09:32:40Z",
@@ -137,6 +141,7 @@
         "backends": "https://github.com/jlsajfj/gpu-lexer-extension/blob/main/README.md#L15"
       },
       "added": "2026-11-22",
+      "icon": "icons/jlsajfj--gpu-lexer-extension.jpg",
       "stats": {
         "archived": false,
         "createdAt": "2026-09-10T03:51:31Z",
@@ -167,6 +172,7 @@
         "training": "https://github.com/jlucaso1/tint-lexer/blob/main/crates/tint-cli/src/training.rs#L4"
       },
       "added": "2026-11-22",
+      "icon": "icons/jlucaso1--tint-lexer.jpg",
       "stats": {
         "archived": false,
         "createdAt": "2026-09-10T20:37:52Z",
@@ -194,6 +200,7 @@
         "backends": "https://github.com/nuskey8/tiptap-code-block-gpu-lexer/blob/main/README.md#L12"
       },
       "added": "2026-11-22",
+      "icon": "icons/nuskey8--tiptap-code-block-gpu-lexer.png",
       "stats": {
         "archived": false,
         "createdAt": "2026-10-01T13:57:24Z",
@@ -221,6 +228,7 @@
         "backends": "https://github.com/HerringtonDarkholme/github-gpu-highlighting/blob/main/README.md#L27"
       },
       "added": "2026-11-22",
+      "icon": "icons/HerringtonDarkholme--github-gpu-highlighting.jpg",
       "stats": {
         "archived": false,
         "createdAt": "2026-10-17T16:18:30Z",
@@ -251,6 +259,7 @@
         "training": "https://github.com/jlsajfj/gpu-cron/blob/main/train/model.py#L12"
       },
       "added": "2026-11-22",
+      "icon": "icons/jlsajfj--gpu-cron.jpg",
       "stats": {
         "archived": false,
         "createdAt": "2026-09-12T17:07:07Z",
@@ -282,6 +291,7 @@
         "training": "https://github.com/manuschillerdev/gpu-cron/blob/main/MODEL_CARD.md#L5"
       },
       "added": "2026-11-22",
+      "icon": "icons/manuschillerdev--gpu-cron.png",
       "stats": {
         "archived": false,
         "createdAt": "2026-09-12T10:42:56Z",
@@ -312,6 +322,7 @@
         "training": "https://github.com/f0rr0/gpu-postal/blob/main/MODEL_CARD.md#L16"
       },
       "added": "2026-11-22",
+      "icon": "icons/f0rr0--gpu-postal.jpg",
       "stats": {
         "archived": false,
         "createdAt": "2026-09-14T19:46:45Z",
@@ -342,6 +353,7 @@
         "training": "https://github.com/athrvk/gpu-sankhya/blob/master/python/sankhya/train.py#L12"
       },
       "added": "2026-11-22",
+      "icon": "icons/athrvk--gpu-sankhya.png",
       "stats": {
         "archived": false,
         "createdAt": "2026-09-16T11:20:55Z",
@@ -373,6 +385,7 @@
         "training": "https://github.com/arikchakma/gpu-time/blob/main/README.md#L72"
       },
       "added": "2026-11-22",
+      "icon": "icons/arikchakma--gpu-time.svg",
       "stats": {
         "archived": false,
         "createdAt": "2026-09-11T08:13:01Z",
@@ -402,6 +415,7 @@
         "training": "https://github.com/AnandChowdhary/gpu-utils/blob/main/tooling/python/pyproject.toml#L6"
       },
       "added": "2026-11-22",
+      "icon": "icons/AnandChowdhary--gpu-utils.jpg",
       "stats": {
         "archived": false,
         "createdAt": "2026-09-17T11:09:54Z",
@@ -433,6 +447,7 @@
         "training": "https://github.com/AhmedAbdel-Aal/tinySarf/blob/main/MODEL_CARD.md#L61"
       },
       "added": "2026-11-22",
+      "icon": "icons/AhmedAbdel-Aal--tinySarf.jpg",
       "stats": {
         "archived": false,
         "createdAt": "2026-09-11T20:49:41Z",
@@ -464,6 +479,7 @@
         "training": "https://github.com/antfu/gpu-icons-search/blob/main/MODEL_CARD.md#L31"
       },
       "added": "2026-11-22",
+      "icon": "icons/antfu--gpu-icons-search.jpg",
       "stats": {
         "archived": false,
         "createdAt": "2026-11-20T07:41:12Z",
@@ -494,6 +510,7 @@
         "training": "https://github.com/safzanpirani/gpu-query/blob/main/spike/train.py#L23"
       },
       "added": "2026-11-22",
+      "icon": "icons/safzanpirani--gpu-query.png",
       "stats": {
         "archived": false,
         "createdAt": "2026-09-11T21:43:44Z",
@@ -524,6 +541,7 @@
         "training": "https://github.com/maxffarrell/gpu-search/blob/main/docs/model-card.md#L33"
       },
       "added": "2026-11-22",
+      "icon": "icons/maxffarrell--gpu-search.svg",
       "stats": {
         "archived": false,
         "createdAt": "2026-09-12T20:48:31Z",
@@ -555,6 +573,7 @@
         "training": "https://github.com/sorrycc/gpu-doodle/blob/main/README.md#L67"
       },
       "added": "2026-11-22",
+      "icon": "icons/sorrycc--gpu-doodle.svg",
       "stats": {
         "archived": false,
         "createdAt": "2026-09-13T13:36:12Z",
@@ -584,6 +603,7 @@
         "training": "https://github.com/dy/gpu-font/blob/main/development.md#L25"
       },
       "added": "2026-11-22",
+      "icon": "icons/dy--gpu-font.svg",
       "stats": {
         "archived": false,
         "createdAt": "2026-09-22T16:34:57Z",
@@ -614,6 +634,7 @@
         "training": "https://github.com/arihantbansal/gpu-color/blob/main/training/pyproject.toml#L9"
       },
       "added": "2026-11-22",
+      "icon": "icons/arihantbansal--gpu-color.jpg",
       "stats": {
         "archived": false,
         "createdAt": "2026-09-19T18:31:50Z",
@@ -645,6 +666,7 @@
         "training": "https://github.com/aaronvanston/neural-flexbox/blob/main/README.md#L76"
       },
       "added": "2026-11-22",
+      "icon": "icons/aaronvanston--neural-flexbox.svg",
       "stats": {
         "archived": false,
         "createdAt": "2026-09-11T23:27:19Z",

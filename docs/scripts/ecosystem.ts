@@ -4,9 +4,11 @@
 // Ecosystem page reads, and writes the rest. Without a valid pattern it exits 2 and writes nothing. Never edit
 // docs/ecosystem.json by hand (AGENTS.md).
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadLeakPattern } from '../../scripts/leak-pattern.ts'
+import { sniff, svgText } from './icons.ts'
 
 export const listRepo = 'onmax/awesome-tiny-webgpu-models'
 
@@ -39,6 +41,8 @@ export interface Project {
   integrates: string | null
   sources: Record<string, string>
   added: string
+  /** `icons/<owner>--<repo>.<ext>` in the list repository; the sync copies it to `public/ecosystem/`. */
+  icon: string | null
   stats: ProjectStats
 }
 
@@ -64,6 +68,7 @@ const recordKeys = [
   'integrates',
   'sources',
   'added',
+  'icon',
   'stats',
 ]
 
@@ -115,6 +120,10 @@ const isHomepage = (value: unknown): value is string => {
 const npmName = /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/
 const isNpmName = (value: unknown): value is string =>
   typeof value === 'string' && value.length <= 214 && npmName.test(value)
+const iconExts = ['png', 'ico', 'jpg', 'webp', 'gif', 'svg'] as const
+/** The icon path of a repo: `icons/<owner>--<repo>.<ext>`, the only form the sync copies and the page links. */
+export const isIconPath = (value: unknown, repo: string): value is string =>
+  typeof value === 'string' && iconExts.some((ext) => value === `icons/${repo.replace('/', '--')}.${ext}`)
 const isOneOf =
   <T extends string>(values: readonly T[]) =>
   (value: unknown): value is T =>
@@ -169,6 +178,11 @@ export function entryProblems(entry: unknown): string[] {
   )
   check('sources', isObject(entry.sources) && Object.values(entry.sources).every(isHttps), 'an object of https URLs')
   check('added', typeof entry.added === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(entry.added), 'YYYY-MM-DD')
+  check(
+    'icon',
+    entry.icon === null || (typeof entry.repo === 'string' && isIconPath(entry.icon, entry.repo)),
+    'icons/<owner>--<repo>.<png | ico | jpg | webp | gif | svg> for the entry repo, or null',
+  )
   const stats = entry.stats
   check(
     'stats',
@@ -260,6 +274,36 @@ export function sync(data: unknown, banned: RegExp): { ecosystem: Ecosystem; dro
   return { ecosystem, dropped }
 }
 
+/** Where the page finds an icon: `public/ecosystem/<owner>--<repo>.<ext>`, served at `/ecosystem/<file>`. */
+export const iconFile = (icon: string) => icon.slice('icons/'.length)
+
+/**
+ * The icon files to publish, read through `read` (null when the file is missing). An icon that is missing, is not an
+ * image the site serves (sniff in icons.ts) or is an SVG whose text matches the banned-name pattern is left out, and
+ * its entry's icon becomes null, so the page never links a file the sync did not write.
+ */
+export function syncIcons(
+  ecosystem: Ecosystem,
+  read: (icon: string) => Uint8Array | null,
+  banned: RegExp,
+): { ecosystem: Ecosystem; files: Map<string, Uint8Array>; rejected: number } {
+  const files = new Map<string, Uint8Array>()
+  let rejected = 0
+  const projects = ecosystem.projects.map((project) => {
+    if (project.icon === null) return project
+    const bytes = read(project.icon)
+    const ext = bytes === null ? null : sniff(bytes)
+    const text = bytes === null ? null : svgText(bytes)
+    if (bytes === null || ext === null || !project.icon.endsWith(`.${ext}`) || (text !== null && banned.test(text))) {
+      rejected++
+      return { ...project, icon: null }
+    }
+    files.set(iconFile(project.icon), bytes)
+    return project
+  })
+  return { ecosystem: { ...ecosystem, projects }, files, rejected }
+}
+
 /** The log line for the dropped entries. It names only their count and indexes, so it never prints a banned word. */
 export function droppedMessage(dropped: number[]): string {
   const where = dropped.map((index) => `projects[${index}]`).join(', ')
@@ -311,10 +355,31 @@ if (import.meta.main) {
     console.error(`ecosystem: wrote nothing. ${error instanceof Error ? error.message : String(error)}`)
     process.exit(1)
   }
-  const { ecosystem, dropped } = result
+  const { dropped } = result
   if (dropped.length > 0) console.log(droppedMessage(dropped))
+  const readIcon = (icon: string): Uint8Array | null => {
+    try {
+      if (path) {
+        const file = join(dirname(path), icon)
+        return existsSync(file) ? new Uint8Array(readFileSync(file)) : null
+      }
+      return new Uint8Array(
+        execFileSync('gh', ['api', `repos/${listRepo}/contents/${icon}`, '-H', 'Accept: application/vnd.github.raw'], {
+          maxBuffer: 16 * 1024 * 1024,
+          stdio: ['ignore', 'pipe', 'ignore'],
+        }),
+      )
+    } catch {
+      return null
+    }
+  }
+  const { ecosystem, files, rejected } = syncIcons(result.ecosystem, readIcon, pattern.banned)
+  const iconDir = fileURLToPath(new URL('../public/ecosystem/', import.meta.url))
+  mkdirSync(iconDir, { recursive: true })
+  for (const file of readdirSync(iconDir)) if (!files.has(file)) rmSync(join(iconDir, file))
+  for (const [file, bytes] of files) writeFileSync(join(iconDir, file), bytes)
   writeFileSync(fileURLToPath(new URL('../ecosystem.json', import.meta.url)), serialize(ecosystem))
   console.log(
-    `ecosystem: wrote ecosystem.json with ${ecosystem.projects.length} project(s) from ${path ?? listRepo}, refreshed ${ecosystem.refreshedAt}`,
+    `ecosystem: wrote ecosystem.json with ${ecosystem.projects.length} project(s) and ${files.size} icon(s) from ${path ?? listRepo}, refreshed ${ecosystem.refreshedAt}${rejected > 0 ? `; left out ${rejected} icon(s) that are missing, not a served image or match the banned-name pattern` : ''}`,
   )
 }

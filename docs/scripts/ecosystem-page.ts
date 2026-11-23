@@ -6,7 +6,7 @@
 // Markdown, HTML or component of its own.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { categories, type Ecosystem, parseEcosystem, type Project } from './ecosystem.ts'
+import { categories, type Ecosystem, iconFile, parseEcosystem, type Project } from './ecosystem.ts'
 import { formatBytes, formatCount } from './format.ts'
 
 const site = fileURLToPath(new URL('../', import.meta.url))
@@ -82,7 +82,13 @@ function links(project: Project): string | null {
 /** One list item on two lines: name, slug, description and links, then the fact badges. */
 function entry(project: Project, names: Map<string, string>): string {
   const link = links(project)
-  const first = `- **${escapeText(project.name)}** \`${project.repo}\`: ${escapeText(project.description)}${link ? ` ${link}` : ''}`
+  // The icon path passed the shape check (isIconPath), so the file name holds only letters, digits, `.`, `_` and `-`.
+  // The logo is decorative (the name follows it), and a 20px image gets no zoom: `zoom="false"` turns off comark's zoom,
+  // which drops the attribute, and `:zoom="false"` turns off the Nuxt UI image's own.
+  const icon = project.icon
+    ? `![](/ecosystem/${iconFile(project.icon)}){width="20" height="20" alt="" zoom="false" :zoom="false"} `
+    : ''
+  const first = `- ${icon}**${escapeText(project.name)}** \`${project.repo}\`: ${escapeText(project.description)}${link ? ` ${link}` : ''}`
   return `${first}\\\n  ${badges(project, names)}`
 }
 
