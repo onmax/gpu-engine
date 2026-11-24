@@ -23,7 +23,7 @@ import type {
 } from '../types.ts'
 import { LOCK_KINDS, REGENERATE_KINDS, regenerateData, runDataStep, SET_KINDS } from './dataset.ts'
 import type { DataLock, LockKind, RegenerateKind, SetExamples } from './dataset.ts'
-import { evaluate, meanScore, modelScores, scoreExamples } from './evaluate.ts'
+import { evaluate, meanScore, modelScores, scoreSets } from './evaluate.ts'
 import { brotliSize, formatGateLine, gateLines, gatePasses, readGateFile } from './gate.ts'
 import { finite, nonNegativeInteger, object, readJson, record, safeSeed, sha256Hex } from './json.ts'
 import { loadProject } from './project.ts'
@@ -242,10 +242,11 @@ async function listMisses(ctx: CommandContext, project: Project, modelPlan: Mode
     )
   }
   const weights = dequantize(decode(bytes), modelPlan)
+  const chosen = only === undefined ? dev : { [only]: dev[only] ?? [] }
   let misses = 0
-  for (const [set, examples] of Object.entries(dev)) {
-    if (only !== undefined && set !== only) continue
-    for (const [index, scored] of scoreExamples(project, modelPlan, weights, set, examples).entries()) {
+  for (const [set, scores] of scoreSets(project, modelPlan, weights, chosen)) {
+    const examples = chosen[set] ?? []
+    for (const [index, scored] of scores.entries()) {
       if (scored.model >= scored.oracle) continue
       misses++
       const input = JSON.stringify(examples[index]?.input)

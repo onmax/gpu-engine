@@ -137,6 +137,12 @@ describe('a retrieve package', () => {
     expect(row).toMatchObject({ idea: 'retrieve fixture', gate: 'pass' })
     // Measured: dev 1.000 on 30 rows after 0.4 s, level with the overlap baseline.
     expect(row).toMatchObject({ devScore: 1 })
+
+    const misses: string[] = []
+    expect(await runLoop({ ...context(misses), dir: loaded.dir, flags: { fail: true } })).toBe(0)
+    expect(misses.at(-1)).toMatch(/^\d+ dev miss(es)?$/u)
+    expect(misses.at(-1)).toBe(`${misses.length - 1} dev ${misses.length === 2 ? 'miss' : 'misses'}`)
+    for (const line of misses.slice(0, -1)) expect(line).toMatch(/^dev main row \d+: input ".*" expected "/u)
   }, 60_000)
 
   it('PROMOTE_CANDIDATE_STALE: a table edited after `loop`, with its lock entry deleted, leaves the candidate stale', async () => {
