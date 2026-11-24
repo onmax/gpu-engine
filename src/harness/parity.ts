@@ -41,6 +41,7 @@ import {
   softwareAdapter,
   weightsPath,
 } from './report.ts'
+import { sameResult } from './same-result.ts'
 
 /** One input parity runs, with where it came from: `dev <file>:<line>` or `edge: <what>`. */
 export interface Fixture {
@@ -177,30 +178,6 @@ export async function openWebGpu(dir: string): Promise<WebGpuEntry> {
   }
   if (adapter === null) throw engineError('PARITY_ADAPTER_MISSING', `WebGPU found no adapter: ${installFix}`)
   return { gpu, adapter: adapterName(adapter) }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-/** Deep equality where numbers (a values head, retrieve scores) may differ by `tolerance`. */
-function sameResult(a: unknown, b: unknown, tolerance: number): boolean {
-  if (typeof a === 'number' && typeof b === 'number') {
-    return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= tolerance
-  }
-  if (Array.isArray(a) && Array.isArray(b)) {
-    const left: readonly unknown[] = a
-    const right: readonly unknown[] = b
-    return left.length === right.length && left.every((item, index) => sameResult(item, right[index], tolerance))
-  }
-  if (isRecord(a) && isRecord(b)) {
-    const keys = Object.keys(a)
-    return (
-      keys.length === Object.keys(b).length &&
-      keys.every((key) => Object.hasOwn(b, key) && sameResult(a[key], b[key], tolerance))
-    )
-  }
-  return Object.is(a, b)
 }
 
 function bitwiseEqual(a: Float32Array, b: Float32Array): boolean {
