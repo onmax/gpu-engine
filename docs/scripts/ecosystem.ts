@@ -368,8 +368,10 @@ if (import.meta.main) {
         }),
       )
     } catch (error) {
-      const { code, stderr } = error as { code?: unknown; stderr?: unknown }
-      if (path ? code === 'ENOENT' : String(stderr).includes('HTTP 404')) return null
+      const missing = path
+        ? error instanceof Error && 'code' in error && error.code === 'ENOENT'
+        : error instanceof Error && 'stderr' in error && String(error.stderr).includes('HTTP 404')
+      if (missing) return null
       throw new Error(
         `could not read ${icon} from ${path ?? listRepo}: ${error instanceof Error ? error.message : String(error)}`,
       )
