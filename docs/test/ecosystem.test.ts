@@ -15,6 +15,7 @@ import {
   sync,
   syncIcons,
 } from '../scripts/ecosystem.ts'
+import { isSafeSvg } from '../scripts/icons.ts'
 
 const site = fileURLToPath(new URL('../', import.meta.url))
 const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -473,6 +474,20 @@ test('the sync publishes only served images, leaves out the rest and nulls their
     '- ![](/ecosystem/good--x.svg){width="20" height="20" alt="" zoom="false" :zoom="false"} **gpu-time**',
   )
   expect(page.match(/!\[\]\(/g)).toHaveLength(2)
+})
+
+test('SVG icons accept only passive XML and local color styles', () => {
+  const svg = (body: string) => `<svg xmlns="http://www.w3.org/2000/svg">${body}</svg>`
+  expect(isSafeSvg(svg('<style>.mark { fill: #fff; }</style><rect class="mark" width="32"/>'))).toBe(true)
+  for (const body of [
+    '<?catalog-note example?><rect/>',
+    '<rect data-extra="ignored"/>',
+    '<rect fill="&#35;fff"/>',
+    '<style>.mark { font-weight: bold; }</style><rect/>',
+    '<g><rect></g>',
+  ]) {
+    expect(isSafeSvg(svg(body)), body).toBe(false)
+  }
 })
 
 test('an icon renders through the docs Markdown parser as a 20px image', async () => {
