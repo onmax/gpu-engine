@@ -133,15 +133,7 @@ function reference(context: Scorer, example: Example): unknown {
   return example.expect === undefined ? context.decode(context.gold(example.gold), example.input) : example.expect
 }
 
-/** Every method's score on every example of one set, in order. */
-export function scoreExamples(
-  project: Scored,
-  modelPlan: ModelPlan,
-  weights: Float32Array,
-  set: string,
-  examples: readonly Example[],
-): ExampleScore[] {
-  const context = scorer(project, modelPlan, weights)
+function scoreWith(context: Scorer, set: string, examples: readonly Example[]): ExampleScore[] {
   const { metric, baselines } = context.evaluation
   return examples.map((example, index) => {
     const expected = reference(context, example)
@@ -159,6 +151,33 @@ export function scoreExamples(
     const model = checked(metric(predicted, expected), 'model', set, index)
     return { model, baselines: byBaseline, oracle, predicted, reference: expected }
   })
+}
+
+/** Every method's score on every example of one set, in order. */
+export function scoreExamples(
+  project: Scored,
+  modelPlan: ModelPlan,
+  weights: Float32Array,
+  set: string,
+  examples: readonly Example[],
+): ExampleScore[] {
+  return scoreWith(scorer(project, modelPlan, weights), set, examples)
+}
+
+/**
+ * @yields Every method's score on every example of each set, in set order, from one scorer.
+ */
+export function* scoreSets(
+  project: Scored,
+  modelPlan: ModelPlan,
+  weights: Float32Array,
+  sets: Readonly<Record<string, readonly Example[]>>,
+): Generator<readonly [string, ExampleScore[]], void> {
+  let context: Scorer | undefined
+  for (const [set, examples] of Object.entries(sets)) {
+    context ??= scorer(project, modelPlan, weights)
+    yield [set, scoreWith(context, set, examples)]
+  }
 }
 
 function mean(values: readonly number[]): number {
@@ -198,14 +217,13 @@ export function evaluate(
 ): ScoreTable {
   const modelPlan = planOf(project.model)
   const table: Record<string, ScoreTable[string]> = {}
-  for (const [set, examples] of Object.entries(sets)) {
-    const scores = scoreExamples(project, modelPlan, weights, set, examples)
+  for (const [set, scores] of scoreSets(project, modelPlan, weights, sets)) {
     const baselines: Record<string, number> = {}
     for (const name of Object.keys(project.evaluation.baselines)) {
       baselines[name] = mean(scores.map((score) => score.baselines[name] ?? 0))
     }
     table[set] = {
-      examples: examples.length,
+      examples: scores.length,
       model: mean(scores.map((score) => score.model)),
       baselines,
       oracle: mean(scores.map((score) => score.oracle)),

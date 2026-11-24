@@ -1,11 +1,14 @@
 import { join } from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
-import { evaluate, meanScore, modelScores, scoreExamples } from '../../src/harness/evaluate.ts'
+import { evaluate, meanScore, modelScores, scoreExamples, scoreSets } from '../../src/harness/evaluate.ts'
 import { loadProject } from '../../src/harness/project.ts'
 import { plan } from '../../src/kit/plan.ts'
-import type { EvalDefinition, Example, Project } from '../../src/types.ts'
+import { initWeights } from '../../src/train/trainer.ts'
+import { createRandom } from '../../src/kit/rng.ts'
+import type { EvalDefinition, Example, Project, TableRow } from '../../src/types.ts'
 
 const fixture = join(import.meta.dirname, '../fixtures/project-tag')
+const retrieveFixture = join(import.meta.dirname, '../fixtures/project-retrieve')
 
 /** Zero weights give equal logits, so the tag head decodes every token to its first label, `number`. */
 async function zeroModel() {
@@ -88,5 +91,107 @@ describe('evaluate', () => {
     const run = () => evaluate({ ...project, evaluation }, weights, { main: examples })
     expect(run).toThrow('metric returned NaN for rules on main row 1, expected a number')
     expect(run).not.toThrow(/Ana/u)
+  })
+})
+
+/** A synthetic two-row table that counts how often scoring reads a row's text. */
+function countedTable(): { table: TableRow[]; reads: () => number } {
+  let reads = 0
+  const row = (id: string, text: string): TableRow => ({
+    id,
+    get text() {
+      reads++
+      return text
+    },
+  })
+  return { table: [row('open', 'open file'), row('save', 'save file')], reads: () => reads }
+}
+
+async function retrieveModel() {
+  const loaded = await loadProject(retrieveFixture)
+  const modelPlan = plan(loaded.model)
+  const evaluation: EvalDefinition = {
+    ...loaded.evaluation,
+    decode: (raw) => {
+      const top: unknown = Array.isArray(raw) ? raw[0] : undefined
+      return typeof top === 'object' && top !== null && 'id' in top ? top.id : undefined
+    },
+    metric: (pred, gold) => (pred === gold ? 1 : 0),
+    baselines: { open: () => 'open' },
+  }
+  const weights = (seed: number) => initWeights(modelPlan, createRandom(seed))
+  return { project: { ...loaded, evaluation }, modelPlan, weights }
+}
+
+const queries: Readonly<Record<string, readonly Example[]>> = {
+  first: [{ input: 'open file', gold: ['open'] }],
+  second: [
+    { input: 'save file', gold: ['save'] },
+    { input: 'open', gold: ['open'] },
+  ],
+  third: [{ input: 'file save', gold: ['save'] }],
+}
+
+describe('scoring a retrieve head on several sets', () => {
+  it('encodes the table once per scoring call, not once per set', async () => {
+    const { project, modelPlan, weights } = await retrieveModel()
+    const { table, reads } = countedTable()
+    const scored = evaluate({ ...project, table }, weights(1), queries)
+    expect(reads()).toBe(table.length)
+    expect(Object.keys(scored)).toEqual(['first', 'second', 'third'])
+    expect(Object.values(scored).map((set) => set.examples)).toEqual([1, 2, 1])
+    for (const set of Object.values(scored)) expect(set.oracle).toBe(1)
+
+    const before = reads()
+    const each = Object.fromEntries(scoreSets({ ...project, table }, modelPlan, weights(1), queries))
+    expect(reads() - before).toBe(table.length)
+    expect(Object.keys(each)).toEqual(['first', 'second', 'third'])
+    expect(Object.values(each).map((scores) => scores.length)).toEqual([1, 2, 1])
+  })
+
+  it('scores each set when it is consumed', async () => {
+    const { project, modelPlan, weights } = await retrieveModel()
+    const { table, reads } = countedTable()
+    const sets = {
+      first: [{ input: 'open file', gold: ['open'] }],
+      second: [
+        {
+          get input(): string {
+            throw new Error('second input read')
+          },
+          gold: ['save'],
+        },
+      ],
+    }
+    const scores = scoreSets({ ...project, table }, modelPlan, weights(1), sets)
+    expect(reads()).toBe(0)
+    expect(scores.next().value?.[0]).toBe('first')
+    expect(reads()).toBe(table.length)
+    expect(() => scores.next()).toThrow('second input read')
+    expect(reads()).toBe(table.length)
+  })
+
+  it('scores each set as a call of its own would, and encodes again for other weights', async () => {
+    const { project, modelPlan, weights } = await retrieveModel()
+    const { table, reads } = countedTable()
+    const scored = { ...project, table }
+    for (const seed of [1, 2]) {
+      const together = Object.fromEntries(scoreSets(scored, modelPlan, weights(seed), queries))
+      const apart = Object.fromEntries(
+        Object.entries(queries).map(([set, rows]) => [set, scoreExamples(scored, modelPlan, weights(seed), set, rows)]),
+      )
+      expect(together).toEqual(apart)
+    }
+    // Per seed: one encode for the sets together, then one per set apart.
+    expect(reads()).toBe(2 * (1 + 3) * table.length)
+  })
+
+  it('reads no table and needs none when there are no sets', async () => {
+    const { project, modelPlan, weights } = await retrieveModel()
+    const { table, reads } = countedTable()
+    expect(evaluate({ ...project, table }, weights(1), {})).toEqual({})
+    expect([...scoreSets({ ...project, table: undefined }, modelPlan, weights(1), {})]).toEqual([])
+    expect(reads()).toBe(0)
+    expect(() => evaluate({ ...project, table: undefined }, weights(1), { first: [] })).toThrow('RUN_TABLE_MISSING')
   })
 })
