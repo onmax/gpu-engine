@@ -6,8 +6,9 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { ShippedEntry } from '../../examples/browser-demo/src/demo.ts'
+import type { DemoBackend, ShippedEntry } from '../../examples/browser-demo/src/demo.ts'
 import { bundle } from '../../src/harness/build.ts'
+import { diagnostic } from '../../src/runtime-errors.ts'
 
 const repo = join(import.meta.dirname, '../..')
 
@@ -36,5 +37,24 @@ export async function builtExamples(): Promise<{ readonly tag: ShippedEntry; rea
     return { tag: await builtEntry(dir, 'tag'), retrieve: await builtEntry(dir, 'retrieve') }
   } finally {
     await rm(dir, { recursive: true, force: true })
+  }
+}
+
+/** `entry`, whose models on `backend` return RUN_GPU_FAILED, as on a lost device, from run `after + 1` on. */
+export function failsAfter(entry: ShippedEntry, backend: DemoBackend, after: number): ShippedEntry {
+  return {
+    async load(options) {
+      const model = await entry.load(options)
+      let runs = 0
+      return {
+        async run(text) {
+          runs++
+          if (options.backend !== backend || runs <= after) return model.run(text)
+          return [diagnostic('RUN_GPU_FAILED', 'the device was lost'), undefined]
+        },
+        inspect: () => model.inspect(),
+        destroy: () => model.destroy(),
+      }
+    },
   }
 }
