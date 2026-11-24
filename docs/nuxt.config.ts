@@ -38,11 +38,13 @@ export default defineNuxtConfig({
   app: {
     head: {
       script: commentsProjectId
-        ? [{
-            type: 'module',
-            src: 'https://console.vitehub.dev/hosted-comments.js',
-            'data-vitehub-comments': commentsProjectId,
-          }]
+        ? [
+            {
+              type: 'module',
+              src: 'https://console.vitehub.dev/hosted-comments.js',
+              'data-vitehub-comments': commentsProjectId,
+            },
+          ]
         : [],
       link: [
         { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
