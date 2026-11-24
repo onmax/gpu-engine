@@ -69,7 +69,7 @@ async function shipFindings(dir: string) {
 
 const codes = (found: { code: string }[]) => found.map(({ code }) => code)
 
-describe('checkShip', { timeout: 60_000 }, () => {
+describe('checkShip', () => {
   it('passes a built package that ships only its module, with the weights, within the budget', async () => {
     expect(await shipFindings(await built())).toEqual([])
   })

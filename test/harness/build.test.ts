@@ -327,7 +327,7 @@ describe('bundle', () => {
   })
 })
 
-describe('declarations', { timeout: 60_000 }, () => {
+describe('declarations', () => {
   it('declares what a conditional type, a mapped type and a default expression name, so a strict app typechecks', async () => {
     const pkg = await tempDir()
     await write(pkg, {
