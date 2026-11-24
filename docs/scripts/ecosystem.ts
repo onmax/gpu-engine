@@ -4,7 +4,7 @@
 // Ecosystem page reads, and writes the rest. Without a valid pattern it exits 2 and writes nothing. Never edit
 // docs/ecosystem.json by hand (AGENTS.md).
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadLeakPattern } from '../../scripts/leak-pattern.ts'
@@ -356,14 +356,11 @@ if (import.meta.main) {
         ['api', `repos/${listRepo}/contents/projects.json`, '-H', 'Accept: application/vnd.github.raw'],
         { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
       )
-  // Only a file the list repository does not have is a missing icon. Any other failure (network, rate limit, auth)
-  // throws, so the sync writes nothing rather than deleting the icons it could not read.
+  // Only a file the source does not have (ENOENT, HTTP 404) is a missing icon. Any other failure (permissions, network,
+  // rate limit, auth) throws, so the sync writes nothing rather than deleting the icons it could not read.
   const readIcon = (icon: string): Uint8Array | null => {
-    if (path) {
-      const file = join(dirname(path), icon)
-      return existsSync(file) ? new Uint8Array(readFileSync(file)) : null
-    }
     try {
+      if (path) return new Uint8Array(readFileSync(join(dirname(path), icon)))
       return new Uint8Array(
         execFileSync('gh', ['api', `repos/${listRepo}/contents/${icon}`, '-H', 'Accept: application/vnd.github.raw'], {
           maxBuffer: 16 * 1024 * 1024,
@@ -371,9 +368,10 @@ if (import.meta.main) {
         }),
       )
     } catch (error) {
-      if (String((error as { stderr?: unknown }).stderr).includes('HTTP 404')) return null
+      const { code, stderr } = error as { code?: unknown; stderr?: unknown }
+      if (path ? code === 'ENOENT' : String(stderr).includes('HTTP 404')) return null
       throw new Error(
-        `could not read ${icon} from ${listRepo}: ${error instanceof Error ? error.message : String(error)}`,
+        `could not read ${icon} from ${path ?? listRepo}: ${error instanceof Error ? error.message : String(error)}`,
       )
     }
   }

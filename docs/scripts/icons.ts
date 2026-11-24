@@ -6,9 +6,11 @@ const maxSvgBytes = 64 * 1024
 
 const elements = new Set('svg g path rect circle ellipse line polyline polygon text title desc style'.split(' '))
 const attributes = new Set(
-  ('class id viewBox preserveAspectRatio width height x y x1 x2 y1 y2 cx cy r rx ry d points ' +
+  (
+    'class id viewBox preserveAspectRatio width height x y x1 x2 y1 y2 cx cy r rx ry d points ' +
     'fill fill-rule fill-opacity stroke stroke-width stroke-linecap stroke-linejoin stroke-miterlimit ' +
-    'stroke-dasharray stroke-dashoffset stroke-opacity opacity transform text-anchor font-family font-size font-weight').split(' '),
+    'stroke-dasharray stroke-dashoffset stroke-opacity opacity transform text-anchor font-family font-size font-weight'
+  ).split(' '),
 )
 const declaration = /^<\?xml version="1\.0"(?: encoding="UTF-8")?\?>/
 const tag = /^<(\/?)([a-zA-Z]+)([^<>]*?)(\/?)>$/
