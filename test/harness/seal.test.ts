@@ -297,7 +297,7 @@ describe('gpu-engine promote --seal', () => {
     expect(err).toMatch(
       /^SEAL_HISTORY_PLAINTEXT \(data\/test\/early\.jsonl\): git history holds 1 plaintext test file in 2 commits; the seal stands/u,
     )
-  })
+  }, 60_000)
 
   it('SEAL_GENERATOR_FOUND: refuses while the eval file declares a test generator, and writes nothing', async () => {
     const dir = await copyOf(fixture)

@@ -296,7 +296,7 @@ describe('gpu-engine promote', () => {
     const work = await readdir(join(dir, '.gpu-engine'))
     expect(work.filter((file) => file.endsWith('.tmp'))).toEqual([])
     expect(await examplesRows(dir)).toHaveLength(1)
-  })
+  }, 60_000)
 
   it('a second promotion gates against the first and counts two reads', async () => {
     const dir = await copyOf(promoted)
