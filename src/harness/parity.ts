@@ -18,6 +18,7 @@ import { adapterName } from '../runtime/webgpu.ts'
 import type {
   CommandContext,
   Diagnostic,
+  GpuEntryPoint,
   Model,
   ModelInput,
   ModelPlan,
@@ -50,7 +51,10 @@ export interface Fixture {
 /** What parity compares: the model, its eval (tolerance and decode) and, for a retrieve head, the table rows. */
 export type ParitySubject = Pick<Project, 'model' | 'evaluation'> & Partial<Pick<Project, 'table'>>
 
-/** A WebGPU entry point and the name of the adapter it found. Keep `gpu` referenced while models run on it. */
+/**
+ * A WebGPU entry point and the name of the adapter it found. Keep `gpu` referenced while models run on it. Each
+ * comparison requests its own adapter from `gpu`, which may not be this one, and names it in `ParityComparison`.
+ */
 export interface WebGpuEntry {
   readonly gpu: GPU
   readonly adapter: string
@@ -58,6 +62,8 @@ export interface WebGpuEntry {
 
 /** The outcome of one comparison. Passes when `diagnostics` is empty. */
 export interface ParityComparison {
+  /** The name of the adapter the WGSL side ran on. */
+  readonly adapter: string
   readonly fixtures: number
   readonly trainerCpuDiffers: number
   readonly maxDifference: number
@@ -132,6 +138,30 @@ async function importWebgpu(dir: string): Promise<WebGpuModule> {
 // One Dawn instance per `webgpu` package for the whole process: Dawn crashes when an instance is collected while a
 // device it made is still alive.
 const instances = new Map<string, GPU>()
+
+/**
+ * A fresh adapter from `gpu`, and an entry point that hands out that one adapter once and `null` after, so the WGSL
+ * side runs on the adapter parity names and never asks one adapter for a second device. It keeps `gpu` referenced.
+ */
+async function freshAdapter(gpu: GPU): Promise<{ readonly name: string; readonly entry: GpuEntryPoint }> {
+  let adapter: GPUAdapter | null
+  try {
+    adapter = await gpu.requestAdapter()
+  } catch (error) {
+    throw engineError('PARITY_ADAPTER_MISSING', `requestAdapter failed (${messageOf(error)}): ${installFix}`)
+  }
+  if (adapter === null) throw engineError('PARITY_ADAPTER_MISSING', `WebGPU found no adapter: ${installFix}`)
+  let unused: GPUAdapter | null = adapter
+  const entry = {
+    gpu,
+    async requestAdapter() {
+      const handed = unused
+      unused = null
+      return handed
+    },
+  }
+  return { name: adapterName(adapter), entry }
+}
 
 /** Dawn from the project's `webgpu` package and its adapter, or `PARITY_ADAPTER_MISSING`. */
 export async function openWebGpu(dir: string): Promise<WebGpuEntry> {
@@ -209,11 +239,15 @@ export async function compareParity(
   const encoded = scoringTable(subject, modelPlan, weights)
   const table = subject.table === undefined ? {} : { table: subject.table }
   const definition = subject.model
+  const adapter = await freshAdapter(webgpu.gpu)
   const cpu = await loadModel(bytes, { backend: 'cpu', definition, ...table })
-  const gpu = await loadModel(gpuBytes, { backend: 'webgpu', definition, gpu: webgpu.gpu, ...table })
+  const gpu = await loadModel(gpuBytes, { backend: 'webgpu', definition, gpu: adapter.entry, ...table })
   // Both models are destroyed on a pass and on a failure, so no GPU device outlives the comparison.
   try {
-    return await compareLoaded(subject, { cpu, gpu }, modelPlan, weights, encoded, fixtures)
+    return {
+      adapter: adapter.name,
+      ...(await compareLoaded(subject, { cpu, gpu }, modelPlan, weights, encoded, fixtures)),
+    }
   } finally {
     await Promise.all([cpu.destroy(), gpu.destroy()])
   }
@@ -226,7 +260,7 @@ async function compareLoaded(
   weights: Float32Array,
   encoded: ReturnType<typeof scoringTable>,
   fixtures: readonly Fixture[],
-): Promise<ParityComparison> {
+): Promise<Omit<ParityComparison, 'adapter'>> {
   const { cpu, gpu } = models
   const { tolerance } = subject.evaluation.parity
   // decode gets each fixture's input as evaluate.ts hands it: the text for a model without flag rows.
@@ -385,8 +419,8 @@ async function writeIfChanged(path: string, text: string): Promise<void> {
 
 /**
  * Compares backends on the promoted weights and writes `parity.json` and `MODEL_CARD.md`. Exit 1 on any difference.
- * On an adapter that `softwareAdapter` does not name, the CPU and WGSL result is also the real GPU result. Tests
- * inject `open` to name the adapter.
+ * On an adapter that `softwareAdapter` does not name, the CPU and WGSL result is also the real GPU result. The
+ * adapter is the one the comparison ran on, not the one `open` found. Tests inject `open` to choose the entry point.
  */
 export async function runParity(
   ctx: CommandContext,
@@ -408,13 +442,13 @@ export async function runParity(
     `trainer and CPU: ${result.trainerCpuDiffers === 0 ? 'identical' : `differ on ${result.trainerCpuDiffers}`} on ${result.fixtures} fixtures`,
   )
   const wgsl = `largest logit difference ${result.maxDifference.toExponential(2)} (tolerance ${tolerance.toExponential(2)}), decoded results differ on ${result.decodeDiffers} of ${result.fixtures} fixtures`
-  ctx.print(`CPU and WGSL on ${webgpu.adapter}: ${wgsl}`)
-  const software = softwareAdapter(webgpu.adapter)
-  const realGpu = software === undefined ? `${webgpu.adapter}: ${wgsl}` : 'not run'
+  ctx.print(`CPU and WGSL on ${result.adapter}: ${wgsl}`)
+  const software = softwareAdapter(result.adapter)
+  const realGpu = software === undefined ? `${result.adapter}: ${wgsl}` : 'not run'
   ctx.print(
     software === undefined
       ? `real GPU: ${realGpu}, real browser: not run`
-      : `real GPU: not run (${webgpu.adapter} is a ${software}), real browser: not run`,
+      : `real GPU: not run (${result.adapter} is a ${software}), real browser: not run`,
   )
   if (result.diagnostics.length > 0) {
     for (const entry of result.diagnostics) ctx.printError(formatDiagnostic(entry))
@@ -424,7 +458,7 @@ export async function runParity(
   const measured: ParityFile = {
     date: new Date().toISOString(),
     weights: report.weights.sha256,
-    adapter: webgpu.adapter,
+    adapter: result.adapter,
     tolerance,
     fixtures: result.fixtures,
     trainerCpu: 'identical',
