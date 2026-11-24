@@ -25,6 +25,7 @@ import { plan } from '../../src/kit/plan.ts'
 import { quantizeInto } from '../../src/kit/quant.ts'
 import { createRandom } from '../../src/kit/rng.ts'
 import { tokenize } from '../../src/kit/tokenize.ts'
+import { adapterName } from '../../src/runtime/webgpu.ts'
 import { decode, encode, toWeightsFile } from '../../src/kit/weights.ts'
 import type { EvalDefinition, Head, ModelDefinition } from '../../src/types.ts'
 import tagModel from '../fixtures/project-tag/tag.model.ts'
@@ -67,6 +68,39 @@ const webgpu = await adapter()
 function gpu(): WebGpuEntry {
   if (webgpu === undefined) throw new Error('no WebGPU adapter')
   return webgpu
+}
+
+/**
+ * An entry point over the real one: each request gets a fresh real adapter, named by the next of `names` in turn, or
+ * by its own `info` for `null`. It runs on the real adapter, so a renamed one is the software adapter in disguise.
+ */
+function relabelled(names: readonly (string | null)[]): GPU {
+  let calls = 0
+  const requestAdapter = async () => {
+    const real = await gpu().gpu.requestAdapter()
+    const name = names[calls++ % names.length] ?? null
+    if (real === null || name === null) return real
+    return { info: { vendor: name }, requestDevice: () => real.requestDevice() }
+  }
+  return Reflect.apply(Object, undefined, [{ requestAdapter }])
+}
+
+/** `openWebGpu` over `entry`: one request names the adapter, as openWebGpu's does. */
+async function opened(entry: GPU): Promise<WebGpuEntry> {
+  const found = await entry.requestAdapter()
+  if (found === null) throw new Error('no WebGPU adapter')
+  return { gpu: entry, adapter: adapterName(found) }
+}
+
+function context(dir: string, out: string[], err: string[]) {
+  return {
+    command: 'parity' as const,
+    dir,
+    positionals: [],
+    flags: {},
+    print: (line: string) => out.push(line),
+    printError: (line: string) => err.push(line),
+  }
 }
 
 function codes(diagnostics: readonly { readonly code: string }[]): string[] {
@@ -197,23 +231,13 @@ describe.skipIf(webgpu === undefined)('parity on the WebGPU adapter', () => {
   it('records the result as the real GPU result on an adapter that is not a software one', async () => {
     const copy = await tempDir()
     await cp(promoted, copy, { recursive: true, filter: (source) => !source.includes('node_modules') })
-    const adapterName = 'Example Vendor ampere Example GPU 9000'
+    const hardware = 'Example Vendor ampere Example GPU 9000'
     const out: string[] = []
     const err: string[] = []
-    const code = await runParity(
-      {
-        command: 'parity',
-        dir: copy,
-        positionals: [],
-        flags: {},
-        print: (line) => out.push(line),
-        printError: (line) => err.push(line),
-      },
-      async () => ({ gpu: gpu().gpu, adapter: adapterName }),
-    )
+    const code = await runParity(context(copy, out, err), async () => opened(relabelled([hardware])))
     expect(code, err.join('\n')).toBe(0)
     const parity = parseParity(await readFile(join(copy, 'parity.json'), 'utf8'))
-    expect(parity?.adapter).toBe(adapterName)
+    expect(parity?.adapter).toBe(hardware)
     expect(parity?.realGpu).toMatch(
       /^Example Vendor ampere Example GPU 9000: largest logit difference .+, decoded results differ on 0 of \d+ fixtures$/u,
     )
@@ -222,6 +246,34 @@ describe.skipIf(webgpu === undefined)('parity on the WebGPU adapter', () => {
     const card = await readFile(join(copy, 'MODEL_CARD.md'), 'utf8')
     expect(card).toContain(`- Real GPU: ${parity?.realGpu}.`)
     expect(card).not.toContain('software adapter')
+  }, 60_000)
+
+  it('names the software adapter it ran on when the entry point named a hardware one first', async () => {
+    const copy = await tempDir()
+    await cp(promoted, copy, { recursive: true, filter: (source) => !source.includes('node_modules') })
+    const hardware = 'Example Vendor ampere Example GPU 9000'
+    const out: string[] = []
+    const err: string[] = []
+    const software = 'llvmpipe (LLVM 20.1.2, 256 bits)'
+    // The request that names the adapter finds the hardware one; the comparison's request finds llvmpipe.
+    const code = await runParity(context(copy, out, err), async () => opened(relabelled([hardware, software])))
+    expect(code, err.join('\n')).toBe(0)
+    const parity = parseParity(await readFile(join(copy, 'parity.json'), 'utf8'))
+    expect(parity).toMatchObject({ adapter: software, realGpu: 'not run' })
+    expect(out.join('\n')).not.toContain(hardware)
+    expect(out).toContain(`real GPU: not run (${software} is a software adapter (llvmpipe)), real browser: not run`)
+    expect(await readFile(join(copy, 'MODEL_CARD.md'), 'utf8')).not.toContain(hardware)
+  }, 60_000)
+
+  it('runs repeated comparisons on one entry point, each on a fresh adapter it names', async () => {
+    const project = await loadProject(promoted)
+    const bytes = new Uint8Array(await readFile(join(promoted, 'weights/project-tag.bin')))
+    const fixtures = edgeFixtures(project.model.input.max)
+    const entry = await opened(relabelled(['Example Vendor GPU 9000', null]))
+    const results = []
+    for (let attempt = 0; attempt < 3; attempt++) results.push(await compareParity(project, bytes, fixtures, entry))
+    expect(results.map((result) => result.diagnostics)).toEqual([[], [], []])
+    expect(results.map((result) => result.adapter)).toEqual([gpu().adapter, 'Example Vendor GPU 9000', gpu().adapter])
   }, 60_000)
 
   it('does not rewrite parity.json when only the date would change', async () => {

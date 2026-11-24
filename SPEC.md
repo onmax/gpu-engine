@@ -728,6 +728,8 @@ Trainer equals CPU equals WGSL, within a stated tolerance, on fixtures.
 | CPU and WGSL, real GPU         | Same as above                                                                    | Locally, reported in the model card                                                                      |
 | CPU and WGSL, real browser     | Same as above                                                                    | Not run by `gpu-engine parity`, which runs in Node; `examples/browser-demo` runs it by hand (section 12) |
 
+For each comparison, parity requests a fresh adapter, passes that adapter to the runtime to open the device, and uses its name to label the result. If the request throws or returns no adapter, parity reports `PARITY_ADAPTER_MISSING`.
+
 For a `retrieve` model the compared logits are its scores against the table, so the parity fixtures need the package's table, and the trainer side is the forward pass followed by the score step.
 
 `gpu-engine parity` runs in the model package. It loads the promoted weights, `weights/<name>.bin`, which MUST have the SHA-256 that `report.json` records (`VERIFY_WEIGHTS_CHANGED`; no `report.json` is `VERIFY_REPORT_INVALID`). Its fixtures are every dev input, in file and line order, and four built-in edge inputs: empty text, one token, exactly `input.max` tokens and `input.max + 3` tokens. It never reads the test set: the dev files go through the one module that opens data files, and it takes no digest.
