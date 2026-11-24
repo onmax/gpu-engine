@@ -6,7 +6,7 @@
 // compares with, from the library source and the weights the package bundles. The page renders the result; a test runs
 // it in Node.
 import { loadModel, runLogits } from '../../../src/runtime/load.ts'
-import type { BackendRequest, GpuEntryPoint, Inspection, Model, RunResult } from '../../../src/types.ts'
+import type { BackendRequest, GpuEntryPoint, Inspection, Model, RunError, RunResult } from '../../../src/types.ts'
 import type retrieveModel from '../../retrieve/command-lookup.model.ts'
 import { table } from '../../retrieve/src/table.ts'
 import { weightsHex as retrieveWeights } from '../../retrieve/src/weights.ts'
@@ -57,10 +57,12 @@ export interface Timing {
   readonly loadMs: number
   /** The first run, cold: on WebGPU it includes the first dispatch and readback. */
   readonly firstRunMs: number
-  /** Median and total of the timed runs (`rounds` passes over every input). */
+  /** Median and total of the timed runs (`rounds` passes over every input) that returned no error. */
   readonly medianRunMs: number
   readonly totalRunMs: number
   readonly runs: number
+  /** Timed runs that returned an error: not timed, and their errors are in the model's `errors`. */
+  readonly failed: number
 }
 
 export interface RowReport {
@@ -91,7 +93,7 @@ export interface ModelReport {
   readonly reasons: { readonly cpu: string; readonly webgpu: string | null }
   readonly timings: { readonly cpu: Timing | null; readonly webgpu: Timing | null }
   readonly errors: readonly string[]
-  /** Every decoded result agrees, every logit is finite, and the largest difference is within the tolerance. */
+  /** Every decoded result agrees, no run returns an error, every logit is finite, and the largest difference is within the tolerance. */
   readonly pass: boolean
   readonly rows: readonly RowReport[]
 }
@@ -235,33 +237,54 @@ function allFinite(values: Float32Array): boolean {
   return values.every((value) => Number.isFinite(value))
 }
 
-async function timeRuns(loaded: Loaded, inputs: readonly string[], options: DemoOptions): Promise<number[]> {
+interface TimedRuns {
+  /** The runs that returned no error. */
+  readonly times: readonly number[]
+  readonly failed: number
+}
+
+/** Times `rounds` passes over `inputs`; a run that returns an error is counted in `failed` and reported to `fail`. */
+async function timeRuns(
+  loaded: Loaded,
+  inputs: readonly string[],
+  options: DemoOptions,
+  fail: (error: RunError) => void,
+): Promise<TimedRuns> {
   const times: number[] = []
+  let failed = 0
   for (let round = 0; round < options.rounds; round++) {
     for (const input of inputs) {
       const start = options.now()
-      await loaded.shipped.run(input)
-      times.push(options.now() - start)
+      const [error] = await loaded.shipped.run(input)
+      const elapsed = options.now() - start
+      if (error === undefined) {
+        times.push(elapsed)
+      } else {
+        failed++
+        fail(error)
+      }
     }
   }
-  return times
+  return { times, failed }
 }
 
-function timing(loadMs: number, firstRunMs: number, times: readonly number[]): Timing {
+function timing(loadMs: number, firstRunMs: number, { times, failed }: TimedRuns): Timing {
   return {
     loadMs: ms(loadMs),
     firstRunMs: ms(firstRunMs),
     medianRunMs: ms(median(times)),
     totalRunMs: ms(times.reduce((sum, time) => sum + time, 0)),
     runs: times.length,
+    failed,
   }
 }
 
 async function runSubject(subject: Subject, options: DemoOptions, webgpu: boolean): Promise<ModelReport> {
   const { inputs, tolerance, example } = subject.set
   const errors = new Set<string>()
-  const fail = (backend: DemoBackend, error: { readonly code: string; readonly message: string }) =>
-    errors.add(`${backend}: ${error.code}: ${error.message}`)
+  const fail = (backend: DemoBackend, error: RunError) => errors.add(`${backend}: ${error.code}: ${error.message}`)
+  const failTimed = (backend: DemoBackend) => (error: RunError) =>
+    errors.add(`${backend}: timed run: ${error.code}: ${error.message}`)
 
   const { loaded: cpu, loadMs: cpuLoadMs } = await loadBoth(subject, options, 'cpu')
   let gpu: Loaded | undefined
@@ -340,8 +363,8 @@ async function runSubject(subject: Subject, options: DemoOptions, webgpu: boolea
     })
   }
 
-  const cpuTimes = await timeRuns(cpu, inputs, options)
-  const gpuTimes = gpu === undefined ? [] : await timeRuns(gpu, inputs, options)
+  const cpuTimes = await timeRuns(cpu, inputs, options, failTimed('cpu'))
+  const gpuTimes = gpu === undefined ? undefined : await timeRuns(gpu, inputs, options, failTimed('webgpu'))
   const reasons = { cpu: cpu.shipped.inspect().reason, webgpu: gpu?.shipped.inspect().reason ?? null }
   for (const loaded of [cpu, gpu]) {
     await loaded?.shipped.destroy()
@@ -367,7 +390,7 @@ async function runSubject(subject: Subject, options: DemoOptions, webgpu: boolea
     reasons,
     timings: {
       cpu: timing(cpuLoadMs, cpuFirst, cpuTimes),
-      webgpu: gpu === undefined ? null : timing(gpuLoadMs, gpuFirst, gpuTimes),
+      webgpu: gpuTimes === undefined ? null : timing(gpuLoadMs, gpuFirst, gpuTimes),
     },
     errors: [...errors],
     pass,

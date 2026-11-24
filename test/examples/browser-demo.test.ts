@@ -12,7 +12,7 @@ import { retrieveInputs, tagInputs } from '../../examples/browser-demo/src/input
 import * as retrieveEntry from '../../examples/retrieve/src/index.ts'
 import * as tagEntry from '../../examples/tag/src/index.ts'
 import { moduleImports } from '../../src/harness/module-imports.ts'
-import { builtExamples } from '../helpers/built-examples.ts'
+import { builtExamples, failsAfter } from '../helpers/built-examples.ts'
 
 const repo = join(import.meta.dirname, '../..')
 
@@ -91,6 +91,7 @@ describe('the browser demo', () => {
       expect(model?.errors).toEqual(['webgpu: not run, no WebGPU adapter'])
       expect(model?.timings.webgpu).toBeNull()
       expect(model?.timings.cpu?.runs).toBe(set.inputs.length)
+      expect(model?.timings.cpu?.failed).toBe(0)
       expect(model?.reasons.webgpu).toBeNull()
       // The built package decodes every compared input and every timed run.
       expect(runs.filter((input) => set.inputs.includes(input))).toHaveLength(set.inputs.length * 2)
@@ -104,5 +105,29 @@ describe('the browser demo', () => {
       }
       await shipped.destroy()
     }
+  })
+
+  it('a timed run that returns an error is counted as failed, not timed, and named in the errors', async () => {
+    const built = await builtExamples()
+    const inputs = tagInputs.inputs.length
+    const result = await runDemo({
+      // The compared pass and the first timed round decode; the second timed round returns an error on every input.
+      entries: { tag: failsAfter(built.tag, 'cpu', inputs * 2), retrieve: built.retrieve },
+      gpu: undefined,
+      userAgent: 'node',
+      now: () => performance.now(),
+      clock: 'performance.now',
+      rounds: 2,
+    })
+    expect(JSON.parse(JSON.stringify(result))).toEqual(result)
+    const [tag, retrieve] = result.models
+    expect(tag?.errors).toEqual([
+      'webgpu: not run, no WebGPU adapter',
+      'cpu: timed run: RUN_GPU_FAILED: the device was lost',
+    ])
+    expect(tag?.timings.cpu).toMatchObject({ runs: inputs, failed: inputs })
+    expect(tag?.rows.every((row) => row.cpu !== null)).toBe(true)
+    expect(retrieve?.errors).toEqual(['webgpu: not run, no WebGPU adapter'])
+    expect(retrieve?.timings.cpu).toMatchObject({ runs: retrieveInputs.inputs.length * 2, failed: 0 })
   })
 })
