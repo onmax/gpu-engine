@@ -238,14 +238,6 @@ function namesBanned(project: unknown, banned: RegExp): boolean {
   return banned.test(JSON.stringify(project) ?? '') || lines.some((line) => banned.test(line))
 }
 
-/** Splits the entries into those the site keeps and those whose record matches `banned`, the `pnpm leak` pattern. */
-export function dropBanned<T>(projects: T[], banned: RegExp): { kept: T[]; dropped: T[] } {
-  const kept: T[] = []
-  const dropped: T[] = []
-  for (const project of projects) (namesBanned(project, banned) ? dropped : kept).push(project)
-  return { kept, dropped }
-}
-
 /** The entry with a valid homepage input replaced by its parsed `href`, the URL the page publishes. */
 function canonicalHomepage(entry: unknown): unknown {
   if (!isObject(entry) || !isHomepageInput(entry.homepage)) return entry
@@ -364,20 +356,25 @@ if (import.meta.main) {
         ['api', `repos/${listRepo}/contents/projects.json`, '-H', 'Accept: application/vnd.github.raw'],
         { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
       )
+  // Only a file the list repository does not have is a missing icon. Any other failure (network, rate limit, auth)
+  // throws, so the sync writes nothing rather than deleting the icons it could not read.
   const readIcon = (icon: string): Uint8Array | null => {
+    if (path) {
+      const file = join(dirname(path), icon)
+      return existsSync(file) ? new Uint8Array(readFileSync(file)) : null
+    }
     try {
-      if (path) {
-        const file = join(dirname(path), icon)
-        return existsSync(file) ? new Uint8Array(readFileSync(file)) : null
-      }
       return new Uint8Array(
         execFileSync('gh', ['api', `repos/${listRepo}/contents/${icon}`, '-H', 'Accept: application/vnd.github.raw'], {
           maxBuffer: 16 * 1024 * 1024,
-          stdio: ['ignore', 'pipe', 'ignore'],
+          stdio: ['ignore', 'pipe', 'pipe'],
         }),
       )
-    } catch {
-      return null
+    } catch (error) {
+      if (String((error as { stderr?: unknown }).stderr).includes('HTTP 404')) return null
+      throw new Error(
+        `could not read ${icon} from ${listRepo}: ${error instanceof Error ? error.message : String(error)}`,
+      )
     }
   }
   let result: ReturnType<typeof syncIcons> & { dropped: number[] }
