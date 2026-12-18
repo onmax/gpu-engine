@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { groupPairs, parsePairs, withoutDev } from './corpus.ts'
 import definition from './document-search.model.ts'
-import { createIndex } from './search.ts'
+import subwordDefinition from './document-subwords.model.ts'
+import { createIndex, subwords } from './search.ts'
 import { dataFolder, fitTower, type Split, type Teacher } from './tower.ts'
 
 /** Top 1 and top 5 hits of both rankings over the candidates of one split. */
@@ -49,6 +50,7 @@ const { values } = parseArgs({
     rate: { type: 'string', default: '0.01' },
     dropout: { type: 'string', default: '0.3' },
     teacher: { type: 'boolean', default: false },
+    subwords: { type: 'boolean', default: false },
   },
 })
 if (!existsSync(join(dataFolder, 'corpus-ready'))) throw new Error(`no corpus-ready file in ${dataFolder}`)
@@ -65,13 +67,21 @@ const recipe = {
   learningRate: Number(values.rate),
   wordDropout: Number(values.dropout),
 }
-const run = fitTower(definition, train, dev, {
+// The subword tower trains on the same pairs, each text written out as words and trigrams.
+const pieces = ({ table, rows }: ReturnType<typeof groupPairs>) => ({
+  table: table.map((row) => ({ ...row, text: subwords(row.text) })),
+  rows: rows.map((row) => ({ ...row, input: subwords(row.input) })),
+})
+const [model, fitTrain, fitDev] = values.subwords
+  ? [subwordDefinition, pieces(train), pieces(dev)]
+  : [definition, train, dev]
+const run = fitTower(model, fitTrain, fitDev, {
   ...recipe,
   teacher: values.teacher ? teacherVectors(train) : undefined,
   onEpoch: console.log,
 })
 const report = {
-  name: `${values.teacher ? 'teacher' : 'public'}-${trainPairs.length}-e${values.epochs}-r${values.rate}-seed${seed}`,
+  name: `${values.subwords ? 'subwords-' : ''}${values.teacher ? 'teacher' : 'public'}-${trainPairs.length}-e${values.epochs}-r${values.rate}-seed${seed}`,
   ...recipe,
   pairs: trainPairs.length,
   queries: train.rows.length,

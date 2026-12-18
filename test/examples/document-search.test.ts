@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { sharedData } from '../../examples/document-search/shared.ts'
-import { createIndex, frozen, terms } from '../../examples/document-search/search.ts'
+import { createIndex, frozen, subwords, terms } from '../../examples/document-search/search.ts'
 
 describe('document search experiment', () => {
   const rows = ['export document', 'open settings', 'switch theme']
@@ -64,5 +64,9 @@ describe('document search experiment', () => {
     expect(miss.lexical).toEqual([])
     expect(miss.filled).toEqual(miss.neural)
     expect(miss.best).toBe(0)
+  })
+  it('writes a word out with its trigrams and keeps short words whole', () => {
+    expect(subwords('Is login')).toBe('is login \u00f8lo log ogi gin in\u00f8')
+    expect(subwords('the')).toBe('the \u00f8th the he\u00f8')
   })
 })
