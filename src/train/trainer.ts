@@ -158,7 +158,7 @@ function scaled(values: Float32Array, scale: number): Float32Array {
 }
 
 /** Every op's `backward` from the head back to `embed`, over the caches one forward pass filled. */
-function backwardWalk(
+export function backwardWalk(
   modelPlan: ModelPlan,
   weights: Float32Array,
   caches: readonly OpCache[],
@@ -266,7 +266,7 @@ export function devLossScorer(modelPlan: ModelPlan, dev: readonly PreparedExampl
   }
 }
 
-function shuffle(order: number[], random: Random): void {
+export function shuffle(order: number[], random: Random): void {
   for (let index = order.length - 1; index > 0; index--) {
     const other = Math.floor(random() * (index + 1))
     const value = order[index] ?? 0

@@ -5,9 +5,7 @@ import { adamStep, createAdam } from '../../src/train/adam.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { decode, dequantize } from '../../src/kit/weights.ts'
 import { encodeTable } from '../../src/runtime/table.ts'
-import definition from '../command-search/command-search.model.ts'
 
-const model = plan(definition)
 export const frozen = readFileSync(new URL('../command-search/weights.bin', import.meta.url))
 
 export function terms(text: string) {
@@ -28,7 +26,9 @@ function near(a: string, b: string) {
 }
 
 export function createIndex(texts: string[], bytes: Uint8Array) {
-  const weights = dequantize(decode(bytes), model)
+  const file = decode(bytes)
+  const model = plan(file.definition)
+  const weights = dequantize(file, model)
   const vector = (text: string) => encodeTable(model, weights, [{ id: 'row', text }]).vectors
   const size = model.outWidth
   let vectors = new Float32Array(texts.length * size)
@@ -92,7 +92,7 @@ export function createIndex(texts: string[], bytes: Uint8Array) {
       for (const { query, ids } of pairs) {
         const projected = scoreRows(query, matrix, size, size)
         const scores = scoreRows(projected, vectors, documents.length, size)
-        const { dLogits } = retrieveTrain.loss(definition.head, scores, ids, 1)
+        const { dLogits } = retrieveTrain.loss({ kind: 'retrieve', size }, scores, ids, 1)
         const { dQuery } = scoreBackward(projected, vectors, documents.length, size, dLogits)
         const { dTable } = scoreBackward(query, matrix, size, size, dQuery)
         adamStep(optimizer, matrix, dTable, ++step, 0.001)

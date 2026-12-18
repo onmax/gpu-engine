@@ -1,10 +1,13 @@
 import { globSync, readFileSync } from 'node:fs'
 import { cpus } from 'node:os'
+import { join } from 'node:path'
 import { encode, toWeightsFile } from '../../src/kit/weights.ts'
 import { train, type TrainData } from '../../src/train/trainer.ts'
 import definition from '../command-search/command-search.model.ts'
 import { createIndex, frozen, terms } from './search.ts'
+import { headingRows, sectionText, splitSections } from './sets.ts'
 import { sharedData } from './shared.ts'
+import { dataFolder } from './tower.ts'
 
 // One intended destination per query. Never passed to the trainer.
 const probes = [
@@ -24,29 +27,12 @@ const probes = [
 
 const sections = globSync('docs/content/docs/**/*.md')
   .toSorted()
-  .flatMap((path) =>
-    readFileSync(path, 'utf8')
-      .split(/^## /m)
-      .slice(1)
-      .map((section) => {
-        const [heading, ...body] = section.split('\n')
-        const title = terms(heading!)
-        const words = terms(body.join(' '))
-        return { title, words, text: [...title, ...words].slice(0, 12).join(' ') }
-      }),
-  )
+  .flatMap((path) => splitSections(readFileSync(path, 'utf8')))
+  .map((section) => ({ ...section, text: sectionText(section, 12), longText: sectionText(section, 32) }))
 const table = sections.map(({ text }, i) => ({ id: String(i), text }))
-const targets = new Map<string, string[]>()
-for (const [i, { title }] of sections.entries()) {
-  for (const input of new Set([title.join(' '), ...title.filter((word) => word.length > 3)])) {
-    const ids = targets.get(input) ?? []
-    ids.push(String(i))
-    targets.set(input, ids)
-  }
-}
 const data = {
   table,
-  train: Array.from(targets, ([input, gold]) => ({ input, gold })),
+  train: headingRows(sections),
   dev: sections.map(({ words }, i) => ({ input: words.slice(0, 6).join(' '), gold: [String(i)] })),
 }
 const seed = Number(process.argv[2] ?? 1)
@@ -116,6 +102,45 @@ console.log({
   modelBytes: local.byteLength,
 })
 
+// Finished runs of pretrain.ts, each with the query map fitted on both section lengths.
+const publicRuns = globSync('*.bin', { cwd: dataFolder })
+  .toSorted()
+  .map((file) => {
+    const name = file.replace('.bin', '')
+    const bytes = readFileSync(join(dataFolder, file))
+    console.log(JSON.parse(readFileSync(join(dataFolder, `${name}.json`), 'utf8')))
+    const indexes = [texts, sections.map((section) => section.longText)].map((rows) => {
+      const index = createIndex(rows, bytes)
+      const start = performance.now()
+      const map = index.adapt(data.train)
+      return { index, map, adaptMs: performance.now() - start }
+    })
+    console.log({
+      name,
+      adaptMs: indexes.map((entry) => entry.adaptMs),
+      mapBytes: indexes[0]!.map.byteLength,
+    })
+    return { name, bytes, indexes }
+  })
+function publicRanks(query: string) {
+  return Object.fromEntries(
+    publicRuns.flatMap(({ name, indexes }) =>
+      indexes.flatMap(({ index, map }, i) => {
+        const method = `${name} ${i === 0 ? 12 : 32} words`
+        const plain = index.search(query)
+        const adapted = index.search(query, map)
+        return [
+          ...(i === 0 ? [] : [['lexical 32 words', plain.lexical] as const]),
+          [method, plain.neural] as const,
+          [`${method} hybrid`, plain.hybrid] as const,
+          [`${method} adapted`, adapted.neural] as const,
+          [`${method} adapted hybrid`, adapted.hybrid] as const,
+        ]
+      }),
+    ),
+  )
+}
+
 const baseline = createIndex(texts, frozen)
 const project = createIndex(texts, local)
 const records = probes.flatMap(([heading, ...queries]) => {
@@ -125,9 +150,7 @@ const records = probes.flatMap(([heading, ...queries]) => {
     if ([...data.train, ...data.dev, ...sharedData.train, ...sharedData.dev].some((row) => row.input === query))
       throw new Error(query)
     const { lexical, neural, hybrid } = project.search(query)
-    return {
-      group: ['keywords', 'typos', 'phrases'][i],
-      query,
+    const ranks = Object.entries({
       lexical,
       transfer: baseline.neural(query),
       neural,
@@ -136,23 +159,15 @@ const records = probes.flatMap(([heading, ...queries]) => {
       globalHybrid: globalIndex.hybrid(query),
       adapted: globalIndex.neural(query, matrix),
       adaptedHybrid: globalIndex.hybrid(query, matrix),
-      expected: ids[0]!,
-    }
+      ...publicRanks(query),
+    })
+    return { group: ['keywords', 'typos', 'phrases'][i], query, ranks: new Map(ranks), expected: ids[0]! }
   })
 })
 for (const group of ['keywords', 'typos', 'phrases', 'all']) {
   const subset = records.filter((record) => group === 'all' || record.group === group)
-  for (const method of [
-    'lexical',
-    'transfer',
-    'neural',
-    'hybrid',
-    'global',
-    'globalHybrid',
-    'adapted',
-    'adaptedHybrid',
-  ] as const) {
-    const hits = (k: number) => subset.filter((row) => row[method].slice(0, k).includes(row.expected)).length
+  for (const method of subset[0]!.ranks.keys()) {
+    const hits = (k: number) => subset.filter((row) => row.ranks.get(method)!.slice(0, k).includes(row.expected)).length
     console.log(group, method, { top1: hits(1), top5: hits(5), queries: subset.length })
   }
 }
@@ -209,4 +224,31 @@ for (const count of [texts.length, 5000]) {
       () => index.vectorBytes,
     ),
   })
+}
+
+const [run] = publicRuns
+if (run) {
+  const { map } = run.indexes[0]!
+  for (const count of [texts.length, 5000]) {
+    const rows = Array.from({ length: count }, (_, i) => texts[i % texts.length]!)
+    const start = performance.now()
+    const index = createIndex(rows, run.bytes)
+    const buildMs = performance.now() - start
+    const query = (i: number) => records[i % records.length]!.query
+    console.log({
+      name: run.name,
+      count,
+      buildMs,
+      vectorBytes: index.vectorBytes,
+      neural: measure((i) => index.neural(query(i))),
+      hybrid: measure((i) => index.hybrid(query(i))),
+      adapted: measure((i) => index.neural(query(i), map)),
+      adaptedHybrid: measure((i) => index.hybrid(query(i), map)),
+      replace: measure((i) => index.replace(0, texts[i % texts.length]!)),
+      append: measure(
+        (i) => index.append(texts[i % texts.length]!),
+        () => index.vectorBytes,
+      ),
+    })
+  }
 }
