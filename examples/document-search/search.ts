@@ -5,9 +5,7 @@ import { adamStep, createAdam } from '../../src/train/adam.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { decode, dequantize } from '../../src/kit/weights.ts'
 import { encodeTable } from '../../src/runtime/table.ts'
-import definition from '../command-search/command-search.model.ts'
 
-const model = plan(definition)
 export const frozen = readFileSync(new URL('../command-search/weights.bin', import.meta.url))
 
 export function terms(text: string) {
@@ -28,7 +26,9 @@ function near(a: string, b: string) {
 }
 
 export function createIndex(texts: string[], bytes: Uint8Array) {
-  const weights = dequantize(decode(bytes), model)
+  const file = decode(bytes)
+  const model = plan(file.definition)
+  const weights = dequantize(file, model)
   const vector = (text: string) => encodeTable(model, weights, [{ id: 'row', text }]).vectors
   const size = model.outWidth
   let vectors = new Float32Array(texts.length * size)
@@ -64,7 +64,7 @@ export function createIndex(texts: string[], bytes: Uint8Array) {
     replace(documents.length, text)
   }
 
-  function lexical(query: string) {
+  function lexicalScores(query: string) {
     const n = documents.length
     const scores = new Float64Array(n)
     const words = terms(query)
@@ -80,6 +80,11 @@ export function createIndex(texts: string[], bytes: Uint8Array) {
         }
       }
     }
+    return scores
+  }
+
+  function lexical(query: string) {
+    const scores = lexicalScores(query)
     return rank(scores).filter((id) => scores[id]! > 0)
   }
 
@@ -92,7 +97,7 @@ export function createIndex(texts: string[], bytes: Uint8Array) {
       for (const { query, ids } of pairs) {
         const projected = scoreRows(query, matrix, size, size)
         const scores = scoreRows(projected, vectors, documents.length, size)
-        const { dLogits } = retrieveTrain.loss(definition.head, scores, ids, 1)
+        const { dLogits } = retrieveTrain.loss({ kind: 'retrieve', size }, scores, ids, 1)
         const { dQuery } = scoreBackward(projected, vectors, documents.length, size, dLogits)
         const { dTable } = scoreBackward(query, matrix, size, size, dQuery)
         adamStep(optimizer, matrix, dTable, ++step, 0.001)
@@ -115,11 +120,21 @@ export function createIndex(texts: string[], bytes: Uint8Array) {
   }
   return {
     adapt,
-    search: (query: string, matrix?: Float32Array) => ({
-      lexical: lexical(query),
-      neural: neural(query, matrix),
-      hybrid: hybrid(query, matrix),
-    }),
+    search(query: string, matrix?: Float32Array) {
+      const scores = lexicalScores(query)
+      const matched = lexical(query)
+      const ranked = neural(query, matrix)
+      const seen = new Set(matched)
+      return {
+        lexical: matched,
+        neural: ranked,
+        hybrid: hybrid(query, matrix),
+        // BM25 first, then the tower's order for the sections BM25 did not match.
+        filled: [...matched, ...ranked.filter((id) => !seen.has(id))],
+        // The BM25 score of the first result, 0 when nothing matched.
+        best: matched.length > 0 ? scores[matched[0]!]! : 0,
+      }
+    },
     lexical,
     neural,
     hybrid,
