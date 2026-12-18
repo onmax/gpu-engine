@@ -54,4 +54,15 @@ describe('document search experiment', () => {
     }
     expect(index.search('history').lexical[0]).toBe(0)
   })
+  it('fills in after BM25 with the tower order, and reports how strong the first match is', () => {
+    const index = createIndex(rows, frozen)
+    const hit = index.search('settings')
+    expect(hit.lexical).toEqual([1])
+    expect(hit.filled).toEqual([1, ...hit.neural.filter((id) => id !== 1)])
+    expect(hit.best).toBeGreaterThan(0)
+    const miss = index.search('print')
+    expect(miss.lexical).toEqual([])
+    expect(miss.filled).toEqual(miss.neural)
+    expect(miss.best).toBe(0)
+  })
 })

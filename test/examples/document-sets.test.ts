@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { headingRows, readProbes, sectionText, signTest, splitSections } from '../../examples/document-search/sets.ts'
+import {
+  headingRows,
+  pickCut,
+  readProbes,
+  sectionText,
+  signTest,
+  splitSections,
+} from '../../examples/document-search/sets.ts'
 
 const markdown = [
   'intro words',
@@ -50,5 +57,15 @@ describe('document search evaluation sets', () => {
     expect(signTest(5, 5)).toBe(1)
     expect(signTest(8, 2)).toBeCloseTo(0.109375, 10)
     expect(signTest(0, 6)).toBeCloseTo(0.03125, 10)
+  })
+  it('picks the lowest cut with the most right answers, and none when fusion never helps', () => {
+    const rows = [
+      { best: 0, lexical: false, fused: true },
+      { best: 3, lexical: false, fused: true },
+      { best: 5, lexical: true, fused: false },
+      { best: 9, lexical: true, fused: true },
+    ]
+    expect(pickCut(rows, [0, 2, 4, 6, 10])).toBe(4)
+    expect(pickCut([{ best: 0, lexical: true, fused: false }], [0, 2])).toBe(-1)
   })
 })

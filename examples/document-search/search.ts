@@ -64,7 +64,7 @@ export function createIndex(texts: string[], bytes: Uint8Array) {
     replace(documents.length, text)
   }
 
-  function lexical(query: string) {
+  function lexicalScores(query: string) {
     const n = documents.length
     const scores = new Float64Array(n)
     const words = terms(query)
@@ -80,6 +80,11 @@ export function createIndex(texts: string[], bytes: Uint8Array) {
         }
       }
     }
+    return scores
+  }
+
+  function lexical(query: string) {
+    const scores = lexicalScores(query)
     return rank(scores).filter((id) => scores[id]! > 0)
   }
 
@@ -115,11 +120,21 @@ export function createIndex(texts: string[], bytes: Uint8Array) {
   }
   return {
     adapt,
-    search: (query: string, matrix?: Float32Array) => ({
-      lexical: lexical(query),
-      neural: neural(query, matrix),
-      hybrid: hybrid(query, matrix),
-    }),
+    search(query: string, matrix?: Float32Array) {
+      const scores = lexicalScores(query)
+      const matched = lexical(query)
+      const ranked = neural(query, matrix)
+      const seen = new Set(matched)
+      return {
+        lexical: matched,
+        neural: ranked,
+        hybrid: hybrid(query, matrix),
+        // BM25 first, then the tower's order for the sections BM25 did not match.
+        filled: [...matched, ...ranked.filter((id) => !seen.has(id))],
+        // The BM25 score of the first result, 0 when nothing matched.
+        best: matched.length > 0 ? scores[matched[0]!]! : 0,
+      }
+    },
     lexical,
     neural,
     hybrid,

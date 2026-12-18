@@ -956,7 +956,8 @@ A wider evaluation checks those towers on more queries than the 36 probes. `node
 - The target sections of a set are drawn at random among sections with a heading no other section has and at least 30 body words. Whoever writes the queries reads only that set's pages, never a tower, its training data or a result. Each target gets one query per group: `keywords`, `typos`, `phrases` (a description with none of the heading's words) and `questions` (a free question).
 - The query-only map of each run is fitted per set on that set's headings, as in the benchmark. A query equal to one of those fitting inputs is left out and counted.
 - Report hits at 1 and 5 per run for BM25, the tower, their fusion, and both with the map, per set, per group over every set, and over everything. Beside each method report the queries where it is right at 1 and BM25 is not, the reverse, and the exact two-sided sign test over those two counts.
-- No recipe, run or seed is chosen on these sets.
+- Two more methods use the tower only where BM25 is weak. `filled` keeps the BM25 ranking and appends the tower's order for the sections BM25 did not match, so the tower answers alone only when no query word matches. `gated` takes the fused ranking when the BM25 score of the first result is at most a cut, and the BM25 ranking otherwise. The cut for a set is the whole number from 0 to 16 with the most hits at 1 on the other sets, the lowest on a tie, or none when no cut beats BM25. Report the cut chosen for each set.
+- No recipe, run or seed is chosen on these sets. The cut of a set is the one exception, and it never sees that set.
 
 ### Examples and the playground runner
 

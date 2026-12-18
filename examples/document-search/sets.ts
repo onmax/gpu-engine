@@ -67,3 +67,21 @@ export function signTest(wins: number, losses: number) {
   }
   return Math.min(1, 2 * tail)
 }
+
+/** Rows right at 1 when a row takes the fused answer if its BM25 score is at most the cut, and BM25's otherwise. */
+export function gatedHits(rows: readonly GateRow[], cut: number) {
+  return rows.filter((row) => (row.best <= cut ? row.fused : row.lexical)).length
+}
+
+export interface GateRow {
+  readonly best: number
+  readonly lexical: boolean
+  readonly fused: boolean
+}
+
+/** The cut with the most rows right at 1, the lowest on a tie. -1 never leaves BM25. */
+export function pickCut(rows: readonly GateRow[], cuts: readonly number[]) {
+  let choice = -1
+  for (const cut of cuts) if (gatedHits(rows, cut) > gatedHits(rows, choice)) choice = cut
+  return choice
+}

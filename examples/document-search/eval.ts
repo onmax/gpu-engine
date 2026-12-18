@@ -1,7 +1,7 @@
 import { existsSync, globSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createIndex } from './search.ts'
-import { headingRows, readProbes, sectionText, signTest, splitSections } from './sets.ts'
+import { headingRows, pickCut, readProbes, sectionText, signTest, splitSections } from './sets.ts'
 import { dataFolder } from './tower.ts'
 
 const words = Number(process.argv[2] ?? 12)
@@ -15,7 +15,7 @@ const sets = globSync('*/queries.jsonl', { cwd: root })
 
 // One record per query and run: whether each method put the right section first, and in the first five.
 type Hits = Record<string, readonly [top1: boolean, top5: boolean]>
-const records: { set: string; run: string; group: string; hits: Hits }[] = []
+const records: { set: string; run: string; group: string; best: number; hits: Hits }[] = []
 for (const set of sets) {
   const folder = join(root, set)
   const sections = globSync('docs/**/*.md', { cwd: folder })
@@ -44,16 +44,37 @@ for (const set of sets) {
         set,
         run: name,
         group,
+        best: plain.best,
         hits: {
           lexical: hit(plain.lexical),
           neural: hit(plain.neural),
           hybrid: hit(plain.hybrid),
+          filled: hit(plain.filled),
           adapted: hit(adapted.neural),
           adaptedHybrid: hit(adapted.hybrid),
         },
       })
     }
   }
+}
+
+// The fused ranking only where BM25 is weak. Each set's cut is chosen on the other sets.
+const cuts = Array.from({ length: 17 }, (_, i) => i)
+for (const { name } of runs) {
+  const chosen: Record<string, number> = {}
+  for (const set of sets) {
+    const others = records.filter((record) => record.run === name && record.set !== set)
+    const cut = pickCut(
+      others.map(({ best, hits }) => ({ best, lexical: hits['lexical']![0], fused: hits['hybrid']![0] })),
+      cuts,
+    )
+    chosen[set] = cut
+    for (const record of records) {
+      if (record.run !== name || record.set !== set) continue
+      record.hits = { ...record.hits, gated: record.hits[record.best <= cut ? 'hybrid' : 'lexical']! }
+    }
+  }
+  console.log('cuts', name, chosen)
 }
 
 // Counts per run, and each method against BM25 on the same queries.
