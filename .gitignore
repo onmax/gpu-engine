@@ -1,0 +1,10 @@
+node_modules
+dist
+*.log
+.DS_Store
+.logs
+.cache
+.vite-doctor
+.gpu-engine
+# Landing page research notes stay out of the repository
+docs/course

@@ -1,0 +1,46 @@
+{"input":"last 6 months","gold":["past","count","unit"],"group":"dev-brief"}
+{"input":"next 12 months","gold":["future","count","unit"],"group":"dev-brief"}
+{"input":"last 12 and next 12 months","gold":["past","count","other","future","count","unit"],"group":"dev-brief"}
+{"input":"past year","gold":["past","unit"],"group":"dev-brief"}
+{"input":"Q3 2026","gold":["quarter","quarter","year"],"group":"dev-brief"}
+{"input":"q1 27","gold":["quarter","quarter","year"],"group":"dev-brief"}
+{"input":"H2 2026","gold":["half","half","year"],"group":"dev-brief"}
+{"input":"2026","gold":["year"],"group":"dev-brief"}
+{"input":"2026-2027","gold":["year","sep","year"],"group":"dev-brief"}
+{"input":"Mar–Aug 2026","gold":["month","sep","month","year"],"group":"dev-brief"}
+{"input":"mar to jun 2026","gold":["month","sep","month","year"],"group":"dev-brief"}
+{"input":"oct 2025 to october 2026","gold":["month","year","sep","month","year"],"group":"dev-brief"}
+{"input":"since mar 2025","gold":["since","month","year"],"group":"dev-brief"}
+{"input":"until summer 2027","gold":["until","season","year"],"group":"dev-brief"}
+{"input":"may 26","gold":["month","year"],"group":"dev-brief"}
+{"input":"12/2026","gold":["month","other","year"],"group":"dev-brief"}
+{"input":"ytd","gold":["ytd"],"group":"dev-brief"}
+{"input":"this year","gold":["this","unit"],"group":"dev-brief"}
+{"input":"next year","gold":["future","unit"],"group":"dev-brief"}
+{"input":"full history","gold":["all","all"],"group":"dev-brief"}
+{"input":"september 2026","gold":["month","year"],"group":"dev-brief"}
+{"input":"3 mo","gold":["count","unit"],"group":"dev-brief"}
+{"input":"last six months","gold":["past","count","unit"],"group":"dev-brief"}
+{"input":"jan26-jun26","gold":["month","year","sep","month","year"],"group":"dev-brief"}
+{"input":"last 18 months","gold":["past","count","unit"],"group":"dev-brief"}
+{"input":"Next 6 Months","gold":["future","count","unit"],"group":"dev-brief"}
+{"input":"last 2 years","gold":["past","count","unit"],"group":"dev-brief"}
+{"input":"q4 2025 to q2 2026","gold":["quarter","quarter","year","sep","quarter","quarter","year"],"group":"dev-brief"}
+{"input":"h1 27","gold":["half","half","year"],"group":"dev-brief"}
+{"input":"2025 to 2027","gold":["year","sep","year"],"group":"dev-brief"}
+{"input":"from jan 2025 to dec 2026","gold":["since","month","year","sep","month","year"],"group":"dev-brief"}
+{"input":"december 2026","gold":["month","year"],"group":"dev-brief"}
+{"input":"this quarter","gold":["this","unit"],"group":"dev-brief"}
+{"input":"all time","gold":["all","all"],"group":"dev-brief"}
+{"input":"till dec 2027","gold":["until","month","year"],"group":"dev-brief"}
+{"input":"summer 2026","gold":["season","year"],"group":"dev-brief"}
+{"input":"jan - jun","gold":["month","sep","month"],"group":"dev-brief"}
+{"input":"last 3 and next 9 months","gold":["past","count","other","future","count","unit"],"group":"dev-brief"}
+{"input":"feb 2027","gold":["month","year"],"group":"dev-brief"}
+{"input":"2027 q1","gold":["year","quarter","quarter"],"group":"dev-brief"}
+{"input":"year to date","gold":["ytd","ytd","ytd"],"group":"dev-brief"}
+{"input":"last quarter","gold":["past","unit"],"group":"dev-brief"}
+{"input":"nov 25 - feb 26","gold":["month","year","sep","month","year"],"group":"dev-brief"}
+{"input":"06/2026","gold":["month","other","year"],"group":"dev-brief"}
+{"input":"since 2024","gold":["since","year"],"group":"dev-brief"}
+{"input":"next 24 mo","gold":["future","count","unit"],"group":"dev-brief"}

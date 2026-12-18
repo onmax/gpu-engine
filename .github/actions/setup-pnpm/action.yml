@@ -1,0 +1,30 @@
+name: setup-pnpm
+description: Enable corepack, set up Node.js with the pnpm cache, install dependencies and put their binaries, such as vp, on PATH
+
+inputs:
+  install-command:
+    description: Command used to install dependencies
+    required: false
+    default: pnpm install --frozen-lockfile
+  node-version:
+    description: Node.js version to use instead of .node-version, such as 26
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: corepack enable
+
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: ${{ inputs.node-version }}
+        node-version-file: .node-version
+        cache: pnpm
+
+    - shell: bash
+      run: ${{ inputs.install-command }}
+
+    - shell: bash
+      run: echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"

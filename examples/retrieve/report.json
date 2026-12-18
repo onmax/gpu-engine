@@ -1,0 +1,93 @@
+{
+  "name": "command-lookup",
+  "date": "2026-11-21T18:04:46.262Z",
+  "commit": "4111fd5db7de08a0e861f52e71c773c81b91833f",
+  "definition": "82883f4570ef6844",
+  "weights": {
+    "sha256": "77860106da05ae1813ae4efd510dc764cb251e931f8c7a5cdb92956fffac070c",
+    "bytes": 99416,
+    "brotliBytes": 12870
+  },
+  "params": 131888,
+  "macsPerToken": 832,
+  "train": {
+    "seeds": [1, 2],
+    "chosenSeed": 1,
+    "checkpoint": "best",
+    "steps": 4500,
+    "seconds": 49.162019085,
+    "devBySeed": {
+      "1": 0.84,
+      "2": 0.82
+    }
+  },
+  "data": {
+    "train": {
+      "data/train/main.jsonl": {
+        "sha256": "9bb42a7c1c04adce5eb824d6933c146c3fc028b41552526733e4e1b705bdb367",
+        "examples": 2400
+      }
+    },
+    "dev": {
+      "data/dev/main.jsonl": {
+        "sha256": "f1f5344921ed82240a3cf62f657f877b00490384fbf6b4d0c815b8ea8ea682ae",
+        "examples": 300
+      }
+    },
+    "test": {
+      "data/test/main.jsonl": {
+        "sha256": "d668a39debe16868fccece0ed0bce3f1552b5d179e241bc969029cd749cc2e19",
+        "examples": 300
+      }
+    }
+  },
+  "dev": {
+    "main": {
+      "examples": 300,
+      "model": 0.84,
+      "baselines": {
+        "overlap": 0.62
+      },
+      "oracle": 1
+    }
+  },
+  "test": {
+    "main": {
+      "examples": 300,
+      "model": 0.8766666666666667,
+      "baselines": {
+        "overlap": 0.61
+      },
+      "oracle": 1
+    }
+  },
+  "gate": [
+    {
+      "name": "floor dev main",
+      "pass": true,
+      "detail": "model 0.840, nothing promoted yet (noise 0.030, seed spread 0.020)"
+    },
+    {
+      "name": "floor test main",
+      "pass": true,
+      "detail": "model 0.877, nothing promoted yet (noise 0.030, seed spread 0.020)"
+    },
+    {
+      "name": "budget bytes",
+      "pass": true,
+      "detail": "weights 12870 Brotli bytes <= budgets.brotliBytes 30000"
+    },
+    {
+      "name": "budget macs",
+      "pass": true,
+      "detail": "832 multiply-adds per token <= budgets.macsPerToken 1000"
+    },
+    {
+      "name": "data",
+      "pass": true,
+      "detail": "3 files match data.lock.json"
+    }
+  ],
+  "testReads": 1,
+  "level": 2
+}

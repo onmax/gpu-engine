@@ -1,0 +1,120 @@
+// The public declarations typecheck in a strict consumer with Node-only libs and with DOM libs (SPEC.md sections 9
+// and 11): a fresh `vp pack` writes them, and `tsc` compiles one app against them with `skipLibCheck: false`.
+
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
+
+const repo = fileURLToPath(new URL('..', import.meta.url))
+const work = mkdtempSync(join(tmpdir(), 'gpu-engine-types-'))
+const engine = join(work, 'node_modules/gpu-engine')
+
+/** An app that uses the runtime entry the way a model package's shipped entry and an app do. */
+const app = `import { defineEval, defineModel, features as f, heads as h, layers as l, loadModel, sealed } from 'gpu-engine'
+import type { GpuDevice, GpuEntryPoint, LoadOptions, ModelOutput, RunCode, RunResult } from 'gpu-engine'
+
+const model = defineModel({
+  name: 'demo',
+  input: f.tokens({ max: 8, rows: [f.shape(), f.hash({ buckets: 64, k: 2 })] }),
+  net: [l.embed({ size: 8 }), l.dense({ size: 8, activation: 'relu' })],
+  head: h.tag({ labels: ['item', 'other'] }),
+  budgets: { brotliBytes: 4_000, macsPerToken: 1_000 },
+})
+
+export const evaluation = defineEval(model, {
+  sets: { train: 'data/train/*.jsonl', dev: 'data/dev/*.jsonl', test: sealed('data/test/*.jsonl') },
+  data: { seed: 1, minSize: { train: 1, dev: 1, test: 1 } },
+  train: { seeds: [1], epochs: 1, batch: 1, learningRate: 0.1, warmup: 0, budgetSeconds: 1 },
+  decode: (tags, input) => ({ items: tags.filter((tag) => tag === 'item').length, input }),
+  metric: (pred, gold) => (pred.items === gold.items ? 1 : 0),
+  baselines: { none: (input) => ({ items: 0, input }) },
+  gate: { floors: 'promoted', noise: 0 },
+  parity: { tolerance: 0.001 },
+})
+
+const entry: GpuEntryPoint = { requestAdapter: async () => null }
+const options: LoadOptions<typeof model> = { backend: 'auto', definition: model, gpu: entry }
+const device: GpuDevice = { queue: {}, lost: new Promise(() => {}) }
+export const shared: LoadOptions<typeof model> = { backend: 'webgpu', device }
+
+export async function first(weights: Uint8Array): Promise<RunResult<ModelOutput<typeof model>>> {
+  const loaded = await loadModel(weights, options)
+  const result = await loaded.run('two pens')
+  const [error] = result
+  if (error) {
+    const code: RunCode = error.code
+    return [{ ...error, code }, undefined]
+  }
+  await loaded.destroy()
+  return result
+}
+`
+
+function compile(lib: readonly string[]): { status: number | null; output: string } {
+  const name = `tsconfig.${lib.join('-')}.json`
+  const config = {
+    compilerOptions: {
+      target: 'es2023',
+      lib,
+      types: [],
+      module: 'nodenext',
+      moduleResolution: 'nodenext',
+      strict: true,
+      skipLibCheck: false,
+      noEmit: true,
+    },
+    files: ['app.ts'],
+  }
+  writeFileSync(join(work, name), JSON.stringify(config))
+  const result = spawnSync(join(repo, 'node_modules/.bin/tsc'), ['-p', name], { cwd: work, encoding: 'utf8' })
+  return { status: result.status, output: `${result.stdout}${result.stderr}` }
+}
+
+beforeAll(() => {
+  mkdirSync(engine, { recursive: true })
+  const built = spawnSync(join(repo, 'node_modules/.bin/vp'), ['pack', '--out-dir', join(engine, 'dist')], {
+    cwd: repo,
+    encoding: 'utf8',
+  })
+  expect(built.status, `${built.stdout}${built.stderr}`).toBe(0)
+  const manifest: { readonly exports: unknown } = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'))
+  writeFileSync(
+    join(engine, 'package.json'),
+    JSON.stringify({ name: 'gpu-engine', type: 'module', exports: manifest.exports }),
+  )
+  writeFileSync(join(work, 'package.json'), JSON.stringify({ name: 'app', private: true, type: 'module' }))
+  writeFileSync(join(work, 'app.ts'), app)
+}, 120_000)
+
+afterAll(() => {
+  rmSync(work, { recursive: true, force: true })
+})
+
+describe('the public declarations', () => {
+  it('typecheck in a strict app with Node-only libs: no WebGPU or DOM type is named', () => {
+    const { status, output } = compile(['es2023'])
+    expect(output).toBe('')
+    expect(status).toBe(0)
+  }, 60_000)
+
+  it('typecheck in a strict app with DOM libs', () => {
+    const { status, output } = compile(['es2023', 'dom'])
+    expect(output).toBe('')
+    expect(status).toBe(0)
+  }, 60_000)
+
+  it('export only the runtime and authoring types; the harness types come from gpu-engine/harness', () => {
+    const index = readFileSync(join(engine, 'dist/index.d.mts'), 'utf8')
+    const exported = /export \{([^}]*)\};\s*$/u.exec(index)?.[1] ?? ''
+    for (const harnessType of ['Project', 'TriesRow', 'ParityFile', 'Report', 'CommandContext', 'ModelPlan']) {
+      expect(exported).not.toMatch(new RegExp(`\\btype ${harnessType}\\b`, 'u'))
+    }
+    expect(exported).toMatch(/\btype GpuEntryPoint\b/u)
+    expect(exported).toMatch(/\btype GpuDevice\b/u)
+    const harness = readFileSync(join(engine, 'dist/harness.d.mts'), 'utf8')
+    expect(harness).toMatch(/\bProject\b/u)
+  })
+})

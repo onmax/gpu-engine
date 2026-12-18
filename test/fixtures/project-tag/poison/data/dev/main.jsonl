@@ -1,0 +1,16 @@
+{"input":"Ingrid planted 2 trees in the garden","gold":["name","other","number","other","other","other","other"],"group":"dev-garden","vocab":["Ingrid"]}
+{"input":"the bus waited 9 minutes for Ingrid","gold":["other","other","other","number","other","other","name"],"group":"dev-bus","vocab":["Ingrid"]}
+{"input":"Jonas planted 16 trees in the garden","gold":["name","other","number","other","other","other","other"],"group":"dev-garden","vocab":["Jonas"]}
+{"input":"the bus waited 23 minutes for Jonas","gold":["other","other","other","number","other","other","name"],"group":"dev-bus","vocab":["Jonas"]}
+{"input":"Kenji planted 30 trees in the garden","gold":["name","other","number","other","other","other","other"],"group":"dev-garden","vocab":["Kenji"]}
+{"input":"the bus waited 37 minutes for Kenji","gold":["other","other","other","number","other","other","name"],"group":"dev-bus","vocab":["Kenji"]}
+{"input":"Lucia planted 4 trees in the garden","gold":["name","other","number","other","other","other","other"],"group":"dev-garden","vocab":["Lucia"]}
+{"input":"the bus waited 11 minutes for Lucia","gold":["other","other","other","number","other","other","name"],"group":"dev-bus","vocab":["Lucia"]}
+{"input":"Ingrid planted 18 trees in the garden","gold":["name","other","number","other","other","other","other"],"group":"dev-garden","vocab":["Ingrid"]}
+{"input":"the bus waited 25 minutes for Ingrid","gold":["other","other","other","number","other","other","name"],"group":"dev-bus","vocab":["Ingrid"]}
+{"input":"Jonas planted 32 trees in the garden","gold":["name","other","number","other","other","other","other"],"group":"dev-garden","vocab":["Jonas"]}
+{"input":"the bus waited 39 minutes for Jonas","gold":["other","other","other","number","other","other","name"],"group":"dev-bus","vocab":["Jonas"]}
+{"input":"Kenji planted 6 trees in the garden","gold":["name","other","number","other","other","other","other"],"group":"dev-garden","vocab":["Kenji"]}
+{"input":"the bus waited 13 minutes for Kenji","gold":["other","other","other","number","other","other","name"],"group":"dev-bus","vocab":["Kenji"]}
+{"input":"Lucia planted 20 trees in the garden","gold":["name","other","number","other","other","other","other"],"group":"dev-garden","vocab":["Lucia"]}
+{"input":"the bus waited 27 minutes for Lucia","gold":["other","other","other","number","other","other","name"],"group":"dev-bus","vocab":["Lucia"]}

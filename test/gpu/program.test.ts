@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vite-plus/test'
+import { dense } from '../../src/layers/dense.ts'
+import { createProgram } from '../../src/runtime/program.ts'
+import { planOp, testRandom } from '../helpers/gradcheck.ts'
+import { gpuRig } from '../helpers/gpu-rig.ts'
+
+const rig = await gpuRig()
+
+describe.skipIf(!rig)('program', () => {
+  it('rejects a WGSL compile error with the pass label', async () => {
+    const passes = [{ label: 'broken pass', code: 'fn main( {', dispatch: () => [1, 1, 1] as const }]
+    await expect(
+      createProgram(rig!.device, { weights: new Float32Array(4), ops: [passes], inputLength: 4, scratchLength: 4 }),
+    ).rejects.toThrow(/broken pass/)
+  })
+
+  it('chains ops through the ping-pong buffers like the CPU chains forward passes', async () => {
+    const random = testRandom(9)
+    const maxTokens = 16
+    const first = planOp({ kind: 'dense', size: 7, activation: 'tanh' }, 5)
+    const second = planOp({ kind: 'dense', size: 6, activation: 'relu' }, 7, { offset: first.size })
+    const third = planOp({ kind: 'dense', size: 3, activation: 'none' }, 6, { offset: second.size })
+    const w = Float32Array.from({ length: third.size }, () => random() * 2 - 1)
+    const n = 11
+    const input = Float32Array.from({ length: maxTokens * 5 }, () => random() * 2 - 1)
+    let cpu: Float32Array = input
+    for (const { op } of [first, second, third]) cpu = dense.forward(op, w, cpu, n)
+
+    const program = await createProgram(rig!.device, {
+      weights: w,
+      ops: [first, second, third].map(({ op }) => dense.wgsl(op, { maxTokens, maxWidth: 7 })),
+      inputLength: input.length,
+      scratchLength: maxTokens * 7,
+    })
+    try {
+      const gpu = await program.run(input, n, n * 3)
+      expect(gpu.length).toBe(cpu.length)
+      for (let k = 0; k < cpu.length; k++) expect(Math.abs((gpu[k] ?? 0) - (cpu[k] ?? 0))).toBeLessThanOrEqual(1e-5)
+      // A second run on the same program reuses its buffers.
+      const again = await program.run(input, 1, 3)
+      expect([...again]).toEqual([...gpu.subarray(0, 3)])
+    } finally {
+      await program.destroy()
+    }
+  })
+})

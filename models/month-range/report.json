@@ -1,0 +1,128 @@
+{
+  "name": "month-range",
+  "date": "2026-12-17T22:04:53.376Z",
+  "commit": "e4f9ac22d33011e843dd40484ed79b766442f4dd",
+  "definition": "d815f7024776724b",
+  "weights": {
+    "sha256": "b66a6fc65fb7efe6ea4f1f4e0ad96b54629969a0eb7f251972cf3be3078bcdab",
+    "bytes": 4708,
+    "brotliBytes": 3946
+  },
+  "params": 4706,
+  "macsPerToken": 724,
+  "train": {
+    "seeds": [1, 2, 3],
+    "chosenSeed": 3,
+    "checkpoint": "best",
+    "steps": 15000,
+    "seconds": 30.19446615,
+    "devBySeed": {
+      "1": 0.996,
+      "2": 0.989,
+      "3": 0.9984999999999999
+    }
+  },
+  "data": {
+    "train": {
+      "data/train/main.jsonl": {
+        "sha256": "a28ce46a113ab14a21c5fc57ea09355fde8f97bfa832af9f900d49fca3eef83a",
+        "examples": 20000
+      }
+    },
+    "dev": {
+      "data/dev/brief.jsonl": {
+        "sha256": "8b5afb25707f4b88f8f6f474fbc7850f7843d73e3b8c5425196ab8ca9a559720",
+        "examples": 46
+      },
+      "data/dev/edge.jsonl": {
+        "sha256": "0b0b137225c1c7745b56c3023f09c02077e1403f0d9fc330ea600f741981eb81",
+        "examples": 50
+      },
+      "data/dev/main.jsonl": {
+        "sha256": "c0c1c91ea2f6ddbcb45db8bb9284a7514cd66e7ac0b400b9e60e10d04d813974",
+        "examples": 2000
+      }
+    },
+    "test": {
+      "data/test/main.jsonl": {
+        "sha256": "85600b804877f95b115d32d914efcb280b5b2dfab5bff434291efb9e1895de57",
+        "examples": 2000
+      }
+    }
+  },
+  "dev": {
+    "brief": {
+      "examples": 46,
+      "model": 1,
+      "baselines": {
+        "rules": 0.782608695652174
+      },
+      "oracle": 1
+    },
+    "edge": {
+      "examples": 50,
+      "model": 1,
+      "baselines": {
+        "rules": 0.48
+      },
+      "oracle": 1
+    },
+    "main": {
+      "examples": 2000,
+      "model": 0.9955,
+      "baselines": {
+        "rules": 0.552
+      },
+      "oracle": 1
+    }
+  },
+  "test": {
+    "main": {
+      "examples": 2000,
+      "model": 0.99,
+      "baselines": {
+        "rules": 0.5405
+      },
+      "oracle": 1
+    }
+  },
+  "gate": [
+    {
+      "name": "floor dev brief",
+      "pass": true,
+      "detail": "model 1.000 >= promoted 1.000 - noise = 0.970 (noise 0.030, seed spread 0.009)"
+    },
+    {
+      "name": "floor dev edge",
+      "pass": true,
+      "detail": "model 1.000 >= promoted 1.000 - noise = 0.970 (noise 0.030, seed spread 0.009)"
+    },
+    {
+      "name": "floor dev main",
+      "pass": true,
+      "detail": "model 0.996 >= promoted 0.996 - noise = 0.966 (noise 0.030, seed spread 0.009)"
+    },
+    {
+      "name": "floor test main",
+      "pass": true,
+      "detail": "model 0.990 >= promoted 0.987 - noise = 0.957 (noise 0.030, seed spread 0.009)"
+    },
+    {
+      "name": "budget bytes",
+      "pass": true,
+      "detail": "weights 3946 Brotli bytes <= budgets.brotliBytes 6000"
+    },
+    {
+      "name": "budget macs",
+      "pass": true,
+      "detail": "724 multiply-adds per token <= budgets.macsPerToken 1000"
+    },
+    {
+      "name": "data",
+      "pass": true,
+      "detail": "5 files match data.lock.json"
+    }
+  ],
+  "testReads": 3,
+  "level": 2
+}

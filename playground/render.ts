@@ -1,0 +1,267 @@
+// The playground runner: `render(files)` runs an example from examples/<id>/ on the CPU and returns its output as HTML.
+// Pure and browser-safe: it imports only the `gpu-engine` root entry, reads nothing but `files`, and never throws.
+//
+// `files` maps a path inside the example folder to its content. It needs `example.json`, which names the other files:
+//   { "title", "model": "<id>.model.ts", "input": "input.txt", "weights": "weights.bin", "table"?: "table.jsonl",
+//     "trained": "<modelFingerprint of the model file the weights were trained from>" }
+// Each non-empty line of the input file is one input. The weights are bytes. A retrieve model also needs its table.
+// The model file is not run: the weights carry the definition. When its fingerprint differs from `trained`, the reader
+// changed the model, and the result is an issue that says the model needs training.
+
+import { loadModel, tokenize } from 'gpu-engine'
+import type { Head, Model, RetrieveMatch, TableRow } from 'gpu-engine'
+
+export type Files = Readonly<Record<string, string | Uint8Array>>
+
+export interface Issue {
+  readonly file?: string
+  readonly line?: number
+  readonly message: string
+}
+
+export interface Rendered {
+  readonly html: string
+  readonly issues?: readonly Issue[]
+}
+
+/** What `example.json` holds. `pnpm examples` writes it next to the weights. */
+export interface ExampleManifest {
+  readonly title: string
+  readonly model: string
+  readonly input: string
+  readonly weights: string
+  readonly table?: string
+  readonly trained: string
+}
+
+export const MANIFEST = 'example.json'
+
+/** Matches in a ranking the playground shows per query. */
+const TOP = 3
+
+function fingerprintText(source: string): string {
+  const tokens: string[] = []
+  const lex =
+    /\s+|\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\/|((?<number>(?:0[xX][\da-fA-F](?:_?[\da-fA-F])*n?|0[bB][01](?:_?[01])*n?|0[oO][0-7](?:_?[0-7])*n?|\d(?:_?\d)*n|(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?)(?![\p{ID_Continue}$]))|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|[\p{ID_Continue}$]+|\.{3}|\+\+|--|[^])/gu
+  let afterNumber = false
+  for (const match of source.matchAll(lex)) {
+    const [, token] = match
+    if (token === undefined) continue
+    if (
+      (token === '/' && !afterNumber) ||
+      token === '"' ||
+      token === "'" ||
+      token === '`' ||
+      (token.startsWith('`') && token.includes('${'))
+    ) {
+      return JSON.stringify(source)
+    }
+    tokens.push(token)
+    afterNumber = match.groups?.number !== undefined
+  }
+  return JSON.stringify(tokens)
+}
+
+/**
+ * Two FNV-1a 32-bit lanes as 16 hex characters. For declarative model files, hash the source tokens,
+ * not comments or whitespace between tokens. Fall back to the original text for ambiguous literals.
+ */
+export function modelFingerprint(source: string): string {
+  const bytes = new TextEncoder().encode(fingerprintText(source))
+  const lane = (basis: number) => {
+    let hash = basis
+    for (const byte of bytes) hash = Math.imul(hash ^ byte, 0x01000193)
+    return (hash >>> 0).toString(16).padStart(8, '0')
+  }
+  return lane(0x811c9dc5) + lane((0x811c9dc5 + 0x9e3779b9) >>> 0)
+}
+
+function escape(text: string): string {
+  return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
+}
+
+/** The file at `path`, never a key `files` inherits, such as `toString`. */
+function fileAt(files: Files, path: string): string | Uint8Array | undefined {
+  return Object.hasOwn(files, path) ? files[path] : undefined
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function readManifest(files: Files): readonly [Issue, undefined] | readonly [undefined, ExampleManifest] {
+  const text = fileAt(files, MANIFEST)
+  if (typeof text !== 'string') return [{ file: MANIFEST, message: `${MANIFEST} is missing or not text` }, undefined]
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch (error) {
+    return [{ file: MANIFEST, message: `${MANIFEST} is not valid JSON: ${String(error)}` }, undefined]
+  }
+  const field = (key: string) => (isRecord(value) && typeof value[key] === 'string' ? value[key] : undefined)
+  const [title, model, input, weights, trained, table] = ['title', 'model', 'input', 'weights', 'trained', 'table'].map(
+    field,
+  )
+  if (title === undefined || model === undefined || input === undefined || weights === undefined || !trained) {
+    const message = `${MANIFEST} needs the string fields title, model, input, weights and trained`
+    return [{ file: MANIFEST, message }, undefined]
+  }
+  return [undefined, { title, model, input, weights, trained, ...(table === undefined ? {} : { table }) }]
+}
+
+/** The `{ id, text }` rows of a table file, one JSON object per line, with an issue for each line that breaks. */
+function readTable(file: string, text: string): { rows: TableRow[]; issues: Issue[] } {
+  const rows: TableRow[] = []
+  const issues: Issue[] = []
+  const seen = new Set<string>()
+  for (const [index, raw] of text.split('\n').entries()) {
+    if (raw.trim() === '') continue
+    const line = index + 1
+    let value: unknown
+    try {
+      value = JSON.parse(raw)
+    } catch {
+      issues.push({ file, line, message: 'This line is not valid JSON. Write one { "id", "text" } object per line.' })
+      continue
+    }
+    if (!isRecord(value) || typeof value.id !== 'string' || value.id === '' || typeof value.text !== 'string') {
+      issues.push({ file, line, message: 'A table row needs a non-empty string "id" and a string "text".' })
+    } else if (seen.has(value.id)) {
+      issues.push({ file, line, message: `Another row already uses the id "${value.id}".` })
+    } else {
+      seen.add(value.id)
+      rows.push({ id: value.id, text: value.text })
+    }
+  }
+  if (rows.length === 0 && issues.length === 0) issues.push({ file, message: 'The table has no rows.' })
+  return { rows, issues }
+}
+
+function isMatch(value: unknown): value is RetrieveMatch {
+  return isRecord(value) && typeof value.id === 'string' && typeof value.score === 'number'
+}
+
+function renderTags(text: string, tags: readonly string[]): string {
+  const tokens = tokenize(text)
+  return tokens
+    .map((token, index) => {
+      const tag = tags[index]
+      if (tag === undefined) return `<span data-untagged>${escape(token.text)}</span>`
+      return `<ruby data-tag="${escape(tag)}">${escape(token.text)}<rt>${escape(tag)}</rt></ruby>`
+    })
+    .join(' ')
+}
+
+function renderOutput(
+  head: Head['kind'] | undefined,
+  text: string,
+  output: unknown,
+  table: readonly TableRow[],
+): string {
+  if (head === 'retrieve' && Array.isArray(output) && output.every(isMatch)) {
+    const items = output.slice(0, TOP).map((match) => {
+      const row = table.find((candidate) => candidate.id === match.id)
+      const label = row === undefined ? '' : ` ${escape(row.text)}`
+      return `<li><code>${escape(match.id)}</code>${label} <data value="${match.score}">${match.score.toFixed(3)}</data></li>`
+    })
+    return `<ol data-ranking>${items.join('')}</ol>`
+  }
+  if (head === 'tag' && Array.isArray(output) && output.every((tag) => typeof tag === 'string')) {
+    return `<p data-tags>${renderTags(text, output)}</p>`
+  }
+  if (head === 'pooled' && typeof output === 'string') return `<p data-class>${escape(output)}</p>`
+  if (head === 'pooled' && Array.isArray(output) && output.every((value) => typeof value === 'number')) {
+    return `<ol data-values>${output.map((value) => `<li><data value="${value}">${value.toFixed(3)}</data></li>`).join('')}</ol>`
+  }
+  return `<pre>${escape(JSON.stringify(output))}</pre>`
+}
+
+async function run(files: Files): Promise<Rendered> {
+  const [manifestIssue, manifest] = readManifest(files)
+  if (manifestIssue) return { html: '', issues: [manifestIssue] }
+
+  const source = fileAt(files, manifest.model)
+  if (typeof source !== 'string') {
+    return { html: '', issues: [{ file: manifest.model, message: `${manifest.model} is missing or not text` }] }
+  }
+  if (modelFingerprint(source) !== manifest.trained) {
+    const message = `The model definition changed, so the trained weights no longer match it. The model needs training: run \`pnpm examples\` to train ${manifest.model} again. The playground runs only the trained model.`
+    return { html: `<p data-needs-training>${escape(message)}</p>`, issues: [{ file: manifest.model, message }] }
+  }
+
+  const weights = fileAt(files, manifest.weights)
+  if (weights === undefined || typeof weights === 'string') {
+    return { html: '', issues: [{ file: manifest.weights, message: `${manifest.weights} is missing or not bytes` }] }
+  }
+
+  const issues: Issue[] = []
+  let table: TableRow[] = []
+  if (manifest.table !== undefined) {
+    const text = fileAt(files, manifest.table)
+    if (typeof text !== 'string') {
+      return { html: '', issues: [{ file: manifest.table, message: `${manifest.table} is missing or not text` }] }
+    }
+    const read = readTable(manifest.table, text)
+    issues.push(...read.issues)
+    table = read.rows
+    if (table.length === 0) return { html: '', issues }
+  }
+
+  const input = fileAt(files, manifest.input)
+  if (typeof input !== 'string') {
+    return {
+      html: '',
+      issues: [...issues, { file: manifest.input, message: `${manifest.input} is missing or not text` }],
+    }
+  }
+  const lines = input
+    .split('\n')
+    .map((text, index) => ({ text: text.trim(), line: index + 1 }))
+    .filter(({ text }) => text !== '')
+  if (lines.length === 0) {
+    issues.push({ file: manifest.input, message: 'The input file is empty. Write one input per line.' })
+    return { html: '', issues }
+  }
+
+  const model: Model = await loadModel(weights, { backend: 'cpu', ...(table.length > 0 ? { table } : {}) })
+  const { inputMax, head } = model.inspect()
+  const parts: string[] = []
+  for (const { text, line } of lines) {
+    const [error, output] = await model.run(text)
+    if (error) {
+      const message = `${error.code}: ${error.message}`
+      if (error.code.startsWith('WEIGHTS_') || error.code === 'RUN_TABLE_MISSING') {
+        const file = error.code === 'RUN_TABLE_MISSING' ? (manifest.table ?? MANIFEST) : manifest.weights
+        issues.push({ file, message })
+        break
+      }
+      issues.push({ file: manifest.input, line, message })
+      continue
+    }
+    const tokens = tokenize(text).length
+    if (inputMax !== undefined && tokens > inputMax) {
+      issues.push({
+        file: manifest.input,
+        line,
+        message: `This line has ${tokens} tokens and the model reads only the first ${inputMax}.`,
+      })
+    }
+    parts.push(
+      `<section data-line="${line}"><p><q>${escape(text)}</q></p>${renderOutput(head, text, output, table)}</section>`,
+    )
+  }
+  const html = parts.join('\n')
+  return issues.length > 0 ? { html, issues } : { html }
+}
+
+/** Runs the example in `files` on its edited input and returns the output as HTML, with an issue for each problem. */
+export default async function render(files: Files): Promise<Rendered> {
+  try {
+    return await run(files)
+  } catch (error) {
+    return {
+      html: '',
+      issues: [{ message: `The playground failed: ${error instanceof Error ? error.message : String(error)}` }],
+    }
+  }
+}

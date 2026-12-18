@@ -1,0 +1,12 @@
+{
+  "date": "2026-11-22T13:29:55.620Z",
+  "weights": "77860106da05ae1813ae4efd510dc764cb251e931f8c7a5cdb92956fffac070c",
+  "adapter": "mesa software llvmpipe: Mesa 26.0.8-1ubuntu0.3 (LLVM 21.1.8)",
+  "tolerance": 0.001,
+  "fixtures": 304,
+  "trainerCpu": "identical",
+  "maxDifference": 0.000011444091796875,
+  "decodeDiffers": 0,
+  "realGpu": "not run",
+  "realBrowser": "not run"
+}

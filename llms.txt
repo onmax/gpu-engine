@@ -1,0 +1,23 @@
+# gpu-engine
+
+> A TypeScript library, with a dependency-free runtime, to build, train, evaluate and ship tiny models (a few kilobytes to about 1 MB of int6 weights) that run on WebGPU with hand-written WGSL or on the CPU, with a workflow harness that keeps a sealed test set out of the tuning loop.
+
+The API is low-level and written for coding agents: `net` is always an explicit list of layers from a closed catalog (`embed`, `conv`, `biScan`, `dense`) followed by one head (`tag`, `pooled`, `retrieve`), and your own code decodes the head's output. Commands: `gpu-engine new`, `loop`, `promote`, `parity`, `inspect`, `doctor`, `build`. Quick start: `npx gpu-engine@latest new my-model --head tag`, then in the package `npm install`, `npx gpu-engine doctor`, `npx gpu-engine loop --log "starter"`, `npx gpu-engine promote`, `npm run build`. Requires Node 24 or later; the CPU is the v0.1 runtime and WebGPU is experimental. WebGPU parity and the CPU or WebGPU threshold were measured on a software adapter (llvmpipe); one real GPU and browser run (Chrome on an Apple M1, examples/browser-demo) matched the CPU within 5.72e-6 with the same decoded results (docs/measurements/real-gpu-2026-11-22.md).
+
+## Docs
+
+- [Data](docs/data.md): bring your own rows, the row format per head, groups and vocab, splitting, the lock, regenerating train and dev, replacing the test set
+- [Apps](docs/apps.md): use a built model package in an app: install, `load`, `run`, `destroy`, backends, bundlers, Node with the `webgpu` package, workers, browser support and types
+- [Layers](docs/layers.md): what each layer and head does, its bytes and multiply-adds as formulas, when it helps and when it does not, starting layouts per task and tuning advice
+- [Harness](docs/harness.md): the model package, `defineEval(model, ...)`, data and its checks, scores, loop, tries log, gate, promote, verify, doctor, inspect, parity, ship
+- [CLI](docs/cli.md): every command and flag, what each reads and writes, exit codes
+- [Runtime](docs/runtime.md): `loadModel`, `run`, `inspect`, `destroy`, `availability`, backends, the `auto` rule and the exported types
+- [Sealed test set](docs/sealed-test-set.md): the three levels, `promote --seal`, and what level 3 trusts
+- [Weights format](docs/weights-format.md): the binary layout byte by byte, with a worked example, for exporters
+- [Diagnostics](docs/diagnostics.md): every diagnostic code with its why and fix
+
+## Optional
+
+- [Spec](SPEC.md): the source of truth for behaviour
+- [Auto threshold measurement](docs/measurements/auto-threshold.md): the CPU and WebGPU timings behind `AUTO_WEBGPU_MIN_MACS`
+- [README](README.md): requirements, quick start, status

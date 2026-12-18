@@ -1,0 +1,300 @@
+{"input":"maybe text locate","gold":["find"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"where is soon enable night thee","gold":["dark-mode"],"group":"dev-where","vocab":["soon"]}
+{"input":"where is later import spreadsheet","gold":["import-data"],"group":"dev-where","vocab":["later"]}
+{"input":"soon all sleect","gold":["select-all"],"group":"dev-bare","vocab":["soon"]}
+{"input":"help me file duplicate soon","gold":["duplicate-file"],"group":"dev-help","vocab":["soon"]}
+{"input":"where is later toggle spell check","gold":["spell-check"],"group":"dev-where","vocab":["later"]}
+{"input":"where is maybe previous view","gold":["go-back"],"group":"dev-where","vocab":["maybe"]}
+{"input":"help me close vieweer later","gold":["close-window"],"group":"dev-help","vocab":["later"]}
+{"input":"where is soon turn on sidebar","gold":["sidebar"],"group":"dev-where","vocab":["soon"]}
+{"input":"maybe balnk window","gold":["new-window"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"help me stroe document soon","gold":["save-document"],"group":"dev-help","vocab":["soon"]}
+{"input":"where is soon sart tab","gold":["new-tab"],"group":"dev-where","vocab":["soon"]}
+{"input":"help me new tab later","gold":["new-tab"],"group":"dev-help","vocab":["later"]}
+{"input":"later prrint page","gold":["print-page"],"group":"dev-bare","vocab":["later"]}
+{"input":"maybe onward go","gold":["go-forward"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"where is later in zoom","gold":["zoom-in"],"group":"dev-where","vocab":["later"]}
+{"input":"where is later printer webpage","gold":["print-page"],"group":"dev-where","vocab":["later"]}
+{"input":"maybe crreate tab","gold":["new-tab"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"soon go back","gold":["go-back"],"group":"dev-bare","vocab":["soon"]}
+{"input":"where is maybe settings launch","gold":["open-settings"],"group":"dev-where","vocab":["maybe"]}
+{"input":"where is maybe align centre","gold":["align-center"],"group":"dev-where","vocab":["maybe"]}
+{"input":"help me hyperlink insert soon","gold":["insert-link"],"group":"dev-help","vocab":["soon"]}
+{"input":"maybe find words","gold":["find"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"help me blank folder maybe","gold":["new-folder"],"group":"dev-help","vocab":["maybe"]}
+{"input":"later mute sound","gold":["mute-sound"],"group":"dev-bare","vocab":["later"]}
+{"input":"help me view previous maybe","gold":["go-back"],"group":"dev-help","vocab":["maybe"]}
+{"input":"help me reset scale soon","gold":["reset-zoom"],"group":"dev-help","vocab":["soon"]}
+{"input":"where is soon ingest spreadsheet","gold":["import-data"],"group":"dev-where","vocab":["soon"]}
+{"input":"soon sort smallest first","gold":["sort-ascending"],"group":"dev-bare","vocab":["soon"]}
+{"input":"where is later clone highlighted","gold":["copy"],"group":"dev-where","vocab":["later"]}
+{"input":"help me selection snip later","gold":["cut"],"group":"dev-help","vocab":["later"]}
+{"input":"maybe move file","gold":["move-file"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"maybe dismiss all","gold":["close-all"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"soon enable sidebra","gold":["sidebar"],"group":"dev-bare","vocab":["soon"]}
+{"input":"maybe reapply","gold":["redo"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"later string italic","gold":["italic"],"group":"dev-bare","vocab":["later"]}
+{"input":"help me shortcuts keyboard show soon","gold":["keyboard-shortcuts"],"group":"dev-help","vocab":["soon"]}
+{"input":"maybe add remark","gold":["add-comment"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"help me insert picture later","gold":["insert-image"],"group":"dev-help","vocab":["later"]}
+{"input":"later enable spell check","gold":["spell-check"],"group":"dev-bare","vocab":["later"]}
+{"input":"where is later comment delete","gold":["delete-comment"],"group":"dev-where","vocab":["later"]}
+{"input":"where is later ugrade app","gold":["check-updates"],"group":"dev-where","vocab":["later"]}
+{"input":"later sort descending","gold":["sort-descending"],"group":"dev-bare","vocab":["later"]}
+{"input":"maybe jump to row","gold":["go-to-line"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"later directory new","gold":["new-folder"],"group":"dev-bare","vocab":["later"]}
+{"input":"help me cut highlighted maybe","gold":["cut"],"group":"dev-help","vocab":["maybe"]}
+{"input":"maybe document new","gold":["new-document"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"maybe wipe hstory","gold":["clear-history"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"help me snip selection later","gold":["cut"],"group":"dev-help","vocab":["later"]}
+{"input":"where is maybe go ahead","gold":["go-forward"],"group":"dev-where","vocab":["maybe"]}
+{"input":"where is soon row to go","gold":["go-to-line"],"group":"dev-where","vocab":["soon"]}
+{"input":"help me sort smallest first later","gold":["sort-ascending"],"group":"dev-help","vocab":["later"]}
+{"input":"where is soon zoom in","gold":["zoom-in"],"group":"dev-where","vocab":["soon"]}
+{"input":"later toggle dark thme","gold":["dark-mode"],"group":"dev-bare","vocab":["later"]}
+{"input":"soon load settings","gold":["open-settings"],"group":"dev-bare","vocab":["soon"]}
+{"input":"soon link inserrt","gold":["insert-link"],"group":"dev-bare","vocab":["soon"]}
+{"input":"help me selection copy soon","gold":["copy"],"group":"dev-help","vocab":["soon"]}
+{"input":"where is maybe close pane","gold":["close-window"],"group":"dev-where","vocab":["maybe"]}
+{"input":"later delete annottion","gold":["delete-comment"],"group":"dev-bare","vocab":["later"]}
+{"input":"help me snip selected later","gold":["cut"],"group":"dev-help","vocab":["later"]}
+{"input":"help me words strong later","gold":["bold"],"group":"dev-help","vocab":["later"]}
+{"input":"soon find woords","gold":["find"],"group":"dev-bare","vocab":["soon"]}
+{"input":"help me relocate file later","gold":["move-file"],"group":"dev-help","vocab":["later"]}
+{"input":"help me placce grid soon","gold":["insert-table"],"group":"dev-help","vocab":["soon"]}
+{"input":"maybe relbel file","gold":["rename-file"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"where is maybe all closse","gold":["close-all"],"group":"dev-where","vocab":["maybe"]}
+{"input":"later zoom default","gold":["reset-zoom"],"group":"dev-bare","vocab":["later"]}
+{"input":"later open file","gold":["open-file"],"group":"dev-bare","vocab":["later"]}
+{"input":"help me undeerlined text soon","gold":["underline"],"group":"dev-help","vocab":["soon"]}
+{"input":"later print site","gold":["print-page"],"group":"dev-bare","vocab":["later"]}
+{"input":"where is soon sign out","gold":["sign-out"],"group":"dev-where","vocab":["soon"]}
+{"input":"help me new folder later","gold":["new-folder"],"group":"dev-help","vocab":["later"]}
+{"input":"help me selected cut later","gold":["cut"],"group":"dev-help","vocab":["later"]}
+{"input":"help me size font increase later","gold":["font-bigger"],"group":"dev-help","vocab":["later"]}
+{"input":"where is soon save all","gold":["save-all"],"group":"dev-where","vocab":["soon"]}
+{"input":"where is soon revert","gold":["undo"],"group":"dev-where","vocab":["soon"]}
+{"input":"maybe new tab","gold":["new-tab"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"help me align right soon","gold":["align-right"],"group":"dev-help","vocab":["soon"]}
+{"input":"help me snip higghlighted later","gold":["cut"],"group":"dev-help","vocab":["later"]}
+{"input":"where is soon show timeliine","gold":["show-history"],"group":"dev-where","vocab":["soon"]}
+{"input":"help me align right later","gold":["align-right"],"group":"dev-help","vocab":["later"]}
+{"input":"where is later key bindings","gold":["keyboard-shortcuts"],"group":"dev-where","vocab":["later"]}
+{"input":"maybe scale reset","gold":["reset-zoom"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"later mode dark on turn","gold":["dark-mode"],"group":"dev-bare","vocab":["later"]}
+{"input":"later drag file","gold":["move-file"],"group":"dev-bare","vocab":["later"]}
+{"input":"help me keep eerything maybe","gold":["save-all"],"group":"dev-help","vocab":["maybe"]}
+{"input":"help me slanted text maybe","gold":["italic"],"group":"dev-help","vocab":["maybe"]}
+{"input":"help me go forward soon","gold":["go-forward"],"group":"dev-help","vocab":["soon"]}
+{"input":"help me check for upates soon","gold":["check-updates"],"group":"dev-help","vocab":["soon"]}
+{"input":"where is soon annotation add","gold":["add-comment"],"group":"dev-where","vocab":["soon"]}
+{"input":"help me jump backward maybe","gold":["go-back"],"group":"dev-help","vocab":["maybe"]}
+{"input":"maybe ctrl c selection","gold":["copy"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"where is soon close all","gold":["close-all"],"group":"dev-where","vocab":["soon"]}
+{"input":"where is later put clipboard","gold":["paste"],"group":"dev-where","vocab":["later"]}
+{"input":"maybe start tab","gold":["new-tab"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"where is maybe silence vollume","gold":["mute-sound"],"group":"dev-where","vocab":["maybe"]}
+{"input":"where is soon align right","gold":["align-right"],"group":"dev-where","vocab":["soon"]}
+{"input":"where is later magnify in","gold":["zoom-in"],"group":"dev-where","vocab":["later"]}
+{"input":"help me ctrl x selection later","gold":["cut"],"group":"dev-help","vocab":["later"]}
+{"input":"where is maybe launch file","gold":["open-file"],"group":"dev-where","vocab":["maybe"]}
+{"input":"where is maybe shut viewer","gold":["close-window"],"group":"dev-where","vocab":["maybe"]}
+{"input":"where is later open file","gold":["open-file"],"group":"dev-where","vocab":["later"]}
+{"input":"maybe open file","gold":["open-file"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"where is later switch full display","gold":["full-screen"],"group":"dev-where","vocab":["later"]}
+{"input":"where is maybe in zoom","gold":["zoom-in"],"group":"dev-where","vocab":["maybe"]}
+{"input":"where is later import data","gold":["import-data"],"group":"dev-where","vocab":["later"]}
+{"input":"maybe italic text","gold":["italic"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"where is maybe store doc","gold":["save-document"],"group":"dev-where","vocab":["maybe"]}
+{"input":"where is maybe first largest arrrange","gold":["sort-descending"],"group":"dev-where","vocab":["maybe"]}
+{"input":"where is later duuplicate file","gold":["duplicate-file"],"group":"dev-where","vocab":["later"]}
+{"input":"where is maybe highlight all","gold":["select-all"],"group":"dev-where","vocab":["maybe"]}
+{"input":"help me size letter decrease later","gold":["font-smaller"],"group":"dev-help","vocab":["later"]}
+{"input":"where is soon zoom out","gold":["zoom-out"],"group":"dev-where","vocab":["soon"]}
+{"input":"help me close tab later","gold":["close-tab"],"group":"dev-help","vocab":["later"]}
+{"input":"where is later store all","gold":["save-all"],"group":"dev-where","vocab":["later"]}
+{"input":"help me switch whole screen maybe","gold":["full-screen"],"group":"dev-help","vocab":["maybe"]}
+{"input":"where is soon underscore string","gold":["underline"],"group":"dev-where","vocab":["soon"]}
+{"input":"help me enable side panel later","gold":["sidebar"],"group":"dev-help","vocab":["later"]}
+{"input":"later embed image","gold":["insert-image"],"group":"dev-bare","vocab":["later"]}
+{"input":"where is maybe shut window","gold":["close-window"],"group":"dev-where","vocab":["maybe"]}
+{"input":"later disimss all","gold":["close-all"],"group":"dev-bare","vocab":["later"]}
+{"input":"maybe page print","gold":["print-page"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"help me silence voolume later","gold":["mute-sound"],"group":"dev-help","vocab":["later"]}
+{"input":"help me load latest soon","gold":["open-recent"],"group":"dev-help","vocab":["soon"]}
+{"input":"where is maybe undo","gold":["undo"],"group":"dev-where","vocab":["maybe"]}
+{"input":"help me shut tab later","gold":["close-tab"],"group":"dev-help","vocab":["later"]}
+{"input":"help me alin center maybe","gold":["align-center"],"group":"dev-help","vocab":["maybe"]}
+{"input":"later jump to line","gold":["go-to-line"],"group":"dev-bare","vocab":["later"]}
+{"input":"help me close window maybe","gold":["close-window"],"group":"dev-help","vocab":["maybe"]}
+{"input":"soon slanted text","gold":["italic"],"group":"dev-bare","vocab":["soon"]}
+{"input":"help me onward go later","gold":["go-forward"],"group":"dev-help","vocab":["later"]}
+{"input":"where is maybe replace string","gold":["replace"],"group":"dev-where","vocab":["maybe"]}
+{"input":"where is maybe underline words","gold":["underline"],"group":"dev-where","vocab":["maybe"]}
+{"input":"help me left align maybe","gold":["align-left"],"group":"dev-help","vocab":["maybe"]}
+{"input":"later redo","gold":["redo"],"group":"dev-bare","vocab":["later"]}
+{"input":"soon rerun page","gold":["reload-page"],"group":"dev-bare","vocab":["soon"]}
+{"input":"soon viewer closse","gold":["close-window"],"group":"dev-bare","vocab":["soon"]}
+{"input":"soon view keyboard hotkeys","gold":["keyboard-shortcuts"],"group":"dev-bare","vocab":["soon"]}
+{"input":"soon toggle sidebar","gold":["sidebar"],"group":"dev-bare","vocab":["soon"]}
+{"input":"where is soon embed table","gold":["insert-table"],"group":"dev-where","vocab":["soon"]}
+{"input":"help me drawer on turn maybe","gold":["sidebar"],"group":"dev-help","vocab":["maybe"]}
+{"input":"later share link","gold":["share-link"],"group":"dev-bare","vocab":["later"]}
+{"input":"where is later cut selection","gold":["cut"],"group":"dev-where","vocab":["later"]}
+{"input":"where is maybe ingest spreadsheet","gold":["import-data"],"group":"dev-where","vocab":["maybe"]}
+{"input":"soon justify right","gold":["align-right"],"group":"dev-bare","vocab":["soon"]}
+{"input":"help me delete file later","gold":["delete-file"],"group":"dev-help","vocab":["later"]}
+{"input":"help me show keyboard hotkeys soon","gold":["keyboard-shortcuts"],"group":"dev-help","vocab":["soon"]}
+{"input":"help me close eerything soon","gold":["close-all"],"group":"dev-help","vocab":["soon"]}
+{"input":"help me embed grid maybe","gold":["insert-table"],"group":"dev-help","vocab":["maybe"]}
+{"input":"maybe shrikn view","gold":["zoom-out"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"where is later send link","gold":["share-link"],"group":"dev-where","vocab":["later"]}
+{"input":"where is later save all","gold":["save-all"],"group":"dev-where","vocab":["later"]}
+{"input":"where is maybe printer page","gold":["print-page"],"group":"dev-where","vocab":["maybe"]}
+{"input":"help me revert maybe","gold":["undo"],"group":"dev-help","vocab":["maybe"]}
+{"input":"where is maybe open file","gold":["open-file"],"group":"dev-where","vocab":["maybe"]}
+{"input":"help me justiffy left soon","gold":["align-left"],"group":"dev-help","vocab":["soon"]}
+{"input":"help me show fetched later","gold":["show-downloads"],"group":"dev-help","vocab":["later"]}
+{"input":"help me page prit maybe","gold":["print-page"],"group":"dev-help","vocab":["maybe"]}
+{"input":"soon place url","gold":["insert-link"],"group":"dev-bare","vocab":["soon"]}
+{"input":"where is soon tooggle sidebar","gold":["sidebar"],"group":"dev-where","vocab":["soon"]}
+{"input":"where is maybe bold text","gold":["bold"],"group":"dev-where","vocab":["maybe"]}
+{"input":"help me text slanted later","gold":["italic"],"group":"dev-help","vocab":["later"]}
+{"input":"help me export as pdf soon","gold":["export-pdf"],"group":"dev-help","vocab":["soon"]}
+{"input":"help me silence audio soon","gold":["mute-sound"],"group":"dev-help","vocab":["soon"]}
+{"input":"help me zoom out later","gold":["zoom-out"],"group":"dev-help","vocab":["later"]}
+{"input":"help me open file later","gold":["open-file"],"group":"dev-help","vocab":["later"]}
+{"input":"soon underline words","gold":["underline"],"group":"dev-bare","vocab":["soon"]}
+{"input":"where is later open file","gold":["open-file"],"group":"dev-where","vocab":["later"]}
+{"input":"where is maybe fullscreen","gold":["full-screen"],"group":"dev-where","vocab":["maybe"]}
+{"input":"soon drag file","gold":["move-file"],"group":"dev-bare","vocab":["soon"]}
+{"input":"later drawer toggle","gold":["sidebar"],"group":"dev-bare","vocab":["later"]}
+{"input":"maybe sort ascending","gold":["sort-ascending"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"maybe list hiistory","gold":["show-history"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"later open settings","gold":["open-settings"],"group":"dev-bare","vocab":["later"]}
+{"input":"maybe see download list","gold":["show-downloads"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"help me file open later","gold":["open-file"],"group":"dev-help","vocab":["later"]}
+{"input":"where is soon document create","gold":["new-document"],"group":"dev-where","vocab":["soon"]}
+{"input":"where is soon reset zoom","gold":["reset-zoom"],"group":"dev-where","vocab":["soon"]}
+{"input":"help me blank document maybe","gold":["new-document"],"group":"dev-help","vocab":["maybe"]}
+{"input":"maybe see keyboard hotkeys","gold":["keyboard-shortcuts"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"help me start tab maybe","gold":["new-tab"],"group":"dev-help","vocab":["maybe"]}
+{"input":"where is maybe file deelete","gold":["delete-file"],"group":"dev-where","vocab":["maybe"]}
+{"input":"help me underline string soon","gold":["underline"],"group":"dev-help","vocab":["soon"]}
+{"input":"help me ouptut as pdf later","gold":["export-pdf"],"group":"dev-help","vocab":["later"]}
+{"input":"maybe align right","gold":["align-right"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"where is soon embed png","gold":["insert-image"],"group":"dev-where","vocab":["soon"]}
+{"input":"where is maybe link publish","gold":["share-link"],"group":"dev-where","vocab":["maybe"]}
+{"input":"help me see timline soon","gold":["show-history"],"group":"dev-help","vocab":["soon"]}
+{"input":"help me mode dark toggle soon","gold":["dark-mode"],"group":"dev-help","vocab":["soon"]}
+{"input":"help me flush left maybe","gold":["align-left"],"group":"dev-help","vocab":["maybe"]}
+{"input":"later text replace","gold":["replace"],"group":"dev-bare","vocab":["later"]}
+{"input":"help me write note maybe","gold":["add-comment"],"group":"dev-help","vocab":["maybe"]}
+{"input":"help me naivgate forward soon","gold":["go-forward"],"group":"dev-help","vocab":["soon"]}
+{"input":"later discard file","gold":["delete-file"],"group":"dev-bare","vocab":["later"]}
+{"input":"help me cehck spelling enable maybe","gold":["spell-check"],"group":"dev-help","vocab":["maybe"]}
+{"input":"maybe highlight everything","gold":["select-all"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"where is maybe go backwward","gold":["go-back"],"group":"dev-where","vocab":["maybe"]}
+{"input":"help me searh text maybe","gold":["find"],"group":"dev-help","vocab":["maybe"]}
+{"input":"soon magnify less","gold":["zoom-out"],"group":"dev-bare","vocab":["soon"]}
+{"input":"soon settings launch","gold":["open-settings"],"group":"dev-bare","vocab":["soon"]}
+{"input":"help me insert table maybe","gold":["insert-table"],"group":"dev-help","vocab":["maybe"]}
+{"input":"where is later put clipboard","gold":["paste"],"group":"dev-where","vocab":["later"]}
+{"input":"soon italic text","gold":["italic"],"group":"dev-bare","vocab":["soon"]}
+{"input":"where is soon line to go","gold":["go-to-line"],"group":"dev-where","vocab":["soon"]}
+{"input":"where is soon reocate file","gold":["move-file"],"group":"dev-where","vocab":["soon"]}
+{"input":"help me italci string later","gold":["italic"],"group":"dev-help","vocab":["later"]}
+{"input":"where is later go forward","gold":["go-forward"],"group":"dev-where","vocab":["later"]}
+{"input":"soon share link","gold":["share-link"],"group":"dev-bare","vocab":["soon"]}
+{"input":"soon cneter justify","gold":["align-center"],"group":"dev-bare","vocab":["soon"]}
+{"input":"later reset zoom","gold":["reset-zoom"],"group":"dev-bare","vocab":["later"]}
+{"input":"later page reload","gold":["reload-page"],"group":"dev-bare","vocab":["later"]}
+{"input":"where is maybe spreadsheet import","gold":["import-data"],"group":"dev-where","vocab":["maybe"]}
+{"input":"maybe size tpeface enlarge","gold":["font-bigger"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"where is later see visited","gold":["show-history"],"group":"dev-where","vocab":["later"]}
+{"input":"soon size font icnrease","gold":["font-bigger"],"group":"dev-bare","vocab":["soon"]}
+{"input":"where is maybe find text","gold":["find"],"group":"dev-where","vocab":["maybe"]}
+{"input":"help me launch recent maybe","gold":["open-recent"],"group":"dev-help","vocab":["maybe"]}
+{"input":"where is later list history","gold":["show-history"],"group":"dev-where","vocab":["later"]}
+{"input":"where is maybe insert grid","gold":["insert-table"],"group":"dev-where","vocab":["maybe"]}
+{"input":"help me hotkeys soon","gold":["keyboard-shortcuts"],"group":"dev-help","vocab":["soon"]}
+{"input":"help me convert as pdf soon","gold":["export-pdf"],"group":"dev-help","vocab":["soon"]}
+{"input":"later new floder","gold":["new-folder"],"group":"dev-bare","vocab":["later"]}
+{"input":"where is maybe switcch dim mode","gold":["dark-mode"],"group":"dev-where","vocab":["maybe"]}
+{"input":"help me proofreaading later","gold":["spell-check"],"group":"dev-help","vocab":["later"]}
+{"input":"where is maybe copy highlighted","gold":["copy"],"group":"dev-where","vocab":["maybe"]}
+{"input":"where is soon show downloads","gold":["show-downloads"],"group":"dev-where","vocab":["soon"]}
+{"input":"soon delete remarrk","gold":["delete-comment"],"group":"dev-bare","vocab":["soon"]}
+{"input":"where is maybe delete file","gold":["delete-file"],"group":"dev-where","vocab":["maybe"]}
+{"input":"later downloads show","gold":["show-downloads"],"group":"dev-bare","vocab":["later"]}
+{"input":"later cut seection","gold":["cut"],"group":"dev-bare","vocab":["later"]}
+{"input":"where is soon revetr","gold":["undo"],"group":"dev-where","vocab":["soon"]}
+{"input":"maybe jump prior","gold":["go-back"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"later show keyboard shortcuts","gold":["keyboard-shortcuts"],"group":"dev-bare","vocab":["later"]}
+{"input":"later list keyboard bindings","gold":["keyboard-shortcuts"],"group":"dev-bare","vocab":["later"]}
+{"input":"where is soon ordeer smallest first","gold":["sort-ascending"],"group":"dev-where","vocab":["soon"]}
+{"input":"help me zoom in maybe","gold":["zoom-in"],"group":"dev-help","vocab":["maybe"]}
+{"input":"later open file","gold":["open-file"],"group":"dev-bare","vocab":["later"]}
+{"input":"where is soon embed photo","gold":["insert-image"],"group":"dev-where","vocab":["soon"]}
+{"input":"help me list visitd soon","gold":["show-history"],"group":"dev-help","vocab":["soon"]}
+{"input":"where is soon show history","gold":["show-history"],"group":"dev-where","vocab":["soon"]}
+{"input":"help me paste later","gold":["paste"],"group":"dev-help","vocab":["later"]}
+{"input":"where is maybe line to go","gold":["go-to-line"],"group":"dev-where","vocab":["maybe"]}
+{"input":"where is later launch file","gold":["open-file"],"group":"dev-where","vocab":["later"]}
+{"input":"where is soon viewer close","gold":["close-window"],"group":"dev-where","vocab":["soon"]}
+{"input":"where is soon previous view","gold":["go-back"],"group":"dev-where","vocab":["soon"]}
+{"input":"later note add","gold":["add-comment"],"group":"dev-bare","vocab":["later"]}
+{"input":"later shaer link","gold":["share-link"],"group":"dev-bare","vocab":["later"]}
+{"input":"maybe pdf as export","gold":["export-pdf"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"where is soon new foldeer","gold":["new-folder"],"group":"dev-where","vocab":["soon"]}
+{"input":"help me bigger font size maybe","gold":["font-bigger"],"group":"dev-help","vocab":["maybe"]}
+{"input":"where is maybe navigate forward","gold":["go-forward"],"group":"dev-where","vocab":["maybe"]}
+{"input":"later tash file","gold":["delete-file"],"group":"dev-bare","vocab":["later"]}
+{"input":"where is later find text","gold":["find"],"group":"dev-where","vocab":["later"]}
+{"input":"help me underlined text maybe","gold":["underline"],"group":"dev-help","vocab":["maybe"]}
+{"input":"soon words oblique","gold":["italic"],"group":"dev-bare","vocab":["soon"]}
+{"input":"help me locate words maybe","gold":["find"],"group":"dev-help","vocab":["maybe"]}
+{"input":"maybe magnify more","gold":["zoom-in"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"where is maybe discard comment","gold":["delete-comment"],"group":"dev-where","vocab":["maybe"]}
+{"input":"later strong string","gold":["bold"],"group":"dev-bare","vocab":["later"]}
+{"input":"maybe relocte file","gold":["move-file"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"help me list keyboard shortcuts maybe","gold":["keyboard-shortcuts"],"group":"dev-help","vocab":["maybe"]}
+{"input":"help me decrease font size later","gold":["font-smaller"],"group":"dev-help","vocab":["later"]}
+{"input":"help me duplicate file soon","gold":["duplicate-file"],"group":"dev-help","vocab":["soon"]}
+{"input":"later craete doc","gold":["new-document"],"group":"dev-bare","vocab":["later"]}
+{"input":"help me justify right later","gold":["align-right"],"group":"dev-help","vocab":["later"]}
+{"input":"where is later flush right","gold":["align-right"],"group":"dev-where","vocab":["later"]}
+{"input":"where is soon tab close","gold":["close-tab"],"group":"dev-where","vocab":["soon"]}
+{"input":"soon share hyperlink","gold":["share-link"],"group":"dev-bare","vocab":["soon"]}
+{"input":"where is maybe store doc","gold":["save-document"],"group":"dev-where","vocab":["maybe"]}
+{"input":"where is maybe sort decreasing","gold":["sort-descending"],"group":"dev-where","vocab":["maybe"]}
+{"input":"help me plaec link soon","gold":["insert-link"],"group":"dev-help","vocab":["soon"]}
+{"input":"help me theme dark toggle soon","gold":["dark-mode"],"group":"dev-help","vocab":["soon"]}
+{"input":"help me folder make soon","gold":["new-folder"],"group":"dev-help","vocab":["soon"]}
+{"input":"later blank tab","gold":["new-tab"],"group":"dev-bare","vocab":["later"]}
+{"input":"maybe justify right","gold":["align-right"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"where is soon insert image","gold":["insert-image"],"group":"dev-where","vocab":["soon"]}
+{"input":"help me check for updates soon","gold":["check-updates"],"group":"dev-help","vocab":["soon"]}
+{"input":"where is later sort ascending","gold":["sort-ascending"],"group":"dev-where","vocab":["later"]}
+{"input":"where is later delete file","gold":["delete-file"],"group":"dev-where","vocab":["later"]}
+{"input":"help me hotkesy maybe","gold":["keyboard-shortcuts"],"group":"dev-help","vocab":["maybe"]}
+{"input":"maybe magnify less","gold":["zoom-out"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"help me descending arrange maybe","gold":["sort-descending"],"group":"dev-help","vocab":["maybe"]}
+{"input":"where is maybe duplicate file","gold":["duplicate-file"],"group":"dev-where","vocab":["maybe"]}
+{"input":"later rename file","gold":["rename-file"],"group":"dev-bare","vocab":["later"]}
+{"input":"help me add comment later","gold":["add-comment"],"group":"dev-help","vocab":["later"]}
+{"input":"where is later otput as image","gold":["export-image"],"group":"dev-where","vocab":["later"]}
+{"input":"where is later cut selected","gold":["cut"],"group":"dev-where","vocab":["later"]}
+{"input":"maybe add rmark","gold":["add-comment"],"group":"dev-bare","vocab":["maybe"]}
+{"input":"where is soon decrease font size","gold":["font-smaller"],"group":"dev-where","vocab":["soon"]}
+{"input":"where is maybe mute audio","gold":["mute-sound"],"group":"dev-where","vocab":["maybe"]}
+{"input":"where is soon shut tab","gold":["close-tab"],"group":"dev-where","vocab":["soon"]}
+{"input":"where is soon align center","gold":["align-center"],"group":"dev-where","vocab":["soon"]}
+{"input":"where is later toggle entire display","gold":["full-screen"],"group":"dev-where","vocab":["later"]}
+{"input":"help me naviate to row soon","gold":["go-to-line"],"group":"dev-help","vocab":["soon"]}
+{"input":"soon sacle in","gold":["zoom-in"],"group":"dev-bare","vocab":["soon"]}
+{"input":"where is later forward go","gold":["go-forward"],"group":"dev-where","vocab":["later"]}
+{"input":"help me embed hyperlink maybe","gold":["insert-link"],"group":"dev-help","vocab":["maybe"]}
+{"input":"help me keep everthing soon","gold":["save-all"],"group":"dev-help","vocab":["soon"]}
+{"input":"where is later magnify out","gold":["zoom-out"],"group":"dev-where","vocab":["later"]}
+{"input":"help me redo maybe","gold":["redo"],"group":"dev-help","vocab":["maybe"]}

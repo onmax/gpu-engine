@@ -1,0 +1,4718 @@
+{
+  "date": "2026-11-22",
+  "machine": {
+    "model": "MacBook Air (M1, 2020), MacBookAir10,1",
+    "chip": "Apple M1, 8-core CPU, 7-core GPU, Metal 3",
+    "memory": "8 GB",
+    "os": "macOS 14.4.1 (23E224)"
+  },
+  "how": "examples/browser-demo built with node build.ts on another machine, served by node serve.ts on 127.0.0.1:4870 on this Mac (cross-origin isolated), opened in a real browser; each page POSTed its JSON back. Browser versions come from each app bundle; the user agents are the browsers own (Chrome reports a frozen macOS version). `decodedThrough` says where a run's decoded results, loads and timed runs came from: the first four runs used the examples' src/ decode steps on the internal runtime; the last three, after the page was changed to import the built packages, used each example's dist/index.mjs from gpu-engine build, in Chrome tabs opened through its DevTools port. The logits come from the internal runtime in every run.",
+  "runs": [
+    {
+      "browser": "Google Chrome 155.0.8059.85",
+      "decodedThrough": "the examples' src/ decode steps on the internal runtime",
+      "page": {
+        "kind": "gpu-engine browser demo",
+        "date": "2026-11-22T15:16:05.293Z",
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "webgpu": "available",
+        "adapter": {
+          "name": "apple metal-3",
+          "vendor": "apple",
+          "architecture": "metal-3",
+          "device": "",
+          "description": "",
+          "fallback": false
+        },
+        "clock": "performance.now, cross-origin isolated: true",
+        "rounds": 5,
+        "pass": true,
+        "models": [
+          {
+            "example": "examples/tag",
+            "head": "tag",
+            "compared": "logits per token and label, the labels, and the decoded result",
+            "tolerance": 0.001,
+            "inputs": 20,
+            "maxDifference": 0.0000019073486328125,
+            "worstInput": "7,019 milliliters into teaspoons",
+            "decodeDiffers": 0,
+            "headDiffers": 0,
+            "reasons": {
+              "cpu": "backend 'cpu' was requested",
+              "webgpu": "backend 'webgpu' was requested, running on apple metal-3"
+            },
+            "timings": {
+              "cpu": {
+                "loadMs": 7.44,
+                "firstRunMs": 1.31,
+                "medianRunMs": 0.11,
+                "totalRunMs": 11.2,
+                "runs": 100
+              },
+              "webgpu": {
+                "loadMs": 31.81,
+                "firstRunMs": 1.905,
+                "medianRunMs": 0.645,
+                "totalRunMs": 162.765,
+                "runs": 100
+              }
+            },
+            "errors": [],
+            "pass": true,
+            "rows": [
+              {
+                "input": "692 furlongs is the same as how many leagues ?",
+                "cpu": {
+                  "amount": 692,
+                  "from": "furlongs",
+                  "to": "leagues"
+                },
+                "webgpu": {
+                  "amount": 692,
+                  "from": "furlongs",
+                  "to": "leagues"
+                },
+                "cpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "none"],
+                "webgpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "7,019 milliliters into teaspoons",
+                "cpu": {
+                  "amount": 7019,
+                  "from": "milliliters",
+                  "to": "teaspoons"
+                },
+                "webgpu": {
+                  "amount": 7019,
+                  "from": "milliliters",
+                  "to": "teaspoons"
+                },
+                "cpuHead": ["amount", "amount", "amount", "from", "none", "to"],
+                "webgpuHead": ["amount", "amount", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "60 centuries is the same as how many decades",
+                "cpu": {
+                  "amount": 60,
+                  "from": "centuries",
+                  "to": "decades"
+                },
+                "webgpu": {
+                  "amount": 60,
+                  "from": "centuries",
+                  "to": "decades"
+                },
+                "cpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to"],
+                "webgpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000001430511474609375
+              },
+              {
+                "input": "can you convert 58 cubic decimeters to milliliters",
+                "cpu": {
+                  "amount": 58,
+                  "from": "cubic decimeters",
+                  "to": "milliliters"
+                },
+                "webgpu": {
+                  "amount": 58,
+                  "from": "cubic decimeters",
+                  "to": "milliliters"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000001430511474609375
+              },
+              {
+                "input": "what are 169 megaohms in kiloohms ?",
+                "cpu": {
+                  "amount": 169,
+                  "from": "megaohms",
+                  "to": "kiloohms"
+                },
+                "webgpu": {
+                  "amount": 169,
+                  "from": "megaohms",
+                  "to": "kiloohms"
+                },
+                "cpuHead": ["none", "none", "amount", "from", "none", "to", "none"],
+                "webgpuHead": ["none", "none", "amount", "from", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "344 kiloohms into ohms",
+                "cpu": {
+                  "amount": 344,
+                  "from": "kiloohms",
+                  "to": "ohms"
+                },
+                "webgpu": {
+                  "amount": 344,
+                  "from": "kiloohms",
+                  "to": "ohms"
+                },
+                "cpuHead": ["amount", "from", "none", "to"],
+                "webgpuHead": ["amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 8.344650268554688e-7
+              },
+              {
+                "input": "fortnights into centuries 396 ?",
+                "cpu": {
+                  "amount": 396,
+                  "from": "fortnights",
+                  "to": "centuries"
+                },
+                "webgpu": {
+                  "amount": 396,
+                  "from": "fortnights",
+                  "to": "centuries"
+                },
+                "cpuHead": ["from", "none", "to", "amount", "none"],
+                "webgpuHead": ["from", "none", "to", "amount", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "i am trying to figure out how many teaspoons are in 68.7 cubic decimeters today",
+                "cpu": {
+                  "amount": 68.7,
+                  "from": "cubic decimeters",
+                  "to": "teaspoons"
+                },
+                "webgpu": {
+                  "amount": 68.7,
+                  "from": "cubic decimeters",
+                  "to": "teaspoons"
+                },
+                "cpuHead": [
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "to",
+                  "none",
+                  "none",
+                  "amount",
+                  "amount",
+                  "amount",
+                  "from",
+                  "from",
+                  "none"
+                ],
+                "webgpuHead": [
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "to",
+                  "none",
+                  "none",
+                  "amount",
+                  "amount",
+                  "amount",
+                  "from",
+                  "from",
+                  "none"
+                ],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "what's 28.5 cubic decimeters as barrels",
+                "cpu": {
+                  "amount": 28.5,
+                  "from": "cubic decimeters",
+                  "to": "barrels"
+                },
+                "webgpu": {
+                  "amount": 28.5,
+                  "from": "cubic decimeters",
+                  "to": "barrels"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "amount", "amount", "from", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "amount", "amount", "from", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "can you convert 671 gunter links to perches ?",
+                "cpu": {
+                  "amount": 671,
+                  "from": "gunter links",
+                  "to": "perches"
+                },
+                "webgpu": {
+                  "amount": 671,
+                  "from": "gunter links",
+                  "to": "perches"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to", "none"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "How many megaohms will 358 kiloohms give me",
+                "cpu": {
+                  "amount": 358,
+                  "from": "kiloohms",
+                  "to": "megaohms"
+                },
+                "webgpu": {
+                  "amount": 358,
+                  "from": "kiloohms",
+                  "to": "megaohms"
+                },
+                "cpuHead": ["none", "none", "to", "none", "amount", "from", "none", "none"],
+                "webgpuHead": ["none", "none", "to", "none", "amount", "from", "none", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "tell me 5,237 milligrams in stones",
+                "cpu": {
+                  "amount": 5237,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "webgpu": {
+                  "amount": 5237,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "cpuHead": ["none", "none", "amount", "amount", "amount", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "amount", "amount", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "how many gunter links are in 679 perches ?",
+                "cpu": {
+                  "amount": 679,
+                  "from": "perches",
+                  "to": "gunter links"
+                },
+                "webgpu": {
+                  "amount": 679,
+                  "from": "perches",
+                  "to": "gunter links"
+                },
+                "cpuHead": ["none", "none", "to", "to", "none", "none", "amount", "from", "none"],
+                "webgpuHead": ["none", "none", "to", "to", "none", "none", "amount", "from", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "can you convert 418 milligrams to stones ?",
+                "cpu": {
+                  "amount": 418,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "webgpu": {
+                  "amount": 418,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "none", "to", "none"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "how many leagues are in 3,656 decimeters ?",
+                "cpu": {
+                  "amount": 3656,
+                  "from": "decimeters",
+                  "to": "leagues"
+                },
+                "webgpu": {
+                  "amount": 3656,
+                  "from": "decimeters",
+                  "to": "leagues"
+                },
+                "cpuHead": ["none", "none", "to", "none", "none", "amount", "amount", "amount", "from", "none"],
+                "webgpuHead": ["none", "none", "to", "none", "none", "amount", "amount", "amount", "from", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "what's 352 milligrams as stones",
+                "cpu": {
+                  "amount": 352,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "webgpu": {
+                  "amount": 352,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "terabytes needed for 319 bits ?",
+                "cpu": {
+                  "amount": 319,
+                  "from": "bits",
+                  "to": "terabytes"
+                },
+                "webgpu": {
+                  "amount": 319,
+                  "from": "bits",
+                  "to": "terabytes"
+                },
+                "cpuHead": ["to", "none", "none", "amount", "from", "none"],
+                "webgpuHead": ["to", "none", "none", "amount", "from", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 4.76837158203125e-7
+              },
+              {
+                "input": "kip forces needed for 160 dynes",
+                "cpu": {
+                  "amount": 160,
+                  "from": "dynes",
+                  "to": "kip forces needed"
+                },
+                "webgpu": {
+                  "amount": 160,
+                  "from": "dynes",
+                  "to": "kip forces needed"
+                },
+                "cpuHead": ["to", "to", "to", "none", "amount", "from"],
+                "webgpuHead": ["to", "to", "to", "none", "amount", "from"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "741 poundals is the same as how many kip forces ?",
+                "cpu": {
+                  "amount": 741,
+                  "from": "poundals",
+                  "to": "kip forces"
+                },
+                "webgpu": {
+                  "amount": 741,
+                  "from": "poundals",
+                  "to": "kip forces"
+                },
+                "cpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "to", "none"],
+                "webgpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "Can you convert 339 ohms to kiloohms",
+                "cpu": {
+                  "amount": 339,
+                  "from": "ohms",
+                  "to": "kiloohms"
+                },
+                "webgpu": {
+                  "amount": 339,
+                  "from": "ohms",
+                  "to": "kiloohms"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              }
+            ]
+          },
+          {
+            "example": "examples/retrieve",
+            "head": "retrieve",
+            "compared": "the score of every table row, the three best rows, and the decoded result",
+            "tolerance": 0.001,
+            "inputs": 20,
+            "maxDifference": 0.0000057220458984375,
+            "worstInput": "where is later import data",
+            "decodeDiffers": 0,
+            "headDiffers": 0,
+            "reasons": {
+              "cpu": "backend 'cpu' was requested",
+              "webgpu": "backend 'webgpu' was requested, running on apple metal-3"
+            },
+            "timings": {
+              "cpu": {
+                "loadMs": 16.535,
+                "firstRunMs": 0.445,
+                "medianRunMs": 0.04,
+                "totalRunMs": 4.21,
+                "runs": 100
+              },
+              "webgpu": {
+                "loadMs": 22.29,
+                "firstRunMs": 1.035,
+                "medianRunMs": 0.505,
+                "totalRunMs": 124.255,
+                "runs": 100
+              }
+            },
+            "errors": [],
+            "pass": true,
+            "rows": [
+              {
+                "input": "maybe text locate",
+                "cpu": "find",
+                "webgpu": "find",
+                "cpuHead": ["find", "underline", "italic"],
+                "webgpuHead": ["find", "underline", "italic"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "where is later in zoom",
+                "cpu": "zoom-in",
+                "webgpu": "zoom-in",
+                "cpuHead": ["zoom-in", "check-updates", "export-pdf"],
+                "webgpuHead": ["zoom-in", "check-updates", "export-pdf"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000476837158203125
+              },
+              {
+                "input": "help me selection snip later",
+                "cpu": "cut",
+                "webgpu": "cut",
+                "cpuHead": ["cut", "copy", "check-updates"],
+                "webgpuHead": ["cut", "copy", "check-updates"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me cut highlighted maybe",
+                "cpu": "cut",
+                "webgpu": "cut",
+                "cpuHead": ["cut", "copy", "open-settings"],
+                "webgpuHead": ["cut", "copy", "open-settings"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me words strong later",
+                "cpu": "bold",
+                "webgpu": "bold",
+                "cpuHead": ["bold", "new-document", "dark-mode"],
+                "webgpuHead": ["bold", "new-document", "dark-mode"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "where is soon revert",
+                "cpu": "undo",
+                "webgpu": "undo",
+                "cpuHead": ["undo", "reset-zoom", "save-document"],
+                "webgpuHead": ["undo", "reset-zoom", "save-document"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me jump backward maybe",
+                "cpu": "go-back",
+                "webgpu": "go-back",
+                "cpuHead": ["go-back", "copy", "check-updates"],
+                "webgpuHead": ["go-back", "copy", "check-updates"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "where is later import data",
+                "cpu": "import-data",
+                "webgpu": "import-data",
+                "cpuHead": ["import-data", "add-comment", "delete-comment"],
+                "webgpuHead": ["import-data", "add-comment", "delete-comment"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000057220458984375
+              },
+              {
+                "input": "later disimss all",
+                "cpu": "close-all",
+                "webgpu": "close-all",
+                "cpuHead": ["close-all", "select-all", "close-tab"],
+                "webgpuHead": ["close-all", "select-all", "close-tab"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "soon rerun page",
+                "cpu": "reload-page",
+                "webgpu": "reload-page",
+                "cpuHead": ["reload-page", "print-page", "save-document"],
+                "webgpuHead": ["reload-page", "print-page", "save-document"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "where is later send link",
+                "cpu": "share-link",
+                "webgpu": "share-link",
+                "cpuHead": ["share-link", "sort-ascending", "close-window"],
+                "webgpuHead": ["share-link", "sort-ascending", "close-window"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me open file later",
+                "cpu": "open-file",
+                "webgpu": "open-file",
+                "cpuHead": ["open-file", "check-updates", "font-bigger"],
+                "webgpuHead": ["open-file", "check-updates", "font-bigger"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000476837158203125
+              },
+              {
+                "input": "help me start tab maybe",
+                "cpu": "new-tab",
+                "webgpu": "new-tab",
+                "cpuHead": ["new-tab", "close-tab", "font-bigger"],
+                "webgpuHead": ["new-tab", "close-tab", "font-bigger"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "maybe highlight everything",
+                "cpu": "select-all",
+                "webgpu": "select-all",
+                "cpuHead": ["select-all", "close-all", "save-all"],
+                "webgpuHead": ["select-all", "close-all", "save-all"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000057220458984375
+              },
+              {
+                "input": "later page reload",
+                "cpu": "print-page",
+                "webgpu": "print-page",
+                "cpuHead": ["print-page", "reload-page", "keyboard-shortcuts"],
+                "webgpuHead": ["print-page", "reload-page", "keyboard-shortcuts"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003933906555175781
+              },
+              {
+                "input": "where is soon show downloads",
+                "cpu": "show-downloads",
+                "webgpu": "show-downloads",
+                "cpuHead": ["show-downloads", "save-all", "save-document"],
+                "webgpuHead": ["show-downloads", "save-all", "save-document"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me paste later",
+                "cpu": "import-data",
+                "webgpu": "import-data",
+                "cpuHead": ["import-data", "delete-comment", "paste"],
+                "webgpuHead": ["import-data", "delete-comment", "paste"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000286102294921875
+              },
+              {
+                "input": "help me locate words maybe",
+                "cpu": "find",
+                "webgpu": "find",
+                "cpuHead": ["find", "underline", "italic"],
+                "webgpuHead": ["find", "underline", "italic"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000057220458984375
+              },
+              {
+                "input": "help me plaec link soon",
+                "cpu": "insert-link",
+                "webgpu": "insert-link",
+                "cpuHead": ["insert-link", "close-all", "select-all"],
+                "webgpuHead": ["insert-link", "close-all", "select-all"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "where is later otput as image",
+                "cpu": "export-image",
+                "webgpu": "export-image",
+                "cpuHead": ["export-image", "export-pdf", "check-updates"],
+                "webgpuHead": ["export-image", "export-pdf", "check-updates"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000476837158203125
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "browser": "Google Chrome 155.0.8059.85",
+      "decodedThrough": "the examples' src/ decode steps on the internal runtime",
+      "page": {
+        "kind": "gpu-engine browser demo",
+        "date": "2026-11-22T15:16:07.649Z",
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "webgpu": "available",
+        "adapter": {
+          "name": "apple metal-3",
+          "vendor": "apple",
+          "architecture": "metal-3",
+          "device": "",
+          "description": "",
+          "fallback": false
+        },
+        "clock": "performance.now, cross-origin isolated: true",
+        "rounds": 5,
+        "pass": true,
+        "models": [
+          {
+            "example": "examples/tag",
+            "head": "tag",
+            "compared": "logits per token and label, the labels, and the decoded result",
+            "tolerance": 0.001,
+            "inputs": 20,
+            "maxDifference": 0.0000019073486328125,
+            "worstInput": "7,019 milliliters into teaspoons",
+            "decodeDiffers": 0,
+            "headDiffers": 0,
+            "reasons": {
+              "cpu": "backend 'cpu' was requested",
+              "webgpu": "backend 'webgpu' was requested, running on apple metal-3"
+            },
+            "timings": {
+              "cpu": {
+                "loadMs": 3.34,
+                "firstRunMs": 0.76,
+                "medianRunMs": 0.06,
+                "totalRunMs": 6.635,
+                "runs": 100
+              },
+              "webgpu": {
+                "loadMs": 8.03,
+                "firstRunMs": 8.04,
+                "medianRunMs": 0.495,
+                "totalRunMs": 114.75,
+                "runs": 100
+              }
+            },
+            "errors": [],
+            "pass": true,
+            "rows": [
+              {
+                "input": "692 furlongs is the same as how many leagues ?",
+                "cpu": {
+                  "amount": 692,
+                  "from": "furlongs",
+                  "to": "leagues"
+                },
+                "webgpu": {
+                  "amount": 692,
+                  "from": "furlongs",
+                  "to": "leagues"
+                },
+                "cpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "none"],
+                "webgpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "7,019 milliliters into teaspoons",
+                "cpu": {
+                  "amount": 7019,
+                  "from": "milliliters",
+                  "to": "teaspoons"
+                },
+                "webgpu": {
+                  "amount": 7019,
+                  "from": "milliliters",
+                  "to": "teaspoons"
+                },
+                "cpuHead": ["amount", "amount", "amount", "from", "none", "to"],
+                "webgpuHead": ["amount", "amount", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "60 centuries is the same as how many decades",
+                "cpu": {
+                  "amount": 60,
+                  "from": "centuries",
+                  "to": "decades"
+                },
+                "webgpu": {
+                  "amount": 60,
+                  "from": "centuries",
+                  "to": "decades"
+                },
+                "cpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to"],
+                "webgpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000001430511474609375
+              },
+              {
+                "input": "can you convert 58 cubic decimeters to milliliters",
+                "cpu": {
+                  "amount": 58,
+                  "from": "cubic decimeters",
+                  "to": "milliliters"
+                },
+                "webgpu": {
+                  "amount": 58,
+                  "from": "cubic decimeters",
+                  "to": "milliliters"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000001430511474609375
+              },
+              {
+                "input": "what are 169 megaohms in kiloohms ?",
+                "cpu": {
+                  "amount": 169,
+                  "from": "megaohms",
+                  "to": "kiloohms"
+                },
+                "webgpu": {
+                  "amount": 169,
+                  "from": "megaohms",
+                  "to": "kiloohms"
+                },
+                "cpuHead": ["none", "none", "amount", "from", "none", "to", "none"],
+                "webgpuHead": ["none", "none", "amount", "from", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "344 kiloohms into ohms",
+                "cpu": {
+                  "amount": 344,
+                  "from": "kiloohms",
+                  "to": "ohms"
+                },
+                "webgpu": {
+                  "amount": 344,
+                  "from": "kiloohms",
+                  "to": "ohms"
+                },
+                "cpuHead": ["amount", "from", "none", "to"],
+                "webgpuHead": ["amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 8.344650268554688e-7
+              },
+              {
+                "input": "fortnights into centuries 396 ?",
+                "cpu": {
+                  "amount": 396,
+                  "from": "fortnights",
+                  "to": "centuries"
+                },
+                "webgpu": {
+                  "amount": 396,
+                  "from": "fortnights",
+                  "to": "centuries"
+                },
+                "cpuHead": ["from", "none", "to", "amount", "none"],
+                "webgpuHead": ["from", "none", "to", "amount", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "i am trying to figure out how many teaspoons are in 68.7 cubic decimeters today",
+                "cpu": {
+                  "amount": 68.7,
+                  "from": "cubic decimeters",
+                  "to": "teaspoons"
+                },
+                "webgpu": {
+                  "amount": 68.7,
+                  "from": "cubic decimeters",
+                  "to": "teaspoons"
+                },
+                "cpuHead": [
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "to",
+                  "none",
+                  "none",
+                  "amount",
+                  "amount",
+                  "amount",
+                  "from",
+                  "from",
+                  "none"
+                ],
+                "webgpuHead": [
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "to",
+                  "none",
+                  "none",
+                  "amount",
+                  "amount",
+                  "amount",
+                  "from",
+                  "from",
+                  "none"
+                ],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "what's 28.5 cubic decimeters as barrels",
+                "cpu": {
+                  "amount": 28.5,
+                  "from": "cubic decimeters",
+                  "to": "barrels"
+                },
+                "webgpu": {
+                  "amount": 28.5,
+                  "from": "cubic decimeters",
+                  "to": "barrels"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "amount", "amount", "from", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "amount", "amount", "from", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "can you convert 671 gunter links to perches ?",
+                "cpu": {
+                  "amount": 671,
+                  "from": "gunter links",
+                  "to": "perches"
+                },
+                "webgpu": {
+                  "amount": 671,
+                  "from": "gunter links",
+                  "to": "perches"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to", "none"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "How many megaohms will 358 kiloohms give me",
+                "cpu": {
+                  "amount": 358,
+                  "from": "kiloohms",
+                  "to": "megaohms"
+                },
+                "webgpu": {
+                  "amount": 358,
+                  "from": "kiloohms",
+                  "to": "megaohms"
+                },
+                "cpuHead": ["none", "none", "to", "none", "amount", "from", "none", "none"],
+                "webgpuHead": ["none", "none", "to", "none", "amount", "from", "none", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "tell me 5,237 milligrams in stones",
+                "cpu": {
+                  "amount": 5237,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "webgpu": {
+                  "amount": 5237,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "cpuHead": ["none", "none", "amount", "amount", "amount", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "amount", "amount", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "how many gunter links are in 679 perches ?",
+                "cpu": {
+                  "amount": 679,
+                  "from": "perches",
+                  "to": "gunter links"
+                },
+                "webgpu": {
+                  "amount": 679,
+                  "from": "perches",
+                  "to": "gunter links"
+                },
+                "cpuHead": ["none", "none", "to", "to", "none", "none", "amount", "from", "none"],
+                "webgpuHead": ["none", "none", "to", "to", "none", "none", "amount", "from", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "can you convert 418 milligrams to stones ?",
+                "cpu": {
+                  "amount": 418,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "webgpu": {
+                  "amount": 418,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "none", "to", "none"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "how many leagues are in 3,656 decimeters ?",
+                "cpu": {
+                  "amount": 3656,
+                  "from": "decimeters",
+                  "to": "leagues"
+                },
+                "webgpu": {
+                  "amount": 3656,
+                  "from": "decimeters",
+                  "to": "leagues"
+                },
+                "cpuHead": ["none", "none", "to", "none", "none", "amount", "amount", "amount", "from", "none"],
+                "webgpuHead": ["none", "none", "to", "none", "none", "amount", "amount", "amount", "from", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "what's 352 milligrams as stones",
+                "cpu": {
+                  "amount": 352,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "webgpu": {
+                  "amount": 352,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "terabytes needed for 319 bits ?",
+                "cpu": {
+                  "amount": 319,
+                  "from": "bits",
+                  "to": "terabytes"
+                },
+                "webgpu": {
+                  "amount": 319,
+                  "from": "bits",
+                  "to": "terabytes"
+                },
+                "cpuHead": ["to", "none", "none", "amount", "from", "none"],
+                "webgpuHead": ["to", "none", "none", "amount", "from", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 4.76837158203125e-7
+              },
+              {
+                "input": "kip forces needed for 160 dynes",
+                "cpu": {
+                  "amount": 160,
+                  "from": "dynes",
+                  "to": "kip forces needed"
+                },
+                "webgpu": {
+                  "amount": 160,
+                  "from": "dynes",
+                  "to": "kip forces needed"
+                },
+                "cpuHead": ["to", "to", "to", "none", "amount", "from"],
+                "webgpuHead": ["to", "to", "to", "none", "amount", "from"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "741 poundals is the same as how many kip forces ?",
+                "cpu": {
+                  "amount": 741,
+                  "from": "poundals",
+                  "to": "kip forces"
+                },
+                "webgpu": {
+                  "amount": 741,
+                  "from": "poundals",
+                  "to": "kip forces"
+                },
+                "cpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "to", "none"],
+                "webgpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "Can you convert 339 ohms to kiloohms",
+                "cpu": {
+                  "amount": 339,
+                  "from": "ohms",
+                  "to": "kiloohms"
+                },
+                "webgpu": {
+                  "amount": 339,
+                  "from": "ohms",
+                  "to": "kiloohms"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              }
+            ]
+          },
+          {
+            "example": "examples/retrieve",
+            "head": "retrieve",
+            "compared": "the score of every table row, the three best rows, and the decoded result",
+            "tolerance": 0.001,
+            "inputs": 20,
+            "maxDifference": 0.0000057220458984375,
+            "worstInput": "where is later import data",
+            "decodeDiffers": 0,
+            "headDiffers": 0,
+            "reasons": {
+              "cpu": "backend 'cpu' was requested",
+              "webgpu": "backend 'webgpu' was requested, running on apple metal-3"
+            },
+            "timings": {
+              "cpu": {
+                "loadMs": 14.3,
+                "firstRunMs": 0.205,
+                "medianRunMs": 0.035,
+                "totalRunMs": 4.01,
+                "runs": 100
+              },
+              "webgpu": {
+                "loadMs": 16.865,
+                "firstRunMs": 0.825,
+                "medianRunMs": 0.5,
+                "totalRunMs": 115.155,
+                "runs": 100
+              }
+            },
+            "errors": [],
+            "pass": true,
+            "rows": [
+              {
+                "input": "maybe text locate",
+                "cpu": "find",
+                "webgpu": "find",
+                "cpuHead": ["find", "underline", "italic"],
+                "webgpuHead": ["find", "underline", "italic"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "where is later in zoom",
+                "cpu": "zoom-in",
+                "webgpu": "zoom-in",
+                "cpuHead": ["zoom-in", "check-updates", "export-pdf"],
+                "webgpuHead": ["zoom-in", "check-updates", "export-pdf"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000476837158203125
+              },
+              {
+                "input": "help me selection snip later",
+                "cpu": "cut",
+                "webgpu": "cut",
+                "cpuHead": ["cut", "copy", "check-updates"],
+                "webgpuHead": ["cut", "copy", "check-updates"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me cut highlighted maybe",
+                "cpu": "cut",
+                "webgpu": "cut",
+                "cpuHead": ["cut", "copy", "open-settings"],
+                "webgpuHead": ["cut", "copy", "open-settings"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me words strong later",
+                "cpu": "bold",
+                "webgpu": "bold",
+                "cpuHead": ["bold", "new-document", "dark-mode"],
+                "webgpuHead": ["bold", "new-document", "dark-mode"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "where is soon revert",
+                "cpu": "undo",
+                "webgpu": "undo",
+                "cpuHead": ["undo", "reset-zoom", "save-document"],
+                "webgpuHead": ["undo", "reset-zoom", "save-document"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me jump backward maybe",
+                "cpu": "go-back",
+                "webgpu": "go-back",
+                "cpuHead": ["go-back", "copy", "check-updates"],
+                "webgpuHead": ["go-back", "copy", "check-updates"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "where is later import data",
+                "cpu": "import-data",
+                "webgpu": "import-data",
+                "cpuHead": ["import-data", "add-comment", "delete-comment"],
+                "webgpuHead": ["import-data", "add-comment", "delete-comment"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000057220458984375
+              },
+              {
+                "input": "later disimss all",
+                "cpu": "close-all",
+                "webgpu": "close-all",
+                "cpuHead": ["close-all", "select-all", "close-tab"],
+                "webgpuHead": ["close-all", "select-all", "close-tab"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "soon rerun page",
+                "cpu": "reload-page",
+                "webgpu": "reload-page",
+                "cpuHead": ["reload-page", "print-page", "save-document"],
+                "webgpuHead": ["reload-page", "print-page", "save-document"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "where is later send link",
+                "cpu": "share-link",
+                "webgpu": "share-link",
+                "cpuHead": ["share-link", "sort-ascending", "close-window"],
+                "webgpuHead": ["share-link", "sort-ascending", "close-window"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me open file later",
+                "cpu": "open-file",
+                "webgpu": "open-file",
+                "cpuHead": ["open-file", "check-updates", "font-bigger"],
+                "webgpuHead": ["open-file", "check-updates", "font-bigger"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000476837158203125
+              },
+              {
+                "input": "help me start tab maybe",
+                "cpu": "new-tab",
+                "webgpu": "new-tab",
+                "cpuHead": ["new-tab", "close-tab", "font-bigger"],
+                "webgpuHead": ["new-tab", "close-tab", "font-bigger"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "maybe highlight everything",
+                "cpu": "select-all",
+                "webgpu": "select-all",
+                "cpuHead": ["select-all", "close-all", "save-all"],
+                "webgpuHead": ["select-all", "close-all", "save-all"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000057220458984375
+              },
+              {
+                "input": "later page reload",
+                "cpu": "print-page",
+                "webgpu": "print-page",
+                "cpuHead": ["print-page", "reload-page", "keyboard-shortcuts"],
+                "webgpuHead": ["print-page", "reload-page", "keyboard-shortcuts"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003933906555175781
+              },
+              {
+                "input": "where is soon show downloads",
+                "cpu": "show-downloads",
+                "webgpu": "show-downloads",
+                "cpuHead": ["show-downloads", "save-all", "save-document"],
+                "webgpuHead": ["show-downloads", "save-all", "save-document"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me paste later",
+                "cpu": "import-data",
+                "webgpu": "import-data",
+                "cpuHead": ["import-data", "delete-comment", "paste"],
+                "webgpuHead": ["import-data", "delete-comment", "paste"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000286102294921875
+              },
+              {
+                "input": "help me locate words maybe",
+                "cpu": "find",
+                "webgpu": "find",
+                "cpuHead": ["find", "underline", "italic"],
+                "webgpuHead": ["find", "underline", "italic"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000057220458984375
+              },
+              {
+                "input": "help me plaec link soon",
+                "cpu": "insert-link",
+                "webgpu": "insert-link",
+                "cpuHead": ["insert-link", "close-all", "select-all"],
+                "webgpuHead": ["insert-link", "close-all", "select-all"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "where is later otput as image",
+                "cpu": "export-image",
+                "webgpu": "export-image",
+                "cpuHead": ["export-image", "export-pdf", "check-updates"],
+                "webgpuHead": ["export-image", "export-pdf", "check-updates"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000476837158203125
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "browser": "Google Chrome 155.0.8059.85",
+      "decodedThrough": "the examples' src/ decode steps on the internal runtime",
+      "page": {
+        "kind": "gpu-engine browser demo",
+        "date": "2026-11-22T15:16:10.212Z",
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "webgpu": "available",
+        "adapter": {
+          "name": "apple metal-3",
+          "vendor": "apple",
+          "architecture": "metal-3",
+          "device": "",
+          "description": "",
+          "fallback": false
+        },
+        "clock": "performance.now, cross-origin isolated: true",
+        "rounds": 5,
+        "pass": true,
+        "models": [
+          {
+            "example": "examples/tag",
+            "head": "tag",
+            "compared": "logits per token and label, the labels, and the decoded result",
+            "tolerance": 0.001,
+            "inputs": 20,
+            "maxDifference": 0.0000019073486328125,
+            "worstInput": "7,019 milliliters into teaspoons",
+            "decodeDiffers": 0,
+            "headDiffers": 0,
+            "reasons": {
+              "cpu": "backend 'cpu' was requested",
+              "webgpu": "backend 'webgpu' was requested, running on apple metal-3"
+            },
+            "timings": {
+              "cpu": {
+                "loadMs": 4.14,
+                "firstRunMs": 0.63,
+                "medianRunMs": 0.06,
+                "totalRunMs": 6.16,
+                "runs": 100
+              },
+              "webgpu": {
+                "loadMs": 11.88,
+                "firstRunMs": 1.09,
+                "medianRunMs": 0.51,
+                "totalRunMs": 126.99,
+                "runs": 100
+              }
+            },
+            "errors": [],
+            "pass": true,
+            "rows": [
+              {
+                "input": "692 furlongs is the same as how many leagues ?",
+                "cpu": {
+                  "amount": 692,
+                  "from": "furlongs",
+                  "to": "leagues"
+                },
+                "webgpu": {
+                  "amount": 692,
+                  "from": "furlongs",
+                  "to": "leagues"
+                },
+                "cpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "none"],
+                "webgpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "7,019 milliliters into teaspoons",
+                "cpu": {
+                  "amount": 7019,
+                  "from": "milliliters",
+                  "to": "teaspoons"
+                },
+                "webgpu": {
+                  "amount": 7019,
+                  "from": "milliliters",
+                  "to": "teaspoons"
+                },
+                "cpuHead": ["amount", "amount", "amount", "from", "none", "to"],
+                "webgpuHead": ["amount", "amount", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "60 centuries is the same as how many decades",
+                "cpu": {
+                  "amount": 60,
+                  "from": "centuries",
+                  "to": "decades"
+                },
+                "webgpu": {
+                  "amount": 60,
+                  "from": "centuries",
+                  "to": "decades"
+                },
+                "cpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to"],
+                "webgpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000001430511474609375
+              },
+              {
+                "input": "can you convert 58 cubic decimeters to milliliters",
+                "cpu": {
+                  "amount": 58,
+                  "from": "cubic decimeters",
+                  "to": "milliliters"
+                },
+                "webgpu": {
+                  "amount": 58,
+                  "from": "cubic decimeters",
+                  "to": "milliliters"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000001430511474609375
+              },
+              {
+                "input": "what are 169 megaohms in kiloohms ?",
+                "cpu": {
+                  "amount": 169,
+                  "from": "megaohms",
+                  "to": "kiloohms"
+                },
+                "webgpu": {
+                  "amount": 169,
+                  "from": "megaohms",
+                  "to": "kiloohms"
+                },
+                "cpuHead": ["none", "none", "amount", "from", "none", "to", "none"],
+                "webgpuHead": ["none", "none", "amount", "from", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "344 kiloohms into ohms",
+                "cpu": {
+                  "amount": 344,
+                  "from": "kiloohms",
+                  "to": "ohms"
+                },
+                "webgpu": {
+                  "amount": 344,
+                  "from": "kiloohms",
+                  "to": "ohms"
+                },
+                "cpuHead": ["amount", "from", "none", "to"],
+                "webgpuHead": ["amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 8.344650268554688e-7
+              },
+              {
+                "input": "fortnights into centuries 396 ?",
+                "cpu": {
+                  "amount": 396,
+                  "from": "fortnights",
+                  "to": "centuries"
+                },
+                "webgpu": {
+                  "amount": 396,
+                  "from": "fortnights",
+                  "to": "centuries"
+                },
+                "cpuHead": ["from", "none", "to", "amount", "none"],
+                "webgpuHead": ["from", "none", "to", "amount", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "i am trying to figure out how many teaspoons are in 68.7 cubic decimeters today",
+                "cpu": {
+                  "amount": 68.7,
+                  "from": "cubic decimeters",
+                  "to": "teaspoons"
+                },
+                "webgpu": {
+                  "amount": 68.7,
+                  "from": "cubic decimeters",
+                  "to": "teaspoons"
+                },
+                "cpuHead": [
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "to",
+                  "none",
+                  "none",
+                  "amount",
+                  "amount",
+                  "amount",
+                  "from",
+                  "from",
+                  "none"
+                ],
+                "webgpuHead": [
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "to",
+                  "none",
+                  "none",
+                  "amount",
+                  "amount",
+                  "amount",
+                  "from",
+                  "from",
+                  "none"
+                ],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "what's 28.5 cubic decimeters as barrels",
+                "cpu": {
+                  "amount": 28.5,
+                  "from": "cubic decimeters",
+                  "to": "barrels"
+                },
+                "webgpu": {
+                  "amount": 28.5,
+                  "from": "cubic decimeters",
+                  "to": "barrels"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "amount", "amount", "from", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "amount", "amount", "from", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "can you convert 671 gunter links to perches ?",
+                "cpu": {
+                  "amount": 671,
+                  "from": "gunter links",
+                  "to": "perches"
+                },
+                "webgpu": {
+                  "amount": 671,
+                  "from": "gunter links",
+                  "to": "perches"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to", "none"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "How many megaohms will 358 kiloohms give me",
+                "cpu": {
+                  "amount": 358,
+                  "from": "kiloohms",
+                  "to": "megaohms"
+                },
+                "webgpu": {
+                  "amount": 358,
+                  "from": "kiloohms",
+                  "to": "megaohms"
+                },
+                "cpuHead": ["none", "none", "to", "none", "amount", "from", "none", "none"],
+                "webgpuHead": ["none", "none", "to", "none", "amount", "from", "none", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "tell me 5,237 milligrams in stones",
+                "cpu": {
+                  "amount": 5237,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "webgpu": {
+                  "amount": 5237,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "cpuHead": ["none", "none", "amount", "amount", "amount", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "amount", "amount", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "how many gunter links are in 679 perches ?",
+                "cpu": {
+                  "amount": 679,
+                  "from": "perches",
+                  "to": "gunter links"
+                },
+                "webgpu": {
+                  "amount": 679,
+                  "from": "perches",
+                  "to": "gunter links"
+                },
+                "cpuHead": ["none", "none", "to", "to", "none", "none", "amount", "from", "none"],
+                "webgpuHead": ["none", "none", "to", "to", "none", "none", "amount", "from", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "can you convert 418 milligrams to stones ?",
+                "cpu": {
+                  "amount": 418,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "webgpu": {
+                  "amount": 418,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "none", "to", "none"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "how many leagues are in 3,656 decimeters ?",
+                "cpu": {
+                  "amount": 3656,
+                  "from": "decimeters",
+                  "to": "leagues"
+                },
+                "webgpu": {
+                  "amount": 3656,
+                  "from": "decimeters",
+                  "to": "leagues"
+                },
+                "cpuHead": ["none", "none", "to", "none", "none", "amount", "amount", "amount", "from", "none"],
+                "webgpuHead": ["none", "none", "to", "none", "none", "amount", "amount", "amount", "from", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "what's 352 milligrams as stones",
+                "cpu": {
+                  "amount": 352,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "webgpu": {
+                  "amount": 352,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "terabytes needed for 319 bits ?",
+                "cpu": {
+                  "amount": 319,
+                  "from": "bits",
+                  "to": "terabytes"
+                },
+                "webgpu": {
+                  "amount": 319,
+                  "from": "bits",
+                  "to": "terabytes"
+                },
+                "cpuHead": ["to", "none", "none", "amount", "from", "none"],
+                "webgpuHead": ["to", "none", "none", "amount", "from", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 4.76837158203125e-7
+              },
+              {
+                "input": "kip forces needed for 160 dynes",
+                "cpu": {
+                  "amount": 160,
+                  "from": "dynes",
+                  "to": "kip forces needed"
+                },
+                "webgpu": {
+                  "amount": 160,
+                  "from": "dynes",
+                  "to": "kip forces needed"
+                },
+                "cpuHead": ["to", "to", "to", "none", "amount", "from"],
+                "webgpuHead": ["to", "to", "to", "none", "amount", "from"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "741 poundals is the same as how many kip forces ?",
+                "cpu": {
+                  "amount": 741,
+                  "from": "poundals",
+                  "to": "kip forces"
+                },
+                "webgpu": {
+                  "amount": 741,
+                  "from": "poundals",
+                  "to": "kip forces"
+                },
+                "cpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "to", "none"],
+                "webgpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "Can you convert 339 ohms to kiloohms",
+                "cpu": {
+                  "amount": 339,
+                  "from": "ohms",
+                  "to": "kiloohms"
+                },
+                "webgpu": {
+                  "amount": 339,
+                  "from": "ohms",
+                  "to": "kiloohms"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              }
+            ]
+          },
+          {
+            "example": "examples/retrieve",
+            "head": "retrieve",
+            "compared": "the score of every table row, the three best rows, and the decoded result",
+            "tolerance": 0.001,
+            "inputs": 20,
+            "maxDifference": 0.0000057220458984375,
+            "worstInput": "where is later import data",
+            "decodeDiffers": 0,
+            "headDiffers": 0,
+            "reasons": {
+              "cpu": "backend 'cpu' was requested",
+              "webgpu": "backend 'webgpu' was requested, running on apple metal-3"
+            },
+            "timings": {
+              "cpu": {
+                "loadMs": 14.275,
+                "firstRunMs": 0.22,
+                "medianRunMs": 0.035,
+                "totalRunMs": 3.605,
+                "runs": 100
+              },
+              "webgpu": {
+                "loadMs": 17.98,
+                "firstRunMs": 0.79,
+                "medianRunMs": 0.475,
+                "totalRunMs": 115.06,
+                "runs": 100
+              }
+            },
+            "errors": [],
+            "pass": true,
+            "rows": [
+              {
+                "input": "maybe text locate",
+                "cpu": "find",
+                "webgpu": "find",
+                "cpuHead": ["find", "underline", "italic"],
+                "webgpuHead": ["find", "underline", "italic"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "where is later in zoom",
+                "cpu": "zoom-in",
+                "webgpu": "zoom-in",
+                "cpuHead": ["zoom-in", "check-updates", "export-pdf"],
+                "webgpuHead": ["zoom-in", "check-updates", "export-pdf"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000476837158203125
+              },
+              {
+                "input": "help me selection snip later",
+                "cpu": "cut",
+                "webgpu": "cut",
+                "cpuHead": ["cut", "copy", "check-updates"],
+                "webgpuHead": ["cut", "copy", "check-updates"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me cut highlighted maybe",
+                "cpu": "cut",
+                "webgpu": "cut",
+                "cpuHead": ["cut", "copy", "open-settings"],
+                "webgpuHead": ["cut", "copy", "open-settings"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me words strong later",
+                "cpu": "bold",
+                "webgpu": "bold",
+                "cpuHead": ["bold", "new-document", "dark-mode"],
+                "webgpuHead": ["bold", "new-document", "dark-mode"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "where is soon revert",
+                "cpu": "undo",
+                "webgpu": "undo",
+                "cpuHead": ["undo", "reset-zoom", "save-document"],
+                "webgpuHead": ["undo", "reset-zoom", "save-document"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me jump backward maybe",
+                "cpu": "go-back",
+                "webgpu": "go-back",
+                "cpuHead": ["go-back", "copy", "check-updates"],
+                "webgpuHead": ["go-back", "copy", "check-updates"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "where is later import data",
+                "cpu": "import-data",
+                "webgpu": "import-data",
+                "cpuHead": ["import-data", "add-comment", "delete-comment"],
+                "webgpuHead": ["import-data", "add-comment", "delete-comment"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000057220458984375
+              },
+              {
+                "input": "later disimss all",
+                "cpu": "close-all",
+                "webgpu": "close-all",
+                "cpuHead": ["close-all", "select-all", "close-tab"],
+                "webgpuHead": ["close-all", "select-all", "close-tab"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "soon rerun page",
+                "cpu": "reload-page",
+                "webgpu": "reload-page",
+                "cpuHead": ["reload-page", "print-page", "save-document"],
+                "webgpuHead": ["reload-page", "print-page", "save-document"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "where is later send link",
+                "cpu": "share-link",
+                "webgpu": "share-link",
+                "cpuHead": ["share-link", "sort-ascending", "close-window"],
+                "webgpuHead": ["share-link", "sort-ascending", "close-window"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me open file later",
+                "cpu": "open-file",
+                "webgpu": "open-file",
+                "cpuHead": ["open-file", "check-updates", "font-bigger"],
+                "webgpuHead": ["open-file", "check-updates", "font-bigger"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000476837158203125
+              },
+              {
+                "input": "help me start tab maybe",
+                "cpu": "new-tab",
+                "webgpu": "new-tab",
+                "cpuHead": ["new-tab", "close-tab", "font-bigger"],
+                "webgpuHead": ["new-tab", "close-tab", "font-bigger"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "maybe highlight everything",
+                "cpu": "select-all",
+                "webgpu": "select-all",
+                "cpuHead": ["select-all", "close-all", "save-all"],
+                "webgpuHead": ["select-all", "close-all", "save-all"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000057220458984375
+              },
+              {
+                "input": "later page reload",
+                "cpu": "print-page",
+                "webgpu": "print-page",
+                "cpuHead": ["print-page", "reload-page", "keyboard-shortcuts"],
+                "webgpuHead": ["print-page", "reload-page", "keyboard-shortcuts"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003933906555175781
+              },
+              {
+                "input": "where is soon show downloads",
+                "cpu": "show-downloads",
+                "webgpu": "show-downloads",
+                "cpuHead": ["show-downloads", "save-all", "save-document"],
+                "webgpuHead": ["show-downloads", "save-all", "save-document"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me paste later",
+                "cpu": "import-data",
+                "webgpu": "import-data",
+                "cpuHead": ["import-data", "delete-comment", "paste"],
+                "webgpuHead": ["import-data", "delete-comment", "paste"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000286102294921875
+              },
+              {
+                "input": "help me locate words maybe",
+                "cpu": "find",
+                "webgpu": "find",
+                "cpuHead": ["find", "underline", "italic"],
+                "webgpuHead": ["find", "underline", "italic"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000057220458984375
+              },
+              {
+                "input": "help me plaec link soon",
+                "cpu": "insert-link",
+                "webgpu": "insert-link",
+                "cpuHead": ["insert-link", "close-all", "select-all"],
+                "webgpuHead": ["insert-link", "close-all", "select-all"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "where is later otput as image",
+                "cpu": "export-image",
+                "webgpu": "export-image",
+                "cpuHead": ["export-image", "export-pdf", "check-updates"],
+                "webgpuHead": ["export-image", "export-pdf", "check-updates"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000476837158203125
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "browser": "Safari 17.4.1",
+      "decodedThrough": "the examples' src/ decode steps on the internal runtime",
+      "page": {
+        "kind": "gpu-engine browser demo",
+        "date": "2026-11-22T15:16:32.222Z",
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4.1 Safari/605.1.15",
+        "webgpu": "no WebGPU entry point (navigator.gpu is missing)",
+        "adapter": null,
+        "clock": "performance.now, cross-origin isolated: true",
+        "rounds": 5,
+        "pass": false,
+        "models": [
+          {
+            "example": "examples/tag",
+            "head": "tag",
+            "compared": "logits per token and label, the labels, and the decoded result",
+            "tolerance": 0.001,
+            "inputs": 20,
+            "maxDifference": null,
+            "worstInput": null,
+            "decodeDiffers": 0,
+            "headDiffers": 0,
+            "reasons": {
+              "cpu": "backend 'cpu' was requested",
+              "webgpu": null
+            },
+            "timings": {
+              "cpu": {
+                "loadMs": 28.58,
+                "firstRunMs": 6.2,
+                "medianRunMs": 0.12,
+                "totalRunMs": 16.1,
+                "runs": 100
+              },
+              "webgpu": null
+            },
+            "errors": ["webgpu: not run, no WebGPU adapter"],
+            "pass": false,
+            "rows": [
+              {
+                "input": "692 furlongs is the same as how many leagues ?",
+                "cpu": {
+                  "amount": 692,
+                  "from": "furlongs",
+                  "to": "leagues"
+                },
+                "webgpu": null,
+                "cpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "none"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "7,019 milliliters into teaspoons",
+                "cpu": {
+                  "amount": 7019,
+                  "from": "milliliters",
+                  "to": "teaspoons"
+                },
+                "webgpu": null,
+                "cpuHead": ["amount", "amount", "amount", "from", "none", "to"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "60 centuries is the same as how many decades",
+                "cpu": {
+                  "amount": 60,
+                  "from": "centuries",
+                  "to": "decades"
+                },
+                "webgpu": null,
+                "cpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "can you convert 58 cubic decimeters to milliliters",
+                "cpu": {
+                  "amount": 58,
+                  "from": "cubic decimeters",
+                  "to": "milliliters"
+                },
+                "webgpu": null,
+                "cpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "what are 169 megaohms in kiloohms ?",
+                "cpu": {
+                  "amount": 169,
+                  "from": "megaohms",
+                  "to": "kiloohms"
+                },
+                "webgpu": null,
+                "cpuHead": ["none", "none", "amount", "from", "none", "to", "none"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "344 kiloohms into ohms",
+                "cpu": {
+                  "amount": 344,
+                  "from": "kiloohms",
+                  "to": "ohms"
+                },
+                "webgpu": null,
+                "cpuHead": ["amount", "from", "none", "to"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "fortnights into centuries 396 ?",
+                "cpu": {
+                  "amount": 396,
+                  "from": "fortnights",
+                  "to": "centuries"
+                },
+                "webgpu": null,
+                "cpuHead": ["from", "none", "to", "amount", "none"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "i am trying to figure out how many teaspoons are in 68.7 cubic decimeters today",
+                "cpu": {
+                  "amount": 68.7,
+                  "from": "cubic decimeters",
+                  "to": "teaspoons"
+                },
+                "webgpu": null,
+                "cpuHead": [
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "to",
+                  "none",
+                  "none",
+                  "amount",
+                  "amount",
+                  "amount",
+                  "from",
+                  "from",
+                  "none"
+                ],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "what's 28.5 cubic decimeters as barrels",
+                "cpu": {
+                  "amount": 28.5,
+                  "from": "cubic decimeters",
+                  "to": "barrels"
+                },
+                "webgpu": null,
+                "cpuHead": ["none", "none", "none", "amount", "amount", "amount", "from", "from", "none", "to"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "can you convert 671 gunter links to perches ?",
+                "cpu": {
+                  "amount": 671,
+                  "from": "gunter links",
+                  "to": "perches"
+                },
+                "webgpu": null,
+                "cpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to", "none"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "How many megaohms will 358 kiloohms give me",
+                "cpu": {
+                  "amount": 358,
+                  "from": "kiloohms",
+                  "to": "megaohms"
+                },
+                "webgpu": null,
+                "cpuHead": ["none", "none", "to", "none", "amount", "from", "none", "none"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "tell me 5,237 milligrams in stones",
+                "cpu": {
+                  "amount": 5237,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "webgpu": null,
+                "cpuHead": ["none", "none", "amount", "amount", "amount", "from", "none", "to"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "how many gunter links are in 679 perches ?",
+                "cpu": {
+                  "amount": 679,
+                  "from": "perches",
+                  "to": "gunter links"
+                },
+                "webgpu": null,
+                "cpuHead": ["none", "none", "to", "to", "none", "none", "amount", "from", "none"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "can you convert 418 milligrams to stones ?",
+                "cpu": {
+                  "amount": 418,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "webgpu": null,
+                "cpuHead": ["none", "none", "none", "amount", "from", "none", "to", "none"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "how many leagues are in 3,656 decimeters ?",
+                "cpu": {
+                  "amount": 3656,
+                  "from": "decimeters",
+                  "to": "leagues"
+                },
+                "webgpu": null,
+                "cpuHead": ["none", "none", "to", "none", "none", "amount", "amount", "amount", "from", "none"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "what's 352 milligrams as stones",
+                "cpu": {
+                  "amount": 352,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "webgpu": null,
+                "cpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "terabytes needed for 319 bits ?",
+                "cpu": {
+                  "amount": 319,
+                  "from": "bits",
+                  "to": "terabytes"
+                },
+                "webgpu": null,
+                "cpuHead": ["to", "none", "none", "amount", "from", "none"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "kip forces needed for 160 dynes",
+                "cpu": {
+                  "amount": 160,
+                  "from": "dynes",
+                  "to": "kip forces needed"
+                },
+                "webgpu": null,
+                "cpuHead": ["to", "to", "to", "none", "amount", "from"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "741 poundals is the same as how many kip forces ?",
+                "cpu": {
+                  "amount": 741,
+                  "from": "poundals",
+                  "to": "kip forces"
+                },
+                "webgpu": null,
+                "cpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "to", "none"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "Can you convert 339 ohms to kiloohms",
+                "cpu": {
+                  "amount": 339,
+                  "from": "ohms",
+                  "to": "kiloohms"
+                },
+                "webgpu": null,
+                "cpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              }
+            ]
+          },
+          {
+            "example": "examples/retrieve",
+            "head": "retrieve",
+            "compared": "the score of every table row, the three best rows, and the decoded result",
+            "tolerance": 0.001,
+            "inputs": 20,
+            "maxDifference": null,
+            "worstInput": null,
+            "decodeDiffers": 0,
+            "headDiffers": 0,
+            "reasons": {
+              "cpu": "backend 'cpu' was requested",
+              "webgpu": null
+            },
+            "timings": {
+              "cpu": {
+                "loadMs": 23.92,
+                "firstRunMs": 0.88,
+                "medianRunMs": 0.06,
+                "totalRunMs": 6.3,
+                "runs": 100
+              },
+              "webgpu": null
+            },
+            "errors": ["webgpu: not run, no WebGPU adapter"],
+            "pass": false,
+            "rows": [
+              {
+                "input": "maybe text locate",
+                "cpu": "find",
+                "webgpu": null,
+                "cpuHead": ["find", "underline", "italic"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "where is later in zoom",
+                "cpu": "zoom-in",
+                "webgpu": null,
+                "cpuHead": ["zoom-in", "check-updates", "export-pdf"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "help me selection snip later",
+                "cpu": "cut",
+                "webgpu": null,
+                "cpuHead": ["cut", "copy", "check-updates"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "help me cut highlighted maybe",
+                "cpu": "cut",
+                "webgpu": null,
+                "cpuHead": ["cut", "copy", "open-settings"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "help me words strong later",
+                "cpu": "bold",
+                "webgpu": null,
+                "cpuHead": ["bold", "new-document", "dark-mode"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "where is soon revert",
+                "cpu": "undo",
+                "webgpu": null,
+                "cpuHead": ["undo", "reset-zoom", "save-document"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "help me jump backward maybe",
+                "cpu": "go-back",
+                "webgpu": null,
+                "cpuHead": ["go-back", "copy", "check-updates"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "where is later import data",
+                "cpu": "import-data",
+                "webgpu": null,
+                "cpuHead": ["import-data", "add-comment", "delete-comment"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "later disimss all",
+                "cpu": "close-all",
+                "webgpu": null,
+                "cpuHead": ["close-all", "select-all", "close-tab"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "soon rerun page",
+                "cpu": "reload-page",
+                "webgpu": null,
+                "cpuHead": ["reload-page", "print-page", "save-document"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "where is later send link",
+                "cpu": "share-link",
+                "webgpu": null,
+                "cpuHead": ["share-link", "sort-ascending", "close-window"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "help me open file later",
+                "cpu": "open-file",
+                "webgpu": null,
+                "cpuHead": ["open-file", "check-updates", "font-bigger"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "help me start tab maybe",
+                "cpu": "new-tab",
+                "webgpu": null,
+                "cpuHead": ["new-tab", "close-tab", "font-bigger"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "maybe highlight everything",
+                "cpu": "select-all",
+                "webgpu": null,
+                "cpuHead": ["select-all", "close-all", "save-all"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "later page reload",
+                "cpu": "print-page",
+                "webgpu": null,
+                "cpuHead": ["print-page", "reload-page", "keyboard-shortcuts"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "where is soon show downloads",
+                "cpu": "show-downloads",
+                "webgpu": null,
+                "cpuHead": ["show-downloads", "save-all", "save-document"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "help me paste later",
+                "cpu": "import-data",
+                "webgpu": null,
+                "cpuHead": ["import-data", "delete-comment", "paste"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "help me locate words maybe",
+                "cpu": "find",
+                "webgpu": null,
+                "cpuHead": ["find", "underline", "italic"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "help me plaec link soon",
+                "cpu": "insert-link",
+                "webgpu": null,
+                "cpuHead": ["insert-link", "close-all", "select-all"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              },
+              {
+                "input": "where is later otput as image",
+                "cpu": "export-image",
+                "webgpu": null,
+                "cpuHead": ["export-image", "export-pdf", "check-updates"],
+                "webgpuHead": null,
+                "sameDecoded": false,
+                "sameHead": false,
+                "maxDifference": null
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "browser": "Google Chrome 155.0.8059.85",
+      "decodedThrough": "each example's built package, dist/index.mjs from gpu-engine build",
+      "page": {
+        "kind": "gpu-engine browser demo",
+        "date": "2026-11-22T16:21:11.515Z",
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "webgpu": "available",
+        "adapter": {
+          "name": "apple metal-3",
+          "vendor": "apple",
+          "architecture": "metal-3",
+          "device": "",
+          "description": "",
+          "fallback": false
+        },
+        "clock": "performance.now, cross-origin isolated: true",
+        "rounds": 5,
+        "pass": true,
+        "models": [
+          {
+            "example": "examples/tag",
+            "head": "tag",
+            "compared": "logits per token and label, the labels, and the decoded result",
+            "tolerance": 0.001,
+            "inputs": 20,
+            "maxDifference": 0.0000019073486328125,
+            "worstInput": "7,019 milliliters into teaspoons",
+            "decodeDiffers": 0,
+            "headDiffers": 0,
+            "reasons": {
+              "cpu": "backend 'cpu' was requested",
+              "webgpu": "backend 'webgpu' was requested, running on apple metal-3"
+            },
+            "timings": {
+              "cpu": {
+                "loadMs": 6.155,
+                "firstRunMs": 2.505,
+                "medianRunMs": 0.065,
+                "totalRunMs": 7.18,
+                "runs": 100
+              },
+              "webgpu": {
+                "loadMs": 15.28,
+                "firstRunMs": 10.385,
+                "medianRunMs": 0.53,
+                "totalRunMs": 133.685,
+                "runs": 100
+              }
+            },
+            "errors": [],
+            "pass": true,
+            "rows": [
+              {
+                "input": "692 furlongs is the same as how many leagues ?",
+                "cpu": {
+                  "amount": 692,
+                  "from": "furlongs",
+                  "to": "leagues"
+                },
+                "webgpu": {
+                  "amount": 692,
+                  "from": "furlongs",
+                  "to": "leagues"
+                },
+                "cpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "none"],
+                "webgpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "7,019 milliliters into teaspoons",
+                "cpu": {
+                  "amount": 7019,
+                  "from": "milliliters",
+                  "to": "teaspoons"
+                },
+                "webgpu": {
+                  "amount": 7019,
+                  "from": "milliliters",
+                  "to": "teaspoons"
+                },
+                "cpuHead": ["amount", "amount", "amount", "from", "none", "to"],
+                "webgpuHead": ["amount", "amount", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "60 centuries is the same as how many decades",
+                "cpu": {
+                  "amount": 60,
+                  "from": "centuries",
+                  "to": "decades"
+                },
+                "webgpu": {
+                  "amount": 60,
+                  "from": "centuries",
+                  "to": "decades"
+                },
+                "cpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to"],
+                "webgpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000001430511474609375
+              },
+              {
+                "input": "can you convert 58 cubic decimeters to milliliters",
+                "cpu": {
+                  "amount": 58,
+                  "from": "cubic decimeters",
+                  "to": "milliliters"
+                },
+                "webgpu": {
+                  "amount": 58,
+                  "from": "cubic decimeters",
+                  "to": "milliliters"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000001430511474609375
+              },
+              {
+                "input": "what are 169 megaohms in kiloohms ?",
+                "cpu": {
+                  "amount": 169,
+                  "from": "megaohms",
+                  "to": "kiloohms"
+                },
+                "webgpu": {
+                  "amount": 169,
+                  "from": "megaohms",
+                  "to": "kiloohms"
+                },
+                "cpuHead": ["none", "none", "amount", "from", "none", "to", "none"],
+                "webgpuHead": ["none", "none", "amount", "from", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "344 kiloohms into ohms",
+                "cpu": {
+                  "amount": 344,
+                  "from": "kiloohms",
+                  "to": "ohms"
+                },
+                "webgpu": {
+                  "amount": 344,
+                  "from": "kiloohms",
+                  "to": "ohms"
+                },
+                "cpuHead": ["amount", "from", "none", "to"],
+                "webgpuHead": ["amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 8.344650268554688e-7
+              },
+              {
+                "input": "fortnights into centuries 396 ?",
+                "cpu": {
+                  "amount": 396,
+                  "from": "fortnights",
+                  "to": "centuries"
+                },
+                "webgpu": {
+                  "amount": 396,
+                  "from": "fortnights",
+                  "to": "centuries"
+                },
+                "cpuHead": ["from", "none", "to", "amount", "none"],
+                "webgpuHead": ["from", "none", "to", "amount", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "i am trying to figure out how many teaspoons are in 68.7 cubic decimeters today",
+                "cpu": {
+                  "amount": 68.7,
+                  "from": "cubic decimeters",
+                  "to": "teaspoons"
+                },
+                "webgpu": {
+                  "amount": 68.7,
+                  "from": "cubic decimeters",
+                  "to": "teaspoons"
+                },
+                "cpuHead": [
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "to",
+                  "none",
+                  "none",
+                  "amount",
+                  "amount",
+                  "amount",
+                  "from",
+                  "from",
+                  "none"
+                ],
+                "webgpuHead": [
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "to",
+                  "none",
+                  "none",
+                  "amount",
+                  "amount",
+                  "amount",
+                  "from",
+                  "from",
+                  "none"
+                ],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "what's 28.5 cubic decimeters as barrels",
+                "cpu": {
+                  "amount": 28.5,
+                  "from": "cubic decimeters",
+                  "to": "barrels"
+                },
+                "webgpu": {
+                  "amount": 28.5,
+                  "from": "cubic decimeters",
+                  "to": "barrels"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "amount", "amount", "from", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "amount", "amount", "from", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "can you convert 671 gunter links to perches ?",
+                "cpu": {
+                  "amount": 671,
+                  "from": "gunter links",
+                  "to": "perches"
+                },
+                "webgpu": {
+                  "amount": 671,
+                  "from": "gunter links",
+                  "to": "perches"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to", "none"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "How many megaohms will 358 kiloohms give me",
+                "cpu": {
+                  "amount": 358,
+                  "from": "kiloohms",
+                  "to": "megaohms"
+                },
+                "webgpu": {
+                  "amount": 358,
+                  "from": "kiloohms",
+                  "to": "megaohms"
+                },
+                "cpuHead": ["none", "none", "to", "none", "amount", "from", "none", "none"],
+                "webgpuHead": ["none", "none", "to", "none", "amount", "from", "none", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "tell me 5,237 milligrams in stones",
+                "cpu": {
+                  "amount": 5237,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "webgpu": {
+                  "amount": 5237,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "cpuHead": ["none", "none", "amount", "amount", "amount", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "amount", "amount", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "how many gunter links are in 679 perches ?",
+                "cpu": {
+                  "amount": 679,
+                  "from": "perches",
+                  "to": "gunter links"
+                },
+                "webgpu": {
+                  "amount": 679,
+                  "from": "perches",
+                  "to": "gunter links"
+                },
+                "cpuHead": ["none", "none", "to", "to", "none", "none", "amount", "from", "none"],
+                "webgpuHead": ["none", "none", "to", "to", "none", "none", "amount", "from", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "can you convert 418 milligrams to stones ?",
+                "cpu": {
+                  "amount": 418,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "webgpu": {
+                  "amount": 418,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "none", "to", "none"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "how many leagues are in 3,656 decimeters ?",
+                "cpu": {
+                  "amount": 3656,
+                  "from": "decimeters",
+                  "to": "leagues"
+                },
+                "webgpu": {
+                  "amount": 3656,
+                  "from": "decimeters",
+                  "to": "leagues"
+                },
+                "cpuHead": ["none", "none", "to", "none", "none", "amount", "amount", "amount", "from", "none"],
+                "webgpuHead": ["none", "none", "to", "none", "none", "amount", "amount", "amount", "from", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "what's 352 milligrams as stones",
+                "cpu": {
+                  "amount": 352,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "webgpu": {
+                  "amount": 352,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "terabytes needed for 319 bits ?",
+                "cpu": {
+                  "amount": 319,
+                  "from": "bits",
+                  "to": "terabytes"
+                },
+                "webgpu": {
+                  "amount": 319,
+                  "from": "bits",
+                  "to": "terabytes"
+                },
+                "cpuHead": ["to", "none", "none", "amount", "from", "none"],
+                "webgpuHead": ["to", "none", "none", "amount", "from", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 4.76837158203125e-7
+              },
+              {
+                "input": "kip forces needed for 160 dynes",
+                "cpu": {
+                  "amount": 160,
+                  "from": "dynes",
+                  "to": "kip forces needed"
+                },
+                "webgpu": {
+                  "amount": 160,
+                  "from": "dynes",
+                  "to": "kip forces needed"
+                },
+                "cpuHead": ["to", "to", "to", "none", "amount", "from"],
+                "webgpuHead": ["to", "to", "to", "none", "amount", "from"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "741 poundals is the same as how many kip forces ?",
+                "cpu": {
+                  "amount": 741,
+                  "from": "poundals",
+                  "to": "kip forces"
+                },
+                "webgpu": {
+                  "amount": 741,
+                  "from": "poundals",
+                  "to": "kip forces"
+                },
+                "cpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "to", "none"],
+                "webgpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "Can you convert 339 ohms to kiloohms",
+                "cpu": {
+                  "amount": 339,
+                  "from": "ohms",
+                  "to": "kiloohms"
+                },
+                "webgpu": {
+                  "amount": 339,
+                  "from": "ohms",
+                  "to": "kiloohms"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              }
+            ]
+          },
+          {
+            "example": "examples/retrieve",
+            "head": "retrieve",
+            "compared": "the score of every table row, the three best rows, and the decoded result",
+            "tolerance": 0.001,
+            "inputs": 20,
+            "maxDifference": 0.0000057220458984375,
+            "worstInput": "where is later import data",
+            "decodeDiffers": 0,
+            "headDiffers": 0,
+            "reasons": {
+              "cpu": "backend 'cpu' was requested",
+              "webgpu": "backend 'webgpu' was requested, running on apple metal-3"
+            },
+            "timings": {
+              "cpu": {
+                "loadMs": 20.255,
+                "firstRunMs": 0.595,
+                "medianRunMs": 0.04,
+                "totalRunMs": 4.555,
+                "runs": 100
+              },
+              "webgpu": {
+                "loadMs": 21.74,
+                "firstRunMs": 1.35,
+                "medianRunMs": 0.485,
+                "totalRunMs": 108.525,
+                "runs": 100
+              }
+            },
+            "errors": [],
+            "pass": true,
+            "rows": [
+              {
+                "input": "maybe text locate",
+                "cpu": "find",
+                "webgpu": "find",
+                "cpuHead": ["find", "underline", "italic"],
+                "webgpuHead": ["find", "underline", "italic"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "where is later in zoom",
+                "cpu": "zoom-in",
+                "webgpu": "zoom-in",
+                "cpuHead": ["zoom-in", "check-updates", "export-pdf"],
+                "webgpuHead": ["zoom-in", "check-updates", "export-pdf"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000476837158203125
+              },
+              {
+                "input": "help me selection snip later",
+                "cpu": "cut",
+                "webgpu": "cut",
+                "cpuHead": ["cut", "copy", "check-updates"],
+                "webgpuHead": ["cut", "copy", "check-updates"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me cut highlighted maybe",
+                "cpu": "cut",
+                "webgpu": "cut",
+                "cpuHead": ["cut", "copy", "open-settings"],
+                "webgpuHead": ["cut", "copy", "open-settings"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me words strong later",
+                "cpu": "bold",
+                "webgpu": "bold",
+                "cpuHead": ["bold", "new-document", "dark-mode"],
+                "webgpuHead": ["bold", "new-document", "dark-mode"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "where is soon revert",
+                "cpu": "undo",
+                "webgpu": "undo",
+                "cpuHead": ["undo", "reset-zoom", "save-document"],
+                "webgpuHead": ["undo", "reset-zoom", "save-document"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me jump backward maybe",
+                "cpu": "go-back",
+                "webgpu": "go-back",
+                "cpuHead": ["go-back", "copy", "check-updates"],
+                "webgpuHead": ["go-back", "copy", "check-updates"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "where is later import data",
+                "cpu": "import-data",
+                "webgpu": "import-data",
+                "cpuHead": ["import-data", "add-comment", "delete-comment"],
+                "webgpuHead": ["import-data", "add-comment", "delete-comment"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000057220458984375
+              },
+              {
+                "input": "later disimss all",
+                "cpu": "close-all",
+                "webgpu": "close-all",
+                "cpuHead": ["close-all", "select-all", "close-tab"],
+                "webgpuHead": ["close-all", "select-all", "close-tab"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "soon rerun page",
+                "cpu": "reload-page",
+                "webgpu": "reload-page",
+                "cpuHead": ["reload-page", "print-page", "save-document"],
+                "webgpuHead": ["reload-page", "print-page", "save-document"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "where is later send link",
+                "cpu": "share-link",
+                "webgpu": "share-link",
+                "cpuHead": ["share-link", "sort-ascending", "close-window"],
+                "webgpuHead": ["share-link", "sort-ascending", "close-window"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me open file later",
+                "cpu": "open-file",
+                "webgpu": "open-file",
+                "cpuHead": ["open-file", "check-updates", "font-bigger"],
+                "webgpuHead": ["open-file", "check-updates", "font-bigger"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000476837158203125
+              },
+              {
+                "input": "help me start tab maybe",
+                "cpu": "new-tab",
+                "webgpu": "new-tab",
+                "cpuHead": ["new-tab", "close-tab", "font-bigger"],
+                "webgpuHead": ["new-tab", "close-tab", "font-bigger"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "maybe highlight everything",
+                "cpu": "select-all",
+                "webgpu": "select-all",
+                "cpuHead": ["select-all", "close-all", "save-all"],
+                "webgpuHead": ["select-all", "close-all", "save-all"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000057220458984375
+              },
+              {
+                "input": "later page reload",
+                "cpu": "print-page",
+                "webgpu": "print-page",
+                "cpuHead": ["print-page", "reload-page", "keyboard-shortcuts"],
+                "webgpuHead": ["print-page", "reload-page", "keyboard-shortcuts"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003933906555175781
+              },
+              {
+                "input": "where is soon show downloads",
+                "cpu": "show-downloads",
+                "webgpu": "show-downloads",
+                "cpuHead": ["show-downloads", "save-all", "save-document"],
+                "webgpuHead": ["show-downloads", "save-all", "save-document"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me paste later",
+                "cpu": "import-data",
+                "webgpu": "import-data",
+                "cpuHead": ["import-data", "delete-comment", "paste"],
+                "webgpuHead": ["import-data", "delete-comment", "paste"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000286102294921875
+              },
+              {
+                "input": "help me locate words maybe",
+                "cpu": "find",
+                "webgpu": "find",
+                "cpuHead": ["find", "underline", "italic"],
+                "webgpuHead": ["find", "underline", "italic"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000057220458984375
+              },
+              {
+                "input": "help me plaec link soon",
+                "cpu": "insert-link",
+                "webgpu": "insert-link",
+                "cpuHead": ["insert-link", "close-all", "select-all"],
+                "webgpuHead": ["insert-link", "close-all", "select-all"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "where is later otput as image",
+                "cpu": "export-image",
+                "webgpu": "export-image",
+                "cpuHead": ["export-image", "export-pdf", "check-updates"],
+                "webgpuHead": ["export-image", "export-pdf", "check-updates"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000476837158203125
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "browser": "Google Chrome 155.0.8059.85",
+      "decodedThrough": "each example's built package, dist/index.mjs from gpu-engine build",
+      "page": {
+        "kind": "gpu-engine browser demo",
+        "date": "2026-11-22T16:21:14.634Z",
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "webgpu": "available",
+        "adapter": {
+          "name": "apple metal-3",
+          "vendor": "apple",
+          "architecture": "metal-3",
+          "device": "",
+          "description": "",
+          "fallback": false
+        },
+        "clock": "performance.now, cross-origin isolated: true",
+        "rounds": 5,
+        "pass": true,
+        "models": [
+          {
+            "example": "examples/tag",
+            "head": "tag",
+            "compared": "logits per token and label, the labels, and the decoded result",
+            "tolerance": 0.001,
+            "inputs": 20,
+            "maxDifference": 0.0000019073486328125,
+            "worstInput": "7,019 milliliters into teaspoons",
+            "decodeDiffers": 0,
+            "headDiffers": 0,
+            "reasons": {
+              "cpu": "backend 'cpu' was requested",
+              "webgpu": "backend 'webgpu' was requested, running on apple metal-3"
+            },
+            "timings": {
+              "cpu": {
+                "loadMs": 5.68,
+                "firstRunMs": 2.46,
+                "medianRunMs": 0.065,
+                "totalRunMs": 7.155,
+                "runs": 100
+              },
+              "webgpu": {
+                "loadMs": 7.53,
+                "firstRunMs": 8.395,
+                "medianRunMs": 0.48,
+                "totalRunMs": 109.78,
+                "runs": 100
+              }
+            },
+            "errors": [],
+            "pass": true,
+            "rows": [
+              {
+                "input": "692 furlongs is the same as how many leagues ?",
+                "cpu": {
+                  "amount": 692,
+                  "from": "furlongs",
+                  "to": "leagues"
+                },
+                "webgpu": {
+                  "amount": 692,
+                  "from": "furlongs",
+                  "to": "leagues"
+                },
+                "cpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "none"],
+                "webgpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "7,019 milliliters into teaspoons",
+                "cpu": {
+                  "amount": 7019,
+                  "from": "milliliters",
+                  "to": "teaspoons"
+                },
+                "webgpu": {
+                  "amount": 7019,
+                  "from": "milliliters",
+                  "to": "teaspoons"
+                },
+                "cpuHead": ["amount", "amount", "amount", "from", "none", "to"],
+                "webgpuHead": ["amount", "amount", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "60 centuries is the same as how many decades",
+                "cpu": {
+                  "amount": 60,
+                  "from": "centuries",
+                  "to": "decades"
+                },
+                "webgpu": {
+                  "amount": 60,
+                  "from": "centuries",
+                  "to": "decades"
+                },
+                "cpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to"],
+                "webgpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000001430511474609375
+              },
+              {
+                "input": "can you convert 58 cubic decimeters to milliliters",
+                "cpu": {
+                  "amount": 58,
+                  "from": "cubic decimeters",
+                  "to": "milliliters"
+                },
+                "webgpu": {
+                  "amount": 58,
+                  "from": "cubic decimeters",
+                  "to": "milliliters"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000001430511474609375
+              },
+              {
+                "input": "what are 169 megaohms in kiloohms ?",
+                "cpu": {
+                  "amount": 169,
+                  "from": "megaohms",
+                  "to": "kiloohms"
+                },
+                "webgpu": {
+                  "amount": 169,
+                  "from": "megaohms",
+                  "to": "kiloohms"
+                },
+                "cpuHead": ["none", "none", "amount", "from", "none", "to", "none"],
+                "webgpuHead": ["none", "none", "amount", "from", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "344 kiloohms into ohms",
+                "cpu": {
+                  "amount": 344,
+                  "from": "kiloohms",
+                  "to": "ohms"
+                },
+                "webgpu": {
+                  "amount": 344,
+                  "from": "kiloohms",
+                  "to": "ohms"
+                },
+                "cpuHead": ["amount", "from", "none", "to"],
+                "webgpuHead": ["amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 8.344650268554688e-7
+              },
+              {
+                "input": "fortnights into centuries 396 ?",
+                "cpu": {
+                  "amount": 396,
+                  "from": "fortnights",
+                  "to": "centuries"
+                },
+                "webgpu": {
+                  "amount": 396,
+                  "from": "fortnights",
+                  "to": "centuries"
+                },
+                "cpuHead": ["from", "none", "to", "amount", "none"],
+                "webgpuHead": ["from", "none", "to", "amount", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "i am trying to figure out how many teaspoons are in 68.7 cubic decimeters today",
+                "cpu": {
+                  "amount": 68.7,
+                  "from": "cubic decimeters",
+                  "to": "teaspoons"
+                },
+                "webgpu": {
+                  "amount": 68.7,
+                  "from": "cubic decimeters",
+                  "to": "teaspoons"
+                },
+                "cpuHead": [
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "to",
+                  "none",
+                  "none",
+                  "amount",
+                  "amount",
+                  "amount",
+                  "from",
+                  "from",
+                  "none"
+                ],
+                "webgpuHead": [
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "to",
+                  "none",
+                  "none",
+                  "amount",
+                  "amount",
+                  "amount",
+                  "from",
+                  "from",
+                  "none"
+                ],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "what's 28.5 cubic decimeters as barrels",
+                "cpu": {
+                  "amount": 28.5,
+                  "from": "cubic decimeters",
+                  "to": "barrels"
+                },
+                "webgpu": {
+                  "amount": 28.5,
+                  "from": "cubic decimeters",
+                  "to": "barrels"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "amount", "amount", "from", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "amount", "amount", "from", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "can you convert 671 gunter links to perches ?",
+                "cpu": {
+                  "amount": 671,
+                  "from": "gunter links",
+                  "to": "perches"
+                },
+                "webgpu": {
+                  "amount": 671,
+                  "from": "gunter links",
+                  "to": "perches"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to", "none"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "How many megaohms will 358 kiloohms give me",
+                "cpu": {
+                  "amount": 358,
+                  "from": "kiloohms",
+                  "to": "megaohms"
+                },
+                "webgpu": {
+                  "amount": 358,
+                  "from": "kiloohms",
+                  "to": "megaohms"
+                },
+                "cpuHead": ["none", "none", "to", "none", "amount", "from", "none", "none"],
+                "webgpuHead": ["none", "none", "to", "none", "amount", "from", "none", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "tell me 5,237 milligrams in stones",
+                "cpu": {
+                  "amount": 5237,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "webgpu": {
+                  "amount": 5237,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "cpuHead": ["none", "none", "amount", "amount", "amount", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "amount", "amount", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "how many gunter links are in 679 perches ?",
+                "cpu": {
+                  "amount": 679,
+                  "from": "perches",
+                  "to": "gunter links"
+                },
+                "webgpu": {
+                  "amount": 679,
+                  "from": "perches",
+                  "to": "gunter links"
+                },
+                "cpuHead": ["none", "none", "to", "to", "none", "none", "amount", "from", "none"],
+                "webgpuHead": ["none", "none", "to", "to", "none", "none", "amount", "from", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "can you convert 418 milligrams to stones ?",
+                "cpu": {
+                  "amount": 418,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "webgpu": {
+                  "amount": 418,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "none", "to", "none"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "how many leagues are in 3,656 decimeters ?",
+                "cpu": {
+                  "amount": 3656,
+                  "from": "decimeters",
+                  "to": "leagues"
+                },
+                "webgpu": {
+                  "amount": 3656,
+                  "from": "decimeters",
+                  "to": "leagues"
+                },
+                "cpuHead": ["none", "none", "to", "none", "none", "amount", "amount", "amount", "from", "none"],
+                "webgpuHead": ["none", "none", "to", "none", "none", "amount", "amount", "amount", "from", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "what's 352 milligrams as stones",
+                "cpu": {
+                  "amount": 352,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "webgpu": {
+                  "amount": 352,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "terabytes needed for 319 bits ?",
+                "cpu": {
+                  "amount": 319,
+                  "from": "bits",
+                  "to": "terabytes"
+                },
+                "webgpu": {
+                  "amount": 319,
+                  "from": "bits",
+                  "to": "terabytes"
+                },
+                "cpuHead": ["to", "none", "none", "amount", "from", "none"],
+                "webgpuHead": ["to", "none", "none", "amount", "from", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 4.76837158203125e-7
+              },
+              {
+                "input": "kip forces needed for 160 dynes",
+                "cpu": {
+                  "amount": 160,
+                  "from": "dynes",
+                  "to": "kip forces needed"
+                },
+                "webgpu": {
+                  "amount": 160,
+                  "from": "dynes",
+                  "to": "kip forces needed"
+                },
+                "cpuHead": ["to", "to", "to", "none", "amount", "from"],
+                "webgpuHead": ["to", "to", "to", "none", "amount", "from"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "741 poundals is the same as how many kip forces ?",
+                "cpu": {
+                  "amount": 741,
+                  "from": "poundals",
+                  "to": "kip forces"
+                },
+                "webgpu": {
+                  "amount": 741,
+                  "from": "poundals",
+                  "to": "kip forces"
+                },
+                "cpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "to", "none"],
+                "webgpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "Can you convert 339 ohms to kiloohms",
+                "cpu": {
+                  "amount": 339,
+                  "from": "ohms",
+                  "to": "kiloohms"
+                },
+                "webgpu": {
+                  "amount": 339,
+                  "from": "ohms",
+                  "to": "kiloohms"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              }
+            ]
+          },
+          {
+            "example": "examples/retrieve",
+            "head": "retrieve",
+            "compared": "the score of every table row, the three best rows, and the decoded result",
+            "tolerance": 0.001,
+            "inputs": 20,
+            "maxDifference": 0.0000057220458984375,
+            "worstInput": "where is later import data",
+            "decodeDiffers": 0,
+            "headDiffers": 0,
+            "reasons": {
+              "cpu": "backend 'cpu' was requested",
+              "webgpu": "backend 'webgpu' was requested, running on apple metal-3"
+            },
+            "timings": {
+              "cpu": {
+                "loadMs": 19.98,
+                "firstRunMs": 0.54,
+                "medianRunMs": 0.04,
+                "totalRunMs": 4.515,
+                "runs": 100
+              },
+              "webgpu": {
+                "loadMs": 27.005,
+                "firstRunMs": 1.045,
+                "medianRunMs": 0.487,
+                "totalRunMs": 120.605,
+                "runs": 100
+              }
+            },
+            "errors": [],
+            "pass": true,
+            "rows": [
+              {
+                "input": "maybe text locate",
+                "cpu": "find",
+                "webgpu": "find",
+                "cpuHead": ["find", "underline", "italic"],
+                "webgpuHead": ["find", "underline", "italic"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "where is later in zoom",
+                "cpu": "zoom-in",
+                "webgpu": "zoom-in",
+                "cpuHead": ["zoom-in", "check-updates", "export-pdf"],
+                "webgpuHead": ["zoom-in", "check-updates", "export-pdf"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000476837158203125
+              },
+              {
+                "input": "help me selection snip later",
+                "cpu": "cut",
+                "webgpu": "cut",
+                "cpuHead": ["cut", "copy", "check-updates"],
+                "webgpuHead": ["cut", "copy", "check-updates"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me cut highlighted maybe",
+                "cpu": "cut",
+                "webgpu": "cut",
+                "cpuHead": ["cut", "copy", "open-settings"],
+                "webgpuHead": ["cut", "copy", "open-settings"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me words strong later",
+                "cpu": "bold",
+                "webgpu": "bold",
+                "cpuHead": ["bold", "new-document", "dark-mode"],
+                "webgpuHead": ["bold", "new-document", "dark-mode"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "where is soon revert",
+                "cpu": "undo",
+                "webgpu": "undo",
+                "cpuHead": ["undo", "reset-zoom", "save-document"],
+                "webgpuHead": ["undo", "reset-zoom", "save-document"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me jump backward maybe",
+                "cpu": "go-back",
+                "webgpu": "go-back",
+                "cpuHead": ["go-back", "copy", "check-updates"],
+                "webgpuHead": ["go-back", "copy", "check-updates"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "where is later import data",
+                "cpu": "import-data",
+                "webgpu": "import-data",
+                "cpuHead": ["import-data", "add-comment", "delete-comment"],
+                "webgpuHead": ["import-data", "add-comment", "delete-comment"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000057220458984375
+              },
+              {
+                "input": "later disimss all",
+                "cpu": "close-all",
+                "webgpu": "close-all",
+                "cpuHead": ["close-all", "select-all", "close-tab"],
+                "webgpuHead": ["close-all", "select-all", "close-tab"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "soon rerun page",
+                "cpu": "reload-page",
+                "webgpu": "reload-page",
+                "cpuHead": ["reload-page", "print-page", "save-document"],
+                "webgpuHead": ["reload-page", "print-page", "save-document"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "where is later send link",
+                "cpu": "share-link",
+                "webgpu": "share-link",
+                "cpuHead": ["share-link", "sort-ascending", "close-window"],
+                "webgpuHead": ["share-link", "sort-ascending", "close-window"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me open file later",
+                "cpu": "open-file",
+                "webgpu": "open-file",
+                "cpuHead": ["open-file", "check-updates", "font-bigger"],
+                "webgpuHead": ["open-file", "check-updates", "font-bigger"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000476837158203125
+              },
+              {
+                "input": "help me start tab maybe",
+                "cpu": "new-tab",
+                "webgpu": "new-tab",
+                "cpuHead": ["new-tab", "close-tab", "font-bigger"],
+                "webgpuHead": ["new-tab", "close-tab", "font-bigger"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "maybe highlight everything",
+                "cpu": "select-all",
+                "webgpu": "select-all",
+                "cpuHead": ["select-all", "close-all", "save-all"],
+                "webgpuHead": ["select-all", "close-all", "save-all"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000057220458984375
+              },
+              {
+                "input": "later page reload",
+                "cpu": "print-page",
+                "webgpu": "print-page",
+                "cpuHead": ["print-page", "reload-page", "keyboard-shortcuts"],
+                "webgpuHead": ["print-page", "reload-page", "keyboard-shortcuts"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003933906555175781
+              },
+              {
+                "input": "where is soon show downloads",
+                "cpu": "show-downloads",
+                "webgpu": "show-downloads",
+                "cpuHead": ["show-downloads", "save-all", "save-document"],
+                "webgpuHead": ["show-downloads", "save-all", "save-document"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me paste later",
+                "cpu": "import-data",
+                "webgpu": "import-data",
+                "cpuHead": ["import-data", "delete-comment", "paste"],
+                "webgpuHead": ["import-data", "delete-comment", "paste"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000286102294921875
+              },
+              {
+                "input": "help me locate words maybe",
+                "cpu": "find",
+                "webgpu": "find",
+                "cpuHead": ["find", "underline", "italic"],
+                "webgpuHead": ["find", "underline", "italic"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000057220458984375
+              },
+              {
+                "input": "help me plaec link soon",
+                "cpu": "insert-link",
+                "webgpu": "insert-link",
+                "cpuHead": ["insert-link", "close-all", "select-all"],
+                "webgpuHead": ["insert-link", "close-all", "select-all"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "where is later otput as image",
+                "cpu": "export-image",
+                "webgpu": "export-image",
+                "cpuHead": ["export-image", "export-pdf", "check-updates"],
+                "webgpuHead": ["export-image", "export-pdf", "check-updates"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000476837158203125
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "browser": "Google Chrome 155.0.8059.85",
+      "decodedThrough": "each example's built package, dist/index.mjs from gpu-engine build",
+      "page": {
+        "kind": "gpu-engine browser demo",
+        "date": "2026-11-22T16:21:17.962Z",
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+        "webgpu": "available",
+        "adapter": {
+          "name": "apple metal-3",
+          "vendor": "apple",
+          "architecture": "metal-3",
+          "device": "",
+          "description": "",
+          "fallback": false
+        },
+        "clock": "performance.now, cross-origin isolated: true",
+        "rounds": 5,
+        "pass": true,
+        "models": [
+          {
+            "example": "examples/tag",
+            "head": "tag",
+            "compared": "logits per token and label, the labels, and the decoded result",
+            "tolerance": 0.001,
+            "inputs": 20,
+            "maxDifference": 0.0000019073486328125,
+            "worstInput": "7,019 milliliters into teaspoons",
+            "decodeDiffers": 0,
+            "headDiffers": 0,
+            "reasons": {
+              "cpu": "backend 'cpu' was requested",
+              "webgpu": "backend 'webgpu' was requested, running on apple metal-3"
+            },
+            "timings": {
+              "cpu": {
+                "loadMs": 5.36,
+                "firstRunMs": 2.47,
+                "medianRunMs": 0.075,
+                "totalRunMs": 8.46,
+                "runs": 100
+              },
+              "webgpu": {
+                "loadMs": 15.505,
+                "firstRunMs": 2.035,
+                "medianRunMs": 0.547,
+                "totalRunMs": 143.67,
+                "runs": 100
+              }
+            },
+            "errors": [],
+            "pass": true,
+            "rows": [
+              {
+                "input": "692 furlongs is the same as how many leagues ?",
+                "cpu": {
+                  "amount": 692,
+                  "from": "furlongs",
+                  "to": "leagues"
+                },
+                "webgpu": {
+                  "amount": 692,
+                  "from": "furlongs",
+                  "to": "leagues"
+                },
+                "cpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "none"],
+                "webgpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "7,019 milliliters into teaspoons",
+                "cpu": {
+                  "amount": 7019,
+                  "from": "milliliters",
+                  "to": "teaspoons"
+                },
+                "webgpu": {
+                  "amount": 7019,
+                  "from": "milliliters",
+                  "to": "teaspoons"
+                },
+                "cpuHead": ["amount", "amount", "amount", "from", "none", "to"],
+                "webgpuHead": ["amount", "amount", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "60 centuries is the same as how many decades",
+                "cpu": {
+                  "amount": 60,
+                  "from": "centuries",
+                  "to": "decades"
+                },
+                "webgpu": {
+                  "amount": 60,
+                  "from": "centuries",
+                  "to": "decades"
+                },
+                "cpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to"],
+                "webgpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000001430511474609375
+              },
+              {
+                "input": "can you convert 58 cubic decimeters to milliliters",
+                "cpu": {
+                  "amount": 58,
+                  "from": "cubic decimeters",
+                  "to": "milliliters"
+                },
+                "webgpu": {
+                  "amount": 58,
+                  "from": "cubic decimeters",
+                  "to": "milliliters"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000001430511474609375
+              },
+              {
+                "input": "what are 169 megaohms in kiloohms ?",
+                "cpu": {
+                  "amount": 169,
+                  "from": "megaohms",
+                  "to": "kiloohms"
+                },
+                "webgpu": {
+                  "amount": 169,
+                  "from": "megaohms",
+                  "to": "kiloohms"
+                },
+                "cpuHead": ["none", "none", "amount", "from", "none", "to", "none"],
+                "webgpuHead": ["none", "none", "amount", "from", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "344 kiloohms into ohms",
+                "cpu": {
+                  "amount": 344,
+                  "from": "kiloohms",
+                  "to": "ohms"
+                },
+                "webgpu": {
+                  "amount": 344,
+                  "from": "kiloohms",
+                  "to": "ohms"
+                },
+                "cpuHead": ["amount", "from", "none", "to"],
+                "webgpuHead": ["amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 8.344650268554688e-7
+              },
+              {
+                "input": "fortnights into centuries 396 ?",
+                "cpu": {
+                  "amount": 396,
+                  "from": "fortnights",
+                  "to": "centuries"
+                },
+                "webgpu": {
+                  "amount": 396,
+                  "from": "fortnights",
+                  "to": "centuries"
+                },
+                "cpuHead": ["from", "none", "to", "amount", "none"],
+                "webgpuHead": ["from", "none", "to", "amount", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "i am trying to figure out how many teaspoons are in 68.7 cubic decimeters today",
+                "cpu": {
+                  "amount": 68.7,
+                  "from": "cubic decimeters",
+                  "to": "teaspoons"
+                },
+                "webgpu": {
+                  "amount": 68.7,
+                  "from": "cubic decimeters",
+                  "to": "teaspoons"
+                },
+                "cpuHead": [
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "to",
+                  "none",
+                  "none",
+                  "amount",
+                  "amount",
+                  "amount",
+                  "from",
+                  "from",
+                  "none"
+                ],
+                "webgpuHead": [
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "none",
+                  "to",
+                  "none",
+                  "none",
+                  "amount",
+                  "amount",
+                  "amount",
+                  "from",
+                  "from",
+                  "none"
+                ],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "what's 28.5 cubic decimeters as barrels",
+                "cpu": {
+                  "amount": 28.5,
+                  "from": "cubic decimeters",
+                  "to": "barrels"
+                },
+                "webgpu": {
+                  "amount": 28.5,
+                  "from": "cubic decimeters",
+                  "to": "barrels"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "amount", "amount", "from", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "amount", "amount", "from", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "can you convert 671 gunter links to perches ?",
+                "cpu": {
+                  "amount": 671,
+                  "from": "gunter links",
+                  "to": "perches"
+                },
+                "webgpu": {
+                  "amount": 671,
+                  "from": "gunter links",
+                  "to": "perches"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to", "none"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "from", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "How many megaohms will 358 kiloohms give me",
+                "cpu": {
+                  "amount": 358,
+                  "from": "kiloohms",
+                  "to": "megaohms"
+                },
+                "webgpu": {
+                  "amount": 358,
+                  "from": "kiloohms",
+                  "to": "megaohms"
+                },
+                "cpuHead": ["none", "none", "to", "none", "amount", "from", "none", "none"],
+                "webgpuHead": ["none", "none", "to", "none", "amount", "from", "none", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "tell me 5,237 milligrams in stones",
+                "cpu": {
+                  "amount": 5237,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "webgpu": {
+                  "amount": 5237,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "cpuHead": ["none", "none", "amount", "amount", "amount", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "amount", "amount", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "how many gunter links are in 679 perches ?",
+                "cpu": {
+                  "amount": 679,
+                  "from": "perches",
+                  "to": "gunter links"
+                },
+                "webgpu": {
+                  "amount": 679,
+                  "from": "perches",
+                  "to": "gunter links"
+                },
+                "cpuHead": ["none", "none", "to", "to", "none", "none", "amount", "from", "none"],
+                "webgpuHead": ["none", "none", "to", "to", "none", "none", "amount", "from", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "can you convert 418 milligrams to stones ?",
+                "cpu": {
+                  "amount": 418,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "webgpu": {
+                  "amount": 418,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "none", "to", "none"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "none", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "how many leagues are in 3,656 decimeters ?",
+                "cpu": {
+                  "amount": 3656,
+                  "from": "decimeters",
+                  "to": "leagues"
+                },
+                "webgpu": {
+                  "amount": 3656,
+                  "from": "decimeters",
+                  "to": "leagues"
+                },
+                "cpuHead": ["none", "none", "to", "none", "none", "amount", "amount", "amount", "from", "none"],
+                "webgpuHead": ["none", "none", "to", "none", "none", "amount", "amount", "amount", "from", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "what's 352 milligrams as stones",
+                "cpu": {
+                  "amount": 352,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "webgpu": {
+                  "amount": 352,
+                  "from": "milligrams",
+                  "to": "stones"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "terabytes needed for 319 bits ?",
+                "cpu": {
+                  "amount": 319,
+                  "from": "bits",
+                  "to": "terabytes"
+                },
+                "webgpu": {
+                  "amount": 319,
+                  "from": "bits",
+                  "to": "terabytes"
+                },
+                "cpuHead": ["to", "none", "none", "amount", "from", "none"],
+                "webgpuHead": ["to", "none", "none", "amount", "from", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 4.76837158203125e-7
+              },
+              {
+                "input": "kip forces needed for 160 dynes",
+                "cpu": {
+                  "amount": 160,
+                  "from": "dynes",
+                  "to": "kip forces needed"
+                },
+                "webgpu": {
+                  "amount": 160,
+                  "from": "dynes",
+                  "to": "kip forces needed"
+                },
+                "cpuHead": ["to", "to", "to", "none", "amount", "from"],
+                "webgpuHead": ["to", "to", "to", "none", "amount", "from"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 9.5367431640625e-7
+              },
+              {
+                "input": "741 poundals is the same as how many kip forces ?",
+                "cpu": {
+                  "amount": 741,
+                  "from": "poundals",
+                  "to": "kip forces"
+                },
+                "webgpu": {
+                  "amount": 741,
+                  "from": "poundals",
+                  "to": "kip forces"
+                },
+                "cpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "to", "none"],
+                "webgpuHead": ["amount", "from", "none", "none", "from", "none", "none", "none", "to", "to", "none"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "Can you convert 339 ohms to kiloohms",
+                "cpu": {
+                  "amount": 339,
+                  "from": "ohms",
+                  "to": "kiloohms"
+                },
+                "webgpu": {
+                  "amount": 339,
+                  "from": "ohms",
+                  "to": "kiloohms"
+                },
+                "cpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "webgpuHead": ["none", "none", "none", "amount", "from", "none", "to"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              }
+            ]
+          },
+          {
+            "example": "examples/retrieve",
+            "head": "retrieve",
+            "compared": "the score of every table row, the three best rows, and the decoded result",
+            "tolerance": 0.001,
+            "inputs": 20,
+            "maxDifference": 0.0000057220458984375,
+            "worstInput": "where is later import data",
+            "decodeDiffers": 0,
+            "headDiffers": 0,
+            "reasons": {
+              "cpu": "backend 'cpu' was requested",
+              "webgpu": "backend 'webgpu' was requested, running on apple metal-3"
+            },
+            "timings": {
+              "cpu": {
+                "loadMs": 21.03,
+                "firstRunMs": 0.655,
+                "medianRunMs": 0.045,
+                "totalRunMs": 5.23,
+                "runs": 100
+              },
+              "webgpu": {
+                "loadMs": 24.75,
+                "firstRunMs": 1.49,
+                "medianRunMs": 0.568,
+                "totalRunMs": 172.8,
+                "runs": 100
+              }
+            },
+            "errors": [],
+            "pass": true,
+            "rows": [
+              {
+                "input": "maybe text locate",
+                "cpu": "find",
+                "webgpu": "find",
+                "cpuHead": ["find", "underline", "italic"],
+                "webgpuHead": ["find", "underline", "italic"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "where is later in zoom",
+                "cpu": "zoom-in",
+                "webgpu": "zoom-in",
+                "cpuHead": ["zoom-in", "check-updates", "export-pdf"],
+                "webgpuHead": ["zoom-in", "check-updates", "export-pdf"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000476837158203125
+              },
+              {
+                "input": "help me selection snip later",
+                "cpu": "cut",
+                "webgpu": "cut",
+                "cpuHead": ["cut", "copy", "check-updates"],
+                "webgpuHead": ["cut", "copy", "check-updates"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me cut highlighted maybe",
+                "cpu": "cut",
+                "webgpu": "cut",
+                "cpuHead": ["cut", "copy", "open-settings"],
+                "webgpuHead": ["cut", "copy", "open-settings"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me words strong later",
+                "cpu": "bold",
+                "webgpu": "bold",
+                "cpuHead": ["bold", "new-document", "dark-mode"],
+                "webgpuHead": ["bold", "new-document", "dark-mode"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "where is soon revert",
+                "cpu": "undo",
+                "webgpu": "undo",
+                "cpuHead": ["undo", "reset-zoom", "save-document"],
+                "webgpuHead": ["undo", "reset-zoom", "save-document"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me jump backward maybe",
+                "cpu": "go-back",
+                "webgpu": "go-back",
+                "cpuHead": ["go-back", "copy", "check-updates"],
+                "webgpuHead": ["go-back", "copy", "check-updates"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "where is later import data",
+                "cpu": "import-data",
+                "webgpu": "import-data",
+                "cpuHead": ["import-data", "add-comment", "delete-comment"],
+                "webgpuHead": ["import-data", "add-comment", "delete-comment"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000057220458984375
+              },
+              {
+                "input": "later disimss all",
+                "cpu": "close-all",
+                "webgpu": "close-all",
+                "cpuHead": ["close-all", "select-all", "close-tab"],
+                "webgpuHead": ["close-all", "select-all", "close-tab"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "soon rerun page",
+                "cpu": "reload-page",
+                "webgpu": "reload-page",
+                "cpuHead": ["reload-page", "print-page", "save-document"],
+                "webgpuHead": ["reload-page", "print-page", "save-document"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "where is later send link",
+                "cpu": "share-link",
+                "webgpu": "share-link",
+                "cpuHead": ["share-link", "sort-ascending", "close-window"],
+                "webgpuHead": ["share-link", "sort-ascending", "close-window"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me open file later",
+                "cpu": "open-file",
+                "webgpu": "open-file",
+                "cpuHead": ["open-file", "check-updates", "font-bigger"],
+                "webgpuHead": ["open-file", "check-updates", "font-bigger"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000476837158203125
+              },
+              {
+                "input": "help me start tab maybe",
+                "cpu": "new-tab",
+                "webgpu": "new-tab",
+                "cpuHead": ["new-tab", "close-tab", "font-bigger"],
+                "webgpuHead": ["new-tab", "close-tab", "font-bigger"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "maybe highlight everything",
+                "cpu": "select-all",
+                "webgpu": "select-all",
+                "cpuHead": ["select-all", "close-all", "save-all"],
+                "webgpuHead": ["select-all", "close-all", "save-all"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000057220458984375
+              },
+              {
+                "input": "later page reload",
+                "cpu": "print-page",
+                "webgpu": "print-page",
+                "cpuHead": ["print-page", "reload-page", "keyboard-shortcuts"],
+                "webgpuHead": ["print-page", "reload-page", "keyboard-shortcuts"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003933906555175781
+              },
+              {
+                "input": "where is soon show downloads",
+                "cpu": "show-downloads",
+                "webgpu": "show-downloads",
+                "cpuHead": ["show-downloads", "save-all", "save-document"],
+                "webgpuHead": ["show-downloads", "save-all", "save-document"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.000003814697265625
+              },
+              {
+                "input": "help me paste later",
+                "cpu": "import-data",
+                "webgpu": "import-data",
+                "cpuHead": ["import-data", "delete-comment", "paste"],
+                "webgpuHead": ["import-data", "delete-comment", "paste"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000286102294921875
+              },
+              {
+                "input": "help me locate words maybe",
+                "cpu": "find",
+                "webgpu": "find",
+                "cpuHead": ["find", "underline", "italic"],
+                "webgpuHead": ["find", "underline", "italic"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000057220458984375
+              },
+              {
+                "input": "help me plaec link soon",
+                "cpu": "insert-link",
+                "webgpu": "insert-link",
+                "cpuHead": ["insert-link", "close-all", "select-all"],
+                "webgpuHead": ["insert-link", "close-all", "select-all"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.0000019073486328125
+              },
+              {
+                "input": "where is later otput as image",
+                "cpu": "export-image",
+                "webgpu": "export-image",
+                "cpuHead": ["export-image", "export-pdf", "check-updates"],
+                "webgpuHead": ["export-image", "export-pdf", "check-updates"],
+                "sameDecoded": true,
+                "sameHead": true,
+                "maxDifference": 0.00000476837158203125
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

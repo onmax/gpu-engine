@@ -1,0 +1,15 @@
+{
+  "level": 2,
+  "promoted": {
+    "at": "2026-11-21T18:05:58.204Z",
+    "commit": "e73d5f6c02c0416dce1087fc269c0d52c6ec9704",
+    "weights": "eb9b3b6328bccf2234648506120dcae9f9f48f71294caa312ad25601dc8ee45f",
+    "definition": "16050c96f57dc8d7",
+    "dev": {
+      "main": 0.9208333333333333
+    },
+    "test": {
+      "main": 0.6875
+    }
+  }
+}

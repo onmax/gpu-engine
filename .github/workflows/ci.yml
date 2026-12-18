@@ -1,0 +1,175 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to verify
+        required: false
+        type: string
+    secrets:
+      GPU_ENGINE_LEAK_PATTERN:
+        description: The pattern `pnpm leak` checks for (scripts/leak.ts)
+        required: true
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+# Every job runs on vars.RUNS_ON when the repository sets it (the self-hosted runners labelled gpu-engine,
+# '["self-hosted", "gpu-engine"]'), else on GitHub-hosted ubuntu-latest. Mesa is preinstalled there, so the apt steps
+# install it only where it is missing.
+jobs:
+  ci:
+    runs-on: ${{ fromJSON(vars.RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || github.sha }}
+      # Mesa lavapipe, a software WebGPU adapter for Dawn: `pnpm milestones` runs M3 (test:gpu, parity) in this job.
+      - run: dpkg -s mesa-vulkan-drivers > /dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers; }
+      - uses: ./.github/actions/setup-pnpm
+      # Names that must stay out of this repository. The pattern lives in a secret, never in the repository.
+      - run: pnpm leak
+        env:
+          GPU_ENGINE_LEAK_PATTERN: ${{ secrets.GPU_ENGINE_LEAK_PATTERN }}
+      # Format, lint and type-aware lint (Oxfmt, Oxlint)
+      - run: vp check
+      - run: pnpm typecheck
+      # Strict Vite Doctor, defined as a task in vite.config.ts
+      - run: vp run check:doctor
+      - run: pnpm test
+      # Builds dist and checks the packed package with publint
+      - run: pnpm validate
+      # End-to-end milestone checks (SPEC.md section 15). Every milestone is required.
+      - run: pnpm milestones --require M1,M2,M3,M4,M5,M6
+      # The release publishes this verified build.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: dist
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
+
+  node-26:
+    # package.json needs Node 24 or later; the ci job runs .node-version (24), this one the newest supported line.
+    runs-on: ${{ fromJSON(vars.RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          node-version: 26
+      - run: dpkg -s mesa-vulkan-drivers > /dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers; }
+      - run: pnpm test
+      - run: pnpm validate
+
+  gpu:
+    # WGSL against the CPU forward pass on a software WebGPU adapter: Dawn (the webgpu package) over Mesa lavapipe.
+    runs-on: ${{ fromJSON(vars.RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || github.sha }}
+      - run: dpkg -s mesa-vulkan-drivers > /dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers; }
+      - uses: ./.github/actions/setup-pnpm
+      # Fails, not skips, when no adapter is found
+      - run: pnpm test:gpu
+      # Trainer = CPU = WGSL on the promoted weights of every example and model with a report.json.
+      # They import the built package.
+      - run: pnpm build
+      - name: gpu-engine parity in every example and model with a report
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for dir in examples/*/ models/*/; do
+            if [ -f "${dir}report.json" ]; then
+              echo "parity in ${dir}"
+              (cd "$dir" && node "$GITHUB_WORKSPACE/dist/cli.mjs" parity)
+            fi
+          done
+
+  docs:
+    # The docs site in docs/, a private Nuxt app with its own lockfile (SPEC.md section 12, Docs site)
+    runs-on: ${{ fromJSON(vars.RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      # The site's examples against the library source
+      - run: pnpm typecheck
+      # Writes the reference pages and the playground's example copies, then the site
+      - run: pnpm build
+
+  gate:
+    # The gate in verify mode (SPEC.md section 6, Ship): in every example and model with a report.json, build it, then
+    # doctor (with the ship checks) and promote --verify. The tag, pooled and retrieve examples and every model must
+    # have a report.json; other example folders without one are skipped.
+    runs-on: ${{ fromJSON(vars.RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: ./.github/actions/setup-pnpm
+      # The examples and models import the built package.
+      - run: pnpm build
+      - name: doctor and promote --verify in every example and model with a report
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          cli="$GITHUB_WORKSPACE/dist/cli.mjs"
+          for name in tag pooled retrieve; do
+            if [ ! -f "examples/${name}/report.json" ]; then
+              echo "gate: examples/${name} has no report.json" >&2
+              exit 1
+            fi
+          done
+          for dir in models/*/; do
+            if [ ! -f "${dir}report.json" ]; then
+              echo "gate: ${dir} has no report.json" >&2
+              exit 1
+            fi
+          done
+          checked=0
+          for dir in examples/*/ models/*/; do
+            if [ -f "${dir}report.json" ]; then
+              echo "gate in ${dir}"
+              (
+                cd "$dir"
+                pnpm run --if-present build
+                node "$cli" doctor
+                node "$cli" promote --verify
+              )
+              checked=$((checked + 1))
+            fi
+          done
+          echo "gate: ${checked} package(s) checked"
+          if [ "$checked" -lt 3 ]; then
+            echo "gate: fewer than three packages checked" >&2
+            exit 1
+          fi

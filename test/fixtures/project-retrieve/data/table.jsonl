@@ -1,0 +1,12 @@
+{"id":"open-file","text":"open file"}
+{"id":"save-file","text":"save document"}
+{"id":"close-tab","text":"close tab"}
+{"id":"new-window","text":"new window"}
+{"id":"dark-mode","text":"toggle dark theme"}
+{"id":"zoom-in","text":"zoom larger"}
+{"id":"zoom-out","text":"shrink smaller"}
+{"id":"print-page","text":"print page"}
+{"id":"find-text","text":"search find"}
+{"id":"undo-edit","text":"undo change"}
+{"id":"redo-edit","text":"redo again"}
+{"id":"rename-item","text":"rename label"}

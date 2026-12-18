@@ -1,0 +1,16 @@
+{"id":"open-file","text":"open file browse folder"}
+{"id":"save-file","text":"save document write disk"}
+{"id":"close-tab","text":"close tab editor"}
+{"id":"new-window","text":"new window empty"}
+{"id":"dark-theme","text":"dark theme night colors"}
+{"id":"zoom-in","text":"zoom in larger bigger font"}
+{"id":"zoom-out","text":"zoom out smaller font"}
+{"id":"print-page","text":"print page paper"}
+{"id":"find-text","text":"find search text word"}
+{"id":"replace-text","text":"replace text swap word"}
+{"id":"undo-edit","text":"undo last change revert"}
+{"id":"redo-edit","text":"redo change again"}
+{"id":"split-view","text":"split view side by side"}
+{"id":"toggle-sidebar","text":"toggle sidebar panel hide show"}
+{"id":"go-to-line","text":"go to line number jump"}
+{"id":"format-code","text":"format code tidy indent"}

@@ -1,0 +1,158 @@
+{
+  "refreshedAt": "2026-11-22T06:00:00.000Z",
+  "projects": [
+    {
+      "name": "gpu-lexer",
+      "repo": "vercel-labs/gpu-lexer",
+      "kind": "model",
+      "category": "code",
+      "description": "Highlights source code in many languages with one small tagging model on WebGPU or CPU.",
+      "homepage": null,
+      "npm": null,
+      "params": 98000,
+      "weightsBytes": 73500,
+      "precision": "int6",
+      "backends": ["webgpu", "cpu"],
+      "training": "PyTorch",
+      "integrates": null,
+      "sources": {
+        "params": "https://raw.githubusercontent.com/vercel-labs/gpu-lexer/main/README.md",
+        "weightsBytes": "https://raw.githubusercontent.com/vercel-labs/gpu-lexer/main/README.md",
+        "precision": "https://raw.githubusercontent.com/vercel-labs/gpu-lexer/main/README.md",
+        "backends": "https://raw.githubusercontent.com/vercel-labs/gpu-lexer/main/README.md",
+        "training": "https://raw.githubusercontent.com/vercel-labs/gpu-lexer/main/README.md"
+      },
+      "added": "2026-11-22",
+      "icon": null,
+      "stats": {
+        "stars": 1240,
+        "createdAt": "2026-09-30T10:12:00Z",
+        "pushedAt": "2026-11-18T08:40:00Z",
+        "archived": false,
+        "license": "MIT",
+        "npmWeeklyDownloads": null
+      }
+    },
+    {
+      "name": "chrono-field",
+      "repo": "example-org/chrono-field",
+      "kind": "integration",
+      "category": "language",
+      "description": "A date input component that fills its value from typed English through gpu-time.",
+      "homepage": "https://chrono-field.example.dev/",
+      "npm": "chrono-field",
+      "params": null,
+      "weightsBytes": null,
+      "precision": null,
+      "backends": ["webgpu", "cpu"],
+      "training": null,
+      "integrates": "arikchakma/gpu-time",
+      "sources": {
+        "backends": "https://www.npmjs.com/package/chrono-field"
+      },
+      "added": "2026-11-22",
+      "icon": null,
+      "stats": {
+        "stars": 38,
+        "createdAt": "2026-10-20T14:00:00Z",
+        "pushedAt": "2026-11-10T09:15:00Z",
+        "archived": false,
+        "license": "MIT",
+        "npmWeeklyDownloads": 410
+      }
+    },
+    {
+      "name": "gpu-time",
+      "repo": "arikchakma/gpu-time",
+      "kind": "model",
+      "category": "language",
+      "description": "Parses English dates, times and recurrence rules into structured values, on CPU or WebGPU.",
+      "homepage": "https://gpu-time.example.dev/",
+      "npm": "gpu-time",
+      "params": 41000,
+      "weightsBytes": 30720,
+      "precision": "int6",
+      "backends": ["webgpu", "cpu"],
+      "training": "PyTorch",
+      "integrates": null,
+      "sources": {
+        "params": "https://raw.githubusercontent.com/arikchakma/gpu-time/main/README.md",
+        "weightsBytes": "https://raw.githubusercontent.com/arikchakma/gpu-time/main/README.md",
+        "precision": "https://raw.githubusercontent.com/arikchakma/gpu-time/main/README.md",
+        "backends": "https://raw.githubusercontent.com/arikchakma/gpu-time/main/package.json",
+        "training": "https://raw.githubusercontent.com/arikchakma/gpu-time/main/README.md"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/arikchakma--gpu-time.svg",
+      "stats": {
+        "stars": 217,
+        "createdAt": "2026-10-02T17:30:00Z",
+        "pushedAt": "2026-11-19T21:05:00Z",
+        "archived": false,
+        "license": "MIT",
+        "npmWeeklyDownloads": 33700
+      }
+    },
+    {
+      "name": "docs-search",
+      "repo": "blorpton/docs-search",
+      "kind": "model",
+      "category": "search",
+      "description": "Ranks documentation pages for a typed query with a small retrieval model on WebGPU.",
+      "homepage": "https://docs-search.example.dev/",
+      "npm": null,
+      "params": 120000,
+      "weightsBytes": 90000,
+      "precision": "int6",
+      "backends": ["webgpu"],
+      "training": "TypeScript",
+      "integrates": null,
+      "sources": {
+        "params": "https://docs-search.example.dev/model",
+        "weightsBytes": "https://docs-search.example.dev/model",
+        "precision": "https://docs-search.example.dev/model",
+        "backends": "https://docs-search.example.dev/model",
+        "training": "https://docs-search.example.dev/model"
+      },
+      "added": "2026-11-22",
+      "icon": null,
+      "stats": {
+        "stars": 12,
+        "createdAt": "2026-11-01T12:00:00Z",
+        "pushedAt": "2026-11-21T12:00:00Z",
+        "archived": false,
+        "license": "Apache-2.0",
+        "npmWeeklyDownloads": null
+      }
+    },
+    {
+      "name": "gpu-utils",
+      "repo": "AnandChowdhary/gpu-utils",
+      "kind": "toolkit",
+      "category": "toolkit",
+      "description": "A monorepo of tiny WebGPU packages with a shared runtime, a shared trainer and a scaffold.",
+      "homepage": "https://gpu-utils.example.dev/",
+      "npm": "@gpu-utils/runtime",
+      "params": null,
+      "weightsBytes": null,
+      "precision": null,
+      "backends": ["webgpu", "cpu"],
+      "training": "PyTorch",
+      "integrates": null,
+      "sources": {
+        "backends": "https://raw.githubusercontent.com/AnandChowdhary/gpu-utils/main/README.md",
+        "training": "https://raw.githubusercontent.com/AnandChowdhary/gpu-utils/main/README.md"
+      },
+      "added": "2026-11-22",
+      "icon": null,
+      "stats": {
+        "stars": 540,
+        "createdAt": "2026-10-11T08:00:00Z",
+        "pushedAt": "2026-11-20T16:45:00Z",
+        "archived": false,
+        "license": "MIT",
+        "npmWeeklyDownloads": 1250
+      }
+    }
+  ]
+}

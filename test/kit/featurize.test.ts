@@ -1,0 +1,271 @@
+import { describe, expect, it } from 'vite-plus/test'
+import { features as f } from '../../src/define.ts'
+import { GpuEngineError } from '../../src/errors.ts'
+import { featurize, lengthBucket, rowLayout, SHAPE_CLASS, shapeClass } from '../../src/kit/featurize.ts'
+import { tokenize } from '../../src/kit/tokenize.ts'
+import type { ModelInput, TokensInput } from '../../src/types.ts'
+
+// Invisible code points, spelled out so no editor or formatter can normalise them away.
+const ACUTE = String.fromCodePoint(0x301)
+const EMOJI_STYLE = String.fromCodePoint(0xfe0f)
+const LONE_HIGH = String.fromCharCode(0xd800)
+const LONE_LOW = String.fromCharCode(0xdc00)
+
+const input = f.tokens({ max: 8, rows: [f.shape(), f.hash({ buckets: 64, k: 2 }), f.flag({ name: 'unit' })] })
+
+/** Rows per token, so a failure shows which token moved. */
+const byToken = (value: ModelInput, definition: TokensInput = input) => {
+  const { count, slots, rows } = featurize(definition, value)
+  return Array.from({ length: count }, (_, t) => Array.from(rows.subarray(t * slots, (t + 1) * slots)))
+}
+
+const letter = (n: number) => String.fromCodePoint(97 + (n % 26))
+
+const thrown = (run: () => unknown) => {
+  try {
+    run()
+  } catch (error) {
+    if (error instanceof GpuEngineError) return error
+    throw error
+  }
+  throw new Error('expected a GpuEngineError')
+}
+
+describe('rowLayout', () => {
+  it('places each row in its own block of slots and embedding rows, in list order', () => {
+    expect(rowLayout(input)).toEqual({
+      slots: 5,
+      rows: 78,
+      blocks: [
+        { feature: { kind: 'shape' }, row: 0, rows: 13, slot: 0, slots: 2 },
+        { feature: { kind: 'hash', buckets: 64, k: 2 }, row: 13, rows: 64, slot: 2, slots: 2 },
+        { feature: { kind: 'flag', name: 'unit' }, row: 77, rows: 1, slot: 4, slots: 1 },
+      ],
+    })
+  })
+
+  it.each<[string, TokensInput, string]>([
+    ['max is zero', { kind: 'tokens', max: 0, rows: [f.shape()] }, 'max is 0'],
+    ['max is fractional', { kind: 'tokens', max: 1.5, rows: [f.shape()] }, 'max is 1.5'],
+    ['rows is empty', { kind: 'tokens', max: 4, rows: [] }, 'rows is empty'],
+    ['buckets is zero', f.tokens({ max: 4, rows: [f.hash({ buckets: 0, k: 1 })] }), 'rows[0].buckets'],
+    ['k is zero', f.tokens({ max: 4, rows: [f.hash({ buckets: 8, k: 0 })] }), 'rows[0].k is 0'],
+    ['k exceeds buckets', f.tokens({ max: 4, rows: [f.hash({ buckets: 2, k: 3 })] }), 'from 1 to 2'],
+    ['k is fractional', f.tokens({ max: 4, rows: [f.hash({ buckets: 8, k: 1.5 })] }), 'rows[0].k is 1.5'],
+    ['a flag name is empty', f.tokens({ max: 4, rows: [f.flag({ name: '' })] }), 'empty flag name'],
+    ['two shape rows', f.tokens({ max: 4, rows: [f.shape(), f.shape()] }), 'more than one shape row'],
+    ['a repeated flag', f.tokens({ max: 4, rows: [f.flag({ name: 'x' }), f.flag({ name: 'x' })] }), "flag 'x' twice"],
+  ])('throws DEFINE_FEATURE_ROW when %s', (_, definition, message) => {
+    const error = thrown(() => rowLayout(definition))
+    expect(error.code).toBe('DEFINE_FEATURE_ROW')
+    expect(error.message).toContain(message)
+    expect(error.diagnostic.fix).toContain('features.tokens')
+  })
+
+  it('throws DEFINE_FEATURE_ROW for a row kind it does not know, such as one read from a weights file', () => {
+    const definition = { kind: 'tokens', max: 4, rows: [{ kind: 'prefix' }] }
+    const error = thrown(() => Reflect.apply(rowLayout, undefined, [definition]))
+    expect(error.code).toBe('DEFINE_FEATURE_ROW')
+    expect(error.message).toContain("rows[0] has the unknown kind 'prefix'")
+  })
+})
+
+describe('featurize golden rows', () => {
+  // These rows are the contract between the trainer and every runtime. Changing one is a format change.
+  it('is fixed for a plain input', () => {
+    expect(byToken('Convert 12 kg to pounds')).toEqual([
+      [2, 11, 69, 26, -1],
+      [5, 9, 55, 74, -1],
+      [0, 9, 68, 69, -1],
+      [0, 9, 49, 16, -1],
+      [0, 11, 31, 42, -1],
+    ])
+  })
+
+  it('is fixed for an input with flags and punctuation', () => {
+    const unit = [false, false, true, false, false, true, false]
+    expect(byToken({ text: 'how many feet in 3 miles?', flags: { unit } })).toEqual([
+      [0, 10, 26, 13, -1],
+      [0, 10, 47, 46, -1],
+      [0, 10, 34, 51, 77],
+      [0, 9, 43, 14, -1],
+      [5, 8, 15, 68, -1],
+      [0, 11, 46, 13, 77],
+      [6, 8, 27, 32, -1],
+    ])
+  })
+
+  it('is fixed for Unicode input', () => {
+    expect(byToken('Ünïcode ÉCOLE 東京')).toEqual([
+      [2, 11, 56, 43, -1],
+      [1, 11, 13, 44, -1],
+      [4, 9, 60, 49, -1],
+    ])
+  })
+})
+
+describe('featurize', () => {
+  it('returns count, slots and an Int32Array of count * slots', () => {
+    const result = featurize(input, 'one two')
+    expect(result.count).toBe(2)
+    expect(result.slots).toBe(5)
+    expect(result.rows).toBeInstanceOf(Int32Array)
+    expect(result.rows.length).toBe(10)
+    expect(featurize(input, '')).toEqual({ count: 0, slots: 5, rows: new Int32Array(0) })
+  })
+
+  it('truncates to max tokens and keeps the rows of the tokens it keeps', () => {
+    const text = 'a b c d e f g h i j k l'
+    const wide = f.tokens({ ...input, max: 20 })
+    expect(featurize(input, text).count).toBe(8)
+    expect(byToken(text)).toEqual(byToken(text, wide).slice(0, 8))
+    expect(featurize(input, 'a b c d e f g h').count).toBe(8)
+    expect(featurize(f.tokens({ ...input, max: 1 }), 'only first').count).toBe(1)
+  })
+
+  it('switches a flag row on only where the flag is true, and leaves -1 elsewhere', () => {
+    const rows = byToken({ text: 'x y z', flags: { unit: [true, false, true] } })
+    expect(rows.map((token) => token[4])).toEqual([77, -1, 77])
+  })
+
+  it('treats a string input and a missing declared flag as off', () => {
+    expect(byToken('x y').map((token) => token[4])).toEqual([-1, -1])
+    expect(byToken({ text: 'x y', flags: {} })).toEqual(byToken('x y'))
+    expect(byToken({ text: 'x y' })).toEqual(byToken('x y'))
+  })
+
+  it('reads only flags the input owns, so a flag named like an Object member stays off', () => {
+    const named = f.tokens({ max: 4, rows: [f.flag({ name: 'constructor' }), f.flag({ name: 'toString' })] })
+    expect(byToken('x y', named)).toEqual([
+      [-1, -1],
+      [-1, -1],
+    ])
+    expect(byToken({ text: 'x y', flags: { toString: [false, true] } }, named)).toEqual([
+      [-1, -1],
+      [-1, 1],
+    ])
+  })
+
+  it('counts flags per token before truncation', () => {
+    const narrow = f.tokens({ ...input, max: 2 })
+    const unit = [false, true, true, true]
+    expect(byToken({ text: 'a b c d', flags: { unit } }, narrow).map((token) => token[4])).toEqual([-1, 77])
+    const error = thrown(() => featurize(narrow, { text: 'a b c d', flags: { unit: [false, true] } }))
+    expect(error.message).toBe("RUN_INPUT_INVALID: flag 'unit' has 2 entries, expected 4 booleans, one per token")
+  })
+
+  it('rejects a flag list with a hole, before or after the cut at max', () => {
+    const narrow = f.tokens({ ...input, max: 1 })
+    for (const hole of [1, 0]) {
+      const unit: boolean[] = []
+      unit[1 - hole] = true
+      unit.length = 2
+      const error = thrown(() => featurize(narrow, { text: 'one two', flags: { unit } }))
+      expect(error.message).toBe("RUN_INPUT_INVALID: flag 'unit' has 2 entries, expected 2 booleans, one per token")
+    }
+    expect(byToken({ text: 'one two', flags: { unit: [true, false] } }, narrow).map((token) => token[4])).toEqual([77])
+  })
+
+  it.each<[string, unknown, string]>([
+    ['a flag list is too short', { text: 'secret words', flags: { unit: [true] } }, '1 entries, expected 2'],
+    ['a flag is not declared', { text: 'secret words', flags: { metric: [true, true] } }, "'metric'"],
+    ['a flag value is not a boolean', { text: 'secret words', flags: { unit: [1, 0] } }, 'expected 2 booleans'],
+    ['a flag is not a list', { text: 'secret words', flags: { unit: 'yes' } }, 'has no list'],
+    ['flags is not an object', { text: 'secret words', flags: [true] }, 'flags is not an object'],
+    ['the input is a number', 42, 'not a string'],
+    ['the input has no text', { flags: {} }, 'not a string'],
+  ])('throws RUN_INPUT_INVALID without the text when %s', (_, value, message) => {
+    const error = thrown(() => Reflect.apply(featurize, undefined, [input, value]))
+    expect(error.code).toBe('RUN_INPUT_INVALID')
+    expect(error.message).toContain(message)
+    expect(error.message).not.toContain('secret')
+  })
+
+  it('gives every token k distinct hashed rows inside its block', () => {
+    const tight = f.tokens({ max: 500, rows: [f.hash({ buckets: 4, k: 3 })] })
+    const words = Array.from({ length: 400 }, (_, i) => `${letter(i)}${letter(Math.floor(i / 26))}q`).join(' ')
+    const rows = byToken(words, tight)
+    expect(rows.length).toBe(400)
+    for (const token of rows) {
+      expect(new Set(token).size).toBe(3)
+      expect(token.every((row) => row >= 0 && row < 4)).toBe(true)
+    }
+    const full = byToken('alpha beta', f.tokens({ max: 4, rows: [f.hash({ buckets: 3, k: 3 })] }))
+    for (const token of full) expect(token.toSorted((a, b) => a - b)).toEqual([0, 1, 2])
+  })
+
+  it('offsets hashed rows by their block and hashes each block alike', () => {
+    const one = f.tokens({ max: 4, rows: [f.hash({ buckets: 32, k: 2 })] })
+    const two = f.tokens({
+      max: 4,
+      rows: [f.flag({ name: 'a' }), f.hash({ buckets: 32, k: 2 }), f.hash({ buckets: 32, k: 2 })],
+    })
+    const [plain = []] = byToken('word', one)
+    const [placed] = byToken('word', two)
+    expect(placed).toEqual([-1, ...plain.map((row) => row + 1), ...plain.map((row) => row + 33)])
+  })
+
+  it('hashes the lowercased NFC spelling, so case and composition do not change hashed rows', () => {
+    const hashOnly = f.tokens({ max: 4, rows: [f.hash({ buckets: 1_024, k: 3 })] })
+    const composed = byToken('café', hashOnly)
+    expect(byToken('CAFÉ', hashOnly)).toEqual(composed)
+    expect(byToken(`Cafe${ACUTE}`, hashOnly)).toEqual(composed)
+    expect(byToken('cafe', hashOnly)).not.toEqual(composed)
+  })
+
+  it('gives the same rows on every call', () => {
+    const text = 'Same rows: 3 times!'
+    expect(featurize(input, text)).toEqual(featurize(input, text))
+    expect(featurize(input, text).count).toBe(tokenize(text).length)
+  })
+})
+
+describe('shape row', () => {
+  it.each([
+    ['word', SHAPE_CLASS.lower],
+    ['NASA', SHAPE_CLASS.upper],
+    ['A', SHAPE_CLASS.upper],
+    ['Hello', SHAPE_CLASS.title],
+    ['Élan', SHAPE_CLASS.title],
+    ['ǅemal', SHAPE_CLASS.title],
+    ['iPhone', SHAPE_CLASS.mixed],
+    ['McDonald', SHAPE_CLASS.mixed],
+    ['東京', SHAPE_CLASS.caseless],
+    ['العربية', SHAPE_CLASS.caseless],
+    [`${ACUTE}a`, SHAPE_CLASS.lower],
+    ['2026', SHAPE_CLASS.digits],
+    ['?', SHAPE_CLASS.punctuation],
+    ['¿', SHAPE_CLASS.punctuation],
+    ['+', SHAPE_CLASS.other],
+    [`❤${EMOJI_STYLE}`, SHAPE_CLASS.other],
+    ['²', SHAPE_CLASS.other],
+    ['', SHAPE_CLASS.other],
+    ['𝐀𝐛', SHAPE_CLASS.title],
+    ['a𝐁', SHAPE_CLASS.mixed],
+    ['xY'.repeat(50), SHAPE_CLASS.mixed],
+    [`a${LONE_HIGH}`, SHAPE_CLASS.lower],
+    [LONE_HIGH, SHAPE_CLASS.other],
+  ])('classes %s as %i', (text, expected) => {
+    expect(shapeClass(text)).toBe(expected)
+  })
+
+  it.each([
+    ['a', 0],
+    ['ab', 1],
+    ['abc', 2],
+    ['abcd', 2],
+    ['abcde', 3],
+    ['abcdefg', 3],
+    ['abcdefgh', 4],
+    ['internationalisation', 4],
+    ['𝒳𝒳', 1],
+    ['', 0],
+    [`a${LONE_HIGH}`, 1],
+    [`${LONE_LOW}a`, 1],
+    ['𝒳'.repeat(7), 3],
+    ['𝒳'.repeat(8), 4],
+    ['東'.repeat(300), 4],
+  ])('puts %s in length bucket %i by code points', (text, bucket) => {
+    expect(lengthBucket(text)).toBe(bucket)
+  })
+})

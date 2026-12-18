@@ -1,0 +1,680 @@
+{
+  "refreshedAt": "2026-11-22T15:29:46.842Z",
+  "projects": [
+    {
+      "name": "gpu-code-spacer",
+      "repo": "MatrixAges/gpu-code-spacer",
+      "kind": "model",
+      "category": "code",
+      "description": "Adds blank lines between logical blocks of code without altering your statements or indentation.",
+      "homepage": "https://matrixages.github.io/gpu-code-spacer/",
+      "npm": "gpu-code-spacer",
+      "params": 12547,
+      "weightsBytes": 50244,
+      "precision": null,
+      "backends": ["webgpu", "wasm"],
+      "training": "ggml",
+      "integrates": null,
+      "sources": {
+        "params": "https://github.com/MatrixAges/gpu-code-spacer/blob/master/models/metadata.json#L6",
+        "weightsBytes": "https://github.com/MatrixAges/gpu-code-spacer/blob/master/models/metadata.json#L7",
+        "backends": "https://github.com/MatrixAges/gpu-code-spacer/blob/master/README.md#L86",
+        "training": "https://github.com/MatrixAges/gpu-code-spacer/blob/master/models/training.json#L2"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/MatrixAges--gpu-code-spacer.svg",
+      "stats": {
+        "archived": false,
+        "createdAt": "2026-09-10T07:51:10Z",
+        "license": "MIT",
+        "npmWeeklyDownloads": 4,
+        "pushedAt": "2026-09-18T10:18:17Z",
+        "stars": 7
+      }
+    },
+    {
+      "name": "gpu-lexer",
+      "repo": "vercel-labs/gpu-lexer",
+      "kind": "model",
+      "category": "code",
+      "description": "Tokenizes source code into syntax-highlighting spans for any language, without a language argument or grammar packs.",
+      "homepage": "https://gpu-lexer.vercel.app/",
+      "npm": "gpu-lexer",
+      "params": 50681,
+      "weightsBytes": 38011,
+      "precision": "int6",
+      "backends": ["webgpu"],
+      "training": "PyTorch",
+      "integrates": null,
+      "sources": {
+        "params": "https://github.com/vercel-labs/gpu-lexer/blob/main/MODEL_CARD.md#L5",
+        "weightsBytes": "https://github.com/vercel-labs/gpu-lexer/blob/main/MODEL_CARD.md#L5",
+        "precision": "https://github.com/vercel-labs/gpu-lexer/blob/main/MODEL_CARD.md#L5",
+        "backends": "https://github.com/vercel-labs/gpu-lexer/blob/main/README.md#L12",
+        "training": "https://github.com/vercel-labs/gpu-lexer/blob/main/README.md#L52"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/vercel-labs--gpu-lexer.png",
+      "stats": {
+        "archived": false,
+        "createdAt": "2026-09-09T15:23:14Z",
+        "license": "MIT",
+        "npmWeeklyDownloads": 18340,
+        "pushedAt": "2026-11-17T12:11:51Z",
+        "stars": 123
+      }
+    },
+    {
+      "name": "gpu-lexer-textarea",
+      "repo": "slorber/gpu-lexer-textarea",
+      "kind": "integration",
+      "category": "code",
+      "description": "Demo of live syntax highlighting inside a plain HTML textarea via OpaqueRange and the CSS Custom Highlight API, with no overlay.",
+      "homepage": "https://gpu-lexer-textarea.netlify.app/",
+      "npm": null,
+      "params": null,
+      "weightsBytes": null,
+      "precision": null,
+      "backends": ["webgpu"],
+      "training": null,
+      "integrates": "vercel-labs/gpu-lexer",
+      "sources": {
+        "backends": "https://github.com/slorber/gpu-lexer-textarea/blob/main/README.md#L22"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/slorber--gpu-lexer-textarea.jpg",
+      "stats": {
+        "archived": false,
+        "createdAt": "2026-09-15T15:04:18Z",
+        "license": "MIT",
+        "npmWeeklyDownloads": null,
+        "pushedAt": "2026-09-15T20:35:34Z",
+        "stars": 24
+      }
+    },
+    {
+      "name": "gpu-md",
+      "repo": "NicoAvanzDev/gpu-md",
+      "kind": "model",
+      "category": "code",
+      "description": "Renders Markdown to HTML by pairing a learned line classifier with a validating JavaScript parser.",
+      "homepage": "https://nicoavanzdev.github.io/gpu-md/",
+      "npm": null,
+      "params": 6539,
+      "weightsBytes": null,
+      "precision": "int8",
+      "backends": ["webgpu", "cpu"],
+      "training": "PyTorch",
+      "integrates": null,
+      "sources": {
+        "params": "https://github.com/NicoAvanzDev/gpu-md/blob/main/README.md#L74",
+        "precision": "https://github.com/NicoAvanzDev/gpu-md/blob/main/README.md#L74",
+        "backends": "https://github.com/NicoAvanzDev/gpu-md/blob/main/README.md#L3",
+        "training": "https://github.com/NicoAvanzDev/gpu-md/blob/main/README.md#L3"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/NicoAvanzDev--gpu-md.svg",
+      "stats": {
+        "archived": false,
+        "createdAt": "2026-09-16T09:32:40Z",
+        "license": "MIT",
+        "npmWeeklyDownloads": null,
+        "pushedAt": "2026-11-04T01:55:22Z",
+        "stars": 0
+      }
+    },
+    {
+      "name": "Tint",
+      "repo": "jlsajfj/gpu-lexer-extension",
+      "kind": "integration",
+      "category": "code",
+      "description": "Chrome extension that automatically syntax-highlights unstyled pre and code blocks on any web page while skipping already-colored code.",
+      "homepage": null,
+      "npm": null,
+      "params": null,
+      "weightsBytes": null,
+      "precision": null,
+      "backends": ["webgpu"],
+      "training": null,
+      "integrates": "vercel-labs/gpu-lexer",
+      "sources": {
+        "backends": "https://github.com/jlsajfj/gpu-lexer-extension/blob/main/README.md#L15"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/jlsajfj--gpu-lexer-extension.jpg",
+      "stats": {
+        "archived": false,
+        "createdAt": "2026-09-10T03:51:31Z",
+        "license": null,
+        "npmWeeklyDownloads": null,
+        "pushedAt": "2026-09-10T17:55:20Z",
+        "stars": 0
+      }
+    },
+    {
+      "name": "tint-lexer",
+      "repo": "jlucaso1/tint-lexer",
+      "kind": "model",
+      "category": "code",
+      "description": "Syntax-highlights source code in the browser, Node.js, or SSR with an embedded WebAssembly tokenizer and synchronous CPU fallback.",
+      "homepage": "https://jlucaso1.github.io/tint-lexer/",
+      "npm": null,
+      "params": 12871,
+      "weightsBytes": null,
+      "precision": "int4",
+      "backends": ["webgpu", "wasm"],
+      "training": "Burn",
+      "integrates": null,
+      "sources": {
+        "params": "https://github.com/jlucaso1/tint-lexer/blob/main/README.md#L5",
+        "precision": "https://github.com/jlucaso1/tint-lexer/blob/main/README.md#L5",
+        "backends": "https://github.com/jlucaso1/tint-lexer/blob/main/README.md#L131",
+        "training": "https://github.com/jlucaso1/tint-lexer/blob/main/crates/tint-cli/src/training.rs#L4"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/jlucaso1--tint-lexer.jpg",
+      "stats": {
+        "archived": false,
+        "createdAt": "2026-09-10T20:37:52Z",
+        "license": null,
+        "npmWeeklyDownloads": null,
+        "pushedAt": "2026-09-11T01:25:50Z",
+        "stars": 0
+      }
+    },
+    {
+      "name": "tiptap-code-block-gpu-lexer",
+      "repo": "nuskey8/tiptap-code-block-gpu-lexer",
+      "kind": "integration",
+      "category": "code",
+      "description": "Drop-in Tiptap 3 CodeBlock extension that adds syntax highlighting while keeping standard commands, shortcuts, and paste handling.",
+      "homepage": "https://nuskey8.github.io/tiptap-code-block-gpu-lexer/",
+      "npm": "tiptap-code-block-gpu-lexer",
+      "params": null,
+      "weightsBytes": null,
+      "precision": null,
+      "backends": ["webgpu"],
+      "training": null,
+      "integrates": "vercel-labs/gpu-lexer",
+      "sources": {
+        "backends": "https://github.com/nuskey8/tiptap-code-block-gpu-lexer/blob/main/README.md#L12"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/nuskey8--tiptap-code-block-gpu-lexer.png",
+      "stats": {
+        "archived": false,
+        "createdAt": "2026-10-01T13:57:24Z",
+        "license": "MIT",
+        "npmWeeklyDownloads": 6,
+        "pushedAt": "2026-10-01T14:01:13Z",
+        "stars": 0
+      }
+    },
+    {
+      "name": "Universal GitHub Highlighting",
+      "repo": "HerringtonDarkholme/github-gpu-highlighting",
+      "kind": "integration",
+      "category": "code",
+      "description": "Chrome extension that automatically syntax-highlights files, PR diffs, and code blocks that GitHub leaves uncolored.",
+      "homepage": null,
+      "npm": null,
+      "params": null,
+      "weightsBytes": null,
+      "precision": null,
+      "backends": ["webgpu"],
+      "training": null,
+      "integrates": "vercel-labs/gpu-lexer",
+      "sources": {
+        "backends": "https://github.com/HerringtonDarkholme/github-gpu-highlighting/blob/main/README.md#L27"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/HerringtonDarkholme--github-gpu-highlighting.jpg",
+      "stats": {
+        "archived": false,
+        "createdAt": "2026-10-17T16:18:30Z",
+        "license": "MIT",
+        "npmWeeklyDownloads": null,
+        "pushedAt": "2026-10-17T23:45:23Z",
+        "stars": 3
+      }
+    },
+    {
+      "name": "gpu-cron",
+      "repo": "jlsajfj/gpu-cron",
+      "kind": "model",
+      "category": "language",
+      "description": "Turns English schedule phrases into valid cron expressions and upcoming run times using grammar-constrained decoding.",
+      "homepage": null,
+      "npm": "gpu-cron",
+      "params": 45376,
+      "weightsBytes": null,
+      "precision": "int8",
+      "backends": ["webgpu"],
+      "training": "PyTorch",
+      "integrates": null,
+      "sources": {
+        "params": "https://github.com/jlsajfj/gpu-cron/blob/main/README.md#L31",
+        "precision": "https://github.com/jlsajfj/gpu-cron/blob/main/README.md#L303",
+        "backends": "https://github.com/jlsajfj/gpu-cron/blob/main/README.md#L50",
+        "training": "https://github.com/jlsajfj/gpu-cron/blob/main/train/model.py#L12"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/jlsajfj--gpu-cron.jpg",
+      "stats": {
+        "archived": false,
+        "createdAt": "2026-09-12T17:07:07Z",
+        "license": "MIT",
+        "npmWeeklyDownloads": 1766,
+        "pushedAt": "2026-09-16T02:36:20Z",
+        "stars": 2
+      }
+    },
+    {
+      "name": "gpu-cron",
+      "repo": "manuschillerdev/gpu-cron",
+      "kind": "model",
+      "category": "language",
+      "description": "Turns English recurring schedules into typed calendar rules, five-field cron expressions, and timezone-aware upcoming occurrences.",
+      "homepage": "https://gpu-cron.vercel.app/",
+      "npm": null,
+      "params": 35783,
+      "weightsBytes": 26838,
+      "precision": "int6",
+      "backends": ["webgpu"],
+      "training": "MLX",
+      "integrates": null,
+      "sources": {
+        "params": "https://github.com/manuschillerdev/gpu-cron/blob/main/MODEL_CARD.md#L5",
+        "weightsBytes": "https://github.com/manuschillerdev/gpu-cron/blob/main/MODEL_CARD.md#L35",
+        "precision": "https://github.com/manuschillerdev/gpu-cron/blob/main/MODEL_CARD.md#L17",
+        "backends": "https://github.com/manuschillerdev/gpu-cron/blob/main/README.md#L68",
+        "training": "https://github.com/manuschillerdev/gpu-cron/blob/main/MODEL_CARD.md#L5"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/manuschillerdev--gpu-cron.png",
+      "stats": {
+        "archived": false,
+        "createdAt": "2026-09-12T10:42:56Z",
+        "license": "MIT",
+        "npmWeeklyDownloads": null,
+        "pushedAt": "2026-09-12T15:57:08Z",
+        "stars": 19
+      }
+    },
+    {
+      "name": "gpu-postal",
+      "repo": "f0rr0/gpu-postal",
+      "kind": "model",
+      "category": "language",
+      "description": "Splits full, partial, or shuffled US addresses into labeled fields with character offsets for forms and text highlighting.",
+      "homepage": null,
+      "npm": "gpu-postal",
+      "params": 154446,
+      "weightsBytes": null,
+      "precision": "int5",
+      "backends": ["webgpu"],
+      "training": "PyTorch",
+      "integrates": null,
+      "sources": {
+        "params": "https://github.com/f0rr0/gpu-postal/blob/main/README.md#L54",
+        "precision": "https://github.com/f0rr0/gpu-postal/blob/main/MODEL_CARD.md#L12",
+        "backends": "https://github.com/f0rr0/gpu-postal/blob/main/README.md#L34",
+        "training": "https://github.com/f0rr0/gpu-postal/blob/main/MODEL_CARD.md#L16"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/f0rr0--gpu-postal.jpg",
+      "stats": {
+        "archived": false,
+        "createdAt": "2026-09-14T19:46:45Z",
+        "license": "MIT",
+        "npmWeeklyDownloads": 8,
+        "pushedAt": "2026-09-17T19:10:33Z",
+        "stars": 2
+      }
+    },
+    {
+      "name": "gpu-sankhya",
+      "repo": "athrvk/gpu-sankhya",
+      "kind": "model",
+      "category": "language",
+      "description": "Parses Indian number and currency shorthand like \"sava lakh\" across Latin, Devanagari, and Gujarati scripts into numeric values.",
+      "homepage": "https://athrvk.github.io/gpu-sankhya/",
+      "npm": "gpu-sankhya",
+      "params": 40503,
+      "weightsBytes": null,
+      "precision": "int8",
+      "backends": ["webgpu", "cpu"],
+      "training": "PyTorch",
+      "integrates": null,
+      "sources": {
+        "params": "https://github.com/athrvk/gpu-sankhya/blob/master/README.md#L273",
+        "precision": "https://github.com/athrvk/gpu-sankhya/blob/master/README.md#L26",
+        "backends": "https://github.com/athrvk/gpu-sankhya/blob/master/README.md#L98",
+        "training": "https://github.com/athrvk/gpu-sankhya/blob/master/python/sankhya/train.py#L12"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/athrvk--gpu-sankhya.png",
+      "stats": {
+        "archived": false,
+        "createdAt": "2026-09-16T11:20:55Z",
+        "license": "MIT",
+        "npmWeeklyDownloads": 4,
+        "pushedAt": "2026-09-21T20:11:48Z",
+        "stars": 0
+      }
+    },
+    {
+      "name": "gpu-time",
+      "repo": "arikchakma/gpu-time",
+      "kind": "model",
+      "category": "language",
+      "description": "Parses English date and time phrases into timezone-aware occurrences, RFC 5545 recurrence rules, and matched text spans.",
+      "homepage": "https://gpu-time.arikko.dev/",
+      "npm": "gpu-time",
+      "params": 38745,
+      "weightsBytes": 29059,
+      "precision": "int6",
+      "backends": ["webgpu", "cpu"],
+      "training": "PyTorch",
+      "integrates": null,
+      "sources": {
+        "params": "https://github.com/arikchakma/gpu-time/blob/main/MODEL_CARD.md#L7",
+        "weightsBytes": "https://github.com/arikchakma/gpu-time/blob/main/packages/training/active/export-report.json#L543",
+        "precision": "https://github.com/arikchakma/gpu-time/blob/main/MODEL_CARD.md#L7",
+        "backends": "https://github.com/arikchakma/gpu-time/blob/main/README.md#L3",
+        "training": "https://github.com/arikchakma/gpu-time/blob/main/README.md#L72"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/arikchakma--gpu-time.svg",
+      "stats": {
+        "archived": false,
+        "createdAt": "2026-09-11T08:13:01Z",
+        "license": "MIT",
+        "npmWeeklyDownloads": 33708,
+        "pushedAt": "2026-09-27T16:19:24Z",
+        "stars": 217
+      }
+    },
+    {
+      "name": "gpu-utils",
+      "repo": "AnandChowdhary/gpu-utils",
+      "kind": "model",
+      "category": "language",
+      "description": "Six browser models for parsing citations, emails, logs, and pasted text, plus turning plain text into Tailwind classes or table views.",
+      "homepage": null,
+      "npm": null,
+      "params": null,
+      "weightsBytes": null,
+      "precision": "int6",
+      "backends": ["webgpu", "cpu"],
+      "training": "PyTorch",
+      "integrates": null,
+      "sources": {
+        "precision": "https://github.com/AnandChowdhary/gpu-utils/blob/main/packages/gpu-view/MODEL_CARD.md#L26",
+        "backends": "https://github.com/AnandChowdhary/gpu-utils/blob/main/packages/gpu-cite/MODEL_CARD.md#L26",
+        "training": "https://github.com/AnandChowdhary/gpu-utils/blob/main/tooling/python/pyproject.toml#L6"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/AnandChowdhary--gpu-utils.jpg",
+      "stats": {
+        "archived": false,
+        "createdAt": "2026-09-17T11:09:54Z",
+        "license": "MIT",
+        "npmWeeklyDownloads": null,
+        "pushedAt": "2026-10-29T21:53:57Z",
+        "stars": 13
+      }
+    },
+    {
+      "name": "TinySarf",
+      "repo": "AhmedAbdel-Aal/tinySarf",
+      "kind": "model",
+      "category": "language",
+      "description": "Splits Modern Standard Arabic words into morphemes, roots, patterns, and part-of-speech tags with top-k alternatives.",
+      "homepage": "https://tinysarf-lab.ahmedabdouuu.chatgpt.site/",
+      "npm": null,
+      "params": 245063,
+      "weightsBytes": 245144,
+      "precision": "int8",
+      "backends": ["webgpu", "cpu"],
+      "training": "PyTorch",
+      "integrates": null,
+      "sources": {
+        "params": "https://github.com/AhmedAbdel-Aal/tinySarf/blob/main/MODEL_CARD.md#L10",
+        "weightsBytes": "https://github.com/AhmedAbdel-Aal/tinySarf/blob/main/MODEL_CARD.md#L11",
+        "precision": "https://github.com/AhmedAbdel-Aal/tinySarf/blob/main/MODEL_CARD.md#L11",
+        "backends": "https://github.com/AhmedAbdel-Aal/tinySarf/blob/main/README.md#L9",
+        "training": "https://github.com/AhmedAbdel-Aal/tinySarf/blob/main/MODEL_CARD.md#L61"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/AhmedAbdel-Aal--tinySarf.jpg",
+      "stats": {
+        "archived": false,
+        "createdAt": "2026-09-11T20:49:41Z",
+        "license": "NOASSERTION",
+        "npmWeeklyDownloads": null,
+        "pushedAt": "2026-09-13T22:53:15Z",
+        "stars": 3
+      }
+    },
+    {
+      "name": "gpu-icons-search",
+      "repo": "antfu/gpu-icons-search",
+      "kind": "model",
+      "category": "search",
+      "description": "Expands icon search queries into related icon names and fixes typos so your text matcher can find icons by meaning.",
+      "homepage": null,
+      "npm": "gpu-icons-search",
+      "params": 1033378,
+      "weightsBytes": 960672,
+      "precision": "int6",
+      "backends": ["webgpu"],
+      "training": "PyTorch",
+      "integrates": null,
+      "sources": {
+        "params": "https://github.com/antfu/gpu-icons-search/blob/main/MODEL_CARD.md#L11",
+        "weightsBytes": "https://github.com/antfu/gpu-icons-search/blob/main/MODEL_CARD.md#L68",
+        "precision": "https://github.com/antfu/gpu-icons-search/blob/main/MODEL_CARD.md#L11",
+        "backends": "https://github.com/antfu/gpu-icons-search/blob/main/MODEL_CARD.md#L18",
+        "training": "https://github.com/antfu/gpu-icons-search/blob/main/MODEL_CARD.md#L31"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/antfu--gpu-icons-search.jpg",
+      "stats": {
+        "archived": false,
+        "createdAt": "2026-11-20T07:41:12Z",
+        "license": "MIT",
+        "npmWeeklyDownloads": 464,
+        "pushedAt": "2026-11-21T20:47:48Z",
+        "stars": 5
+      }
+    },
+    {
+      "name": "gpu-query",
+      "repo": "safzanpirani/gpu-query",
+      "kind": "model",
+      "category": "search",
+      "description": "Turns natural-language queries in an app search bar into structured filters over your own schema, handling aliases, plurals, and typos.",
+      "homepage": "https://gpu-query.vercel.app/",
+      "npm": null,
+      "params": 29597,
+      "weightsBytes": null,
+      "precision": "int6",
+      "backends": ["webgpu", "cpu"],
+      "training": "PyTorch",
+      "integrates": null,
+      "sources": {
+        "params": "https://github.com/safzanpirani/gpu-query/blob/main/README.md#L3",
+        "precision": "https://github.com/safzanpirani/gpu-query/blob/main/README.md#L45",
+        "backends": "https://github.com/safzanpirani/gpu-query/blob/main/README.md#L45",
+        "training": "https://github.com/safzanpirani/gpu-query/blob/main/spike/train.py#L23"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/safzanpirani--gpu-query.png",
+      "stats": {
+        "archived": false,
+        "createdAt": "2026-09-11T21:43:44Z",
+        "license": "MIT",
+        "npmWeeklyDownloads": null,
+        "pushedAt": "2026-10-25T15:04:32Z",
+        "stars": 13
+      }
+    },
+    {
+      "name": "gpu-search",
+      "repo": "maxffarrell/gpu-search",
+      "kind": "model",
+      "category": "search",
+      "description": "Searches command palettes, menus, and settings with typo-tolerant matching plus experimental model suggestions for missed queries.",
+      "homepage": "https://gpu-search.vercel.app/",
+      "npm": null,
+      "params": null,
+      "weightsBytes": 32768,
+      "precision": "int8",
+      "backends": ["cpu"],
+      "training": "MLX",
+      "integrates": null,
+      "sources": {
+        "weightsBytes": "https://github.com/maxffarrell/gpu-search/blob/main/docs/model-card.md#L3",
+        "precision": "https://github.com/maxffarrell/gpu-search/blob/main/docs/model-card.md#L3",
+        "backends": "https://github.com/maxffarrell/gpu-search/blob/main/docs/model-card.md#L17",
+        "training": "https://github.com/maxffarrell/gpu-search/blob/main/docs/model-card.md#L33"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/maxffarrell--gpu-search.svg",
+      "stats": {
+        "archived": false,
+        "createdAt": "2026-09-12T20:48:31Z",
+        "license": "MIT",
+        "npmWeeklyDownloads": null,
+        "pushedAt": "2026-11-16T02:13:54Z",
+        "stars": 0
+      }
+    },
+    {
+      "name": "gpu-doodle",
+      "repo": "sorrycc/gpu-doodle",
+      "kind": "model",
+      "category": "vision",
+      "description": "Classifies hand-drawn pen strokes live as you sketch, ranking guesses across 100 Quick Draw categories.",
+      "homepage": "https://sorrycc.github.io/gpu-doodle/",
+      "npm": null,
+      "params": 32292,
+      "weightsBytes": 24219,
+      "precision": "int6",
+      "backends": ["webgpu", "cpu"],
+      "training": "PyTorch",
+      "integrates": null,
+      "sources": {
+        "params": "https://github.com/sorrycc/gpu-doodle/blob/main/MODEL_CARD.md#L5",
+        "weightsBytes": "https://github.com/sorrycc/gpu-doodle/blob/main/packages/training/active/export-report.json#L121",
+        "precision": "https://github.com/sorrycc/gpu-doodle/blob/main/MODEL_CARD.md#L5",
+        "backends": "https://github.com/sorrycc/gpu-doodle/blob/main/README.md#L62",
+        "training": "https://github.com/sorrycc/gpu-doodle/blob/main/README.md#L67"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/sorrycc--gpu-doodle.svg",
+      "stats": {
+        "archived": false,
+        "createdAt": "2026-09-13T13:36:12Z",
+        "license": "MIT",
+        "npmWeeklyDownloads": null,
+        "pushedAt": "2026-09-14T03:19:58Z",
+        "stars": 2
+      }
+    },
+    {
+      "name": "gpu-font",
+      "repo": "dy/gpu-font",
+      "kind": "model",
+      "category": "vision",
+      "description": "Matches cropped text from a screenshot or image to font families, weights, and styles across Google Fonts and seven other catalogs.",
+      "homepage": "https://dy.github.io/gpu-font/",
+      "npm": "gpu-font",
+      "params": null,
+      "weightsBytes": null,
+      "precision": "int6",
+      "backends": ["webgpu", "cpu"],
+      "training": "PyTorch",
+      "integrates": null,
+      "sources": {
+        "precision": "https://github.com/dy/gpu-font/blob/main/README.md#L144",
+        "backends": "https://github.com/dy/gpu-font/blob/main/README.md#L9",
+        "training": "https://github.com/dy/gpu-font/blob/main/development.md#L25"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/dy--gpu-font.svg",
+      "stats": {
+        "archived": false,
+        "createdAt": "2026-09-22T16:34:57Z",
+        "license": "MIT",
+        "npmWeeklyDownloads": 155,
+        "pushedAt": "2026-11-02T19:20:35Z",
+        "stars": 8
+      }
+    },
+    {
+      "name": "gpu-color",
+      "repo": "arihantbansal/gpu-color",
+      "kind": "model",
+      "category": "design",
+      "description": "Converts free-text color descriptions like \"dusty rose\" into hex codes, while standard CSS colors use the browser parser.",
+      "homepage": "https://arihantbansal.com/gpu-color/",
+      "npm": null,
+      "params": null,
+      "weightsBytes": 42499,
+      "precision": "int8",
+      "backends": ["webgpu", "cpu"],
+      "training": "PyTorch",
+      "integrates": null,
+      "sources": {
+        "weightsBytes": "https://github.com/arihantbansal/gpu-color/blob/main/web/public/color/model.json",
+        "precision": "https://github.com/arihantbansal/gpu-color/blob/main/web/public/color/model.json",
+        "backends": "https://github.com/arihantbansal/gpu-color/blob/main/README.md#L11",
+        "training": "https://github.com/arihantbansal/gpu-color/blob/main/training/pyproject.toml#L9"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/arihantbansal--gpu-color.jpg",
+      "stats": {
+        "archived": false,
+        "createdAt": "2026-09-19T18:31:50Z",
+        "license": "MIT",
+        "npmWeeklyDownloads": null,
+        "pushedAt": "2026-09-19T19:17:05Z",
+        "stars": 4
+      }
+    },
+    {
+      "name": "neural-flexbox",
+      "repo": "aaronvanston/neural-flexbox",
+      "kind": "model",
+      "category": "design",
+      "description": "Predicts item positions and widths for a single CSS flexbox row and compares them side by side with Chromium's layout.",
+      "homepage": "https://aaronvanston.github.io/neural-flexbox/",
+      "npm": null,
+      "params": 36354,
+      "weightsBytes": 39840,
+      "precision": "int8",
+      "backends": ["cpu"],
+      "training": "PyTorch",
+      "integrates": null,
+      "sources": {
+        "params": "https://github.com/aaronvanston/neural-flexbox/blob/main/MODEL_CARD.md#L6",
+        "weightsBytes": "https://github.com/aaronvanston/neural-flexbox/blob/main/MODEL_CARD.md#L8",
+        "precision": "https://github.com/aaronvanston/neural-flexbox/blob/main/MODEL_CARD.md#L6",
+        "backends": "https://github.com/aaronvanston/neural-flexbox/blob/main/README.md#L103",
+        "training": "https://github.com/aaronvanston/neural-flexbox/blob/main/README.md#L76"
+      },
+      "added": "2026-11-22",
+      "icon": "icons/aaronvanston--neural-flexbox.svg",
+      "stats": {
+        "archived": false,
+        "createdAt": "2026-09-11T23:27:19Z",
+        "license": "MIT",
+        "npmWeeklyDownloads": null,
+        "pushedAt": "2026-09-11T23:31:57Z",
+        "stars": 12
+      }
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+name: docs
+
+# gpu-engine.dev, the site in docs/, deploys on every push to main. workflow_dispatch deploys another ref by hand.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A deploy finishes before the next one starts, so the latest push always wins.
+concurrency:
+  group: docs-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # vars.RUNS_ON picks the self-hosted runners when set; see ci.yml
+    runs-on: ${{ fromJSON(vars.RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://gpu-engine.dev
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm install --frozen-lockfile
+      # Writes the reference pages and the playground's example copies, then builds the Worker and its wrangler.json
+      - run: pnpm build
+      # The CMS editor sessions, Auth and Comments tables, from docs/server/databases/default/migrations, which the build
+      # copies next to the Worker's config
+      - run: pnpm exec wrangler d1 migrations apply gpu-engine-docs --remote --config .output/server/wrangler.json
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - run: pnpm exec wrangler deploy --config .output/server/wrangler.json
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

@@ -1,0 +1,17 @@
+// The Worker that serves gpu-engine.dev. `pnpm build` merges this file into .output/server/wrangler.json with `main`,
+// the assets and the D1 binding filled in, and .github/workflows/docs.yml deploys that file.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gpu-engine-docs",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  // A deploy creates the DNS records and certificates of both hostnames. server/middleware/www.ts sends www to the apex.
+  "routes": [
+    { "pattern": "gpu-engine.dev", "custom_domain": true },
+    { "pattern": "www.gpu-engine.dev", "custom_domain": true }
+  ],
+  // Cloudflare serves a prerendered page without running the Worker, so the www redirect would never see it. Pages run
+  // the Worker first; the hashed build files under /_nuxt/ stay on the asset path.
+  "assets": { "run_worker_first": ["/*", "!/_nuxt/*"] }
+}

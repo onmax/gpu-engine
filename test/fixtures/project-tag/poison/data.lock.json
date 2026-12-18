@@ -1,0 +1,48 @@
+{
+  "train": {
+    "files": {
+      "data/train/main.jsonl": {
+        "sha256": "9083bbf2fa09d1702e5f191241e3d9f98691a26c800acc7181407f6649624366",
+        "examples": 48
+      }
+    }
+  },
+  "dev": {
+    "files": {
+      "data/dev/main.jsonl": {
+        "sha256": "3621b17b8aa55c1263b80685aa17d80f97dc94a5321b4f5b2a07f0ae74ba0e89",
+        "examples": 16
+      }
+    }
+  },
+  "test": {
+    "files": {
+      "data/test/main.jsonl": {
+        "sha256": "c8ab7551df80277579273c075b8328c03fc976b8fc6b22f0d4f35761608bef53",
+        "examples": 16
+      }
+    },
+    "fingerprints": {
+      "inputs": [
+        "179e4d8698b251a5",
+        "214c37de49020945",
+        "2aa60190c2f6da47",
+        "2f53214147e10dc3",
+        "528992f5a400cd28",
+        "534cf5d610365d25",
+        "71bf51416d0c2227",
+        "8eab22e358804950",
+        "9480a6a0237bf990",
+        "9839af2c91d86203",
+        "a88bfd9f63549e7e",
+        "b0bcd17c60e7daf3",
+        "b7b6a160fcadfb24",
+        "c6ac8d2dae8285b2",
+        "e32b501791488b6c",
+        "fd244c185a345d21"
+      ],
+      "groups": ["6b8cd94ae39596b4", "a6aa908191920e45"],
+      "vocabulary": ["26079e41910bcde0", "3fa987493ca3ccfc", "ba5f015bda4c06b9", "e420eb81d1179e1d"]
+    }
+  }
+}

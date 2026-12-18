@@ -1,0 +1,300 @@
+{"input":"let me presently retitle file","gold":["rename-file"],"group":"test-let","vocab":["presently"]}
+{"input":"let me presently close tab","gold":["close-tab"],"group":"test-let","vocab":["presently"]}
+{"input":"dismiss tab kindly thanks","gold":["close-tab"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"would you toggle night themme kindly","gold":["dark-mode"],"group":"test-would","vocab":["kindly"]}
+{"input":"let me kindly discard comment","gold":["delete-comment"],"group":"test-let","vocab":["kindly"]}
+{"input":"delete note kindly thanks","gold":["delete-comment"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"would you insert picture kindly","gold":["insert-image"],"group":"test-would","vocab":["kindly"]}
+{"input":"would you jump forawrd instantly","gold":["go-forward"],"group":"test-would","vocab":["instantly"]}
+{"input":"strong text kindly thanks","gold":["bold"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"cut sellection presently thanks","gold":["cut"],"group":"test-thanks","vocab":["presently"]}
+{"input":"launch file presently thanks","gold":["open-file"],"group":"test-thanks","vocab":["presently"]}
+{"input":"let me instantly arrange descending","gold":["sort-descending"],"group":"test-let","vocab":["instantly"]}
+{"input":"would you insert image instantly","gold":["insert-image"],"group":"test-would","vocab":["instantly"]}
+{"input":"save everyting instantly thanks","gold":["save-all"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"would you toggle sidebar presently","gold":["sidebar"],"group":"test-would","vocab":["presently"]}
+{"input":"let me kindly delete file","gold":["delete-file"],"group":"test-let","vocab":["kindly"]}
+{"input":"would you zoom out presently","gold":["zoom-out"],"group":"test-would","vocab":["presently"]}
+{"input":"visitde show instantly thanks","gold":["show-history"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"let me instantly toggle dark mode","gold":["dark-mode"],"group":"test-let","vocab":["instantly"]}
+{"input":"let me presently close pane","gold":["close-window"],"group":"test-let","vocab":["presently"]}
+{"input":"would you highlight all presently","gold":["select-all"],"group":"test-would","vocab":["presently"]}
+{"input":"would you open preferences kindly","gold":["open-settings"],"group":"test-would","vocab":["kindly"]}
+{"input":"would you shut tab kindly","gold":["close-tab"],"group":"test-would","vocab":["kindly"]}
+{"input":"shut tab presently thanks","gold":["close-tab"],"group":"test-thanks","vocab":["presently"]}
+{"input":"let me presently insert table","gold":["insert-table"],"group":"test-let","vocab":["presently"]}
+{"input":"italic text presently thanks","gold":["italic"],"group":"test-thanks","vocab":["presently"]}
+{"input":"string replace kindly thanks","gold":["replace"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"would you grid place kindly","gold":["insert-table"],"group":"test-would","vocab":["kindly"]}
+{"input":"let me kindly url insert","gold":["insert-link"],"group":"test-let","vocab":["kindly"]}
+{"input":"docmuent new instantly thanks","gold":["new-document"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"would you retitle file kindly","gold":["rename-file"],"group":"test-would","vocab":["kindly"]}
+{"input":"would you string underline kindly","gold":["underline"],"group":"test-would","vocab":["kindly"]}
+{"input":"mute volume kindly thanks","gold":["mute-sound"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"delete remark instantly thanks","gold":["delete-comment"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"let me instantly settings launch","gold":["open-settings"],"group":"test-let","vocab":["instantly"]}
+{"input":"would you copy selection presently","gold":["copy"],"group":"test-would","vocab":["presently"]}
+{"input":"let me presently view timeline","gold":["show-history"],"group":"test-let","vocab":["presently"]}
+{"input":"print page instantly thanks","gold":["print-page"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"would you row to jump presently","gold":["go-to-line"],"group":"test-would","vocab":["presently"]}
+{"input":"comment disccard instantly thanks","gold":["delete-comment"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"jump forward instantly thanks","gold":["go-forward"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"let me instantly mute audio","gold":["mute-sound"],"group":"test-let","vocab":["instantly"]}
+{"input":"would you see downloads presently","gold":["show-downloads"],"group":"test-would","vocab":["presently"]}
+{"input":"would you duplicate file instantly","gold":["duplicate-file"],"group":"test-would","vocab":["instantly"]}
+{"input":"would you file move instantly","gold":["move-file"],"group":"test-would","vocab":["instantly"]}
+{"input":"would you output as pdf instantly","gold":["export-pdf"],"group":"test-would","vocab":["instantly"]}
+{"input":"would you reset zoom instantly","gold":["reset-zoom"],"group":"test-would","vocab":["instantly"]}
+{"input":"redo kindly thanks","gold":["redo"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"cut selected instantly thanks","gold":["cut"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"let me presently open recent","gold":["open-recent"],"group":"test-let","vocab":["presently"]}
+{"input":"would you go onward kindly","gold":["go-forward"],"group":"test-would","vocab":["kindly"]}
+{"input":"would you scheme dim on turn presently","gold":["dark-mode"],"group":"test-would","vocab":["presently"]}
+{"input":"publish url presently thanks","gold":["share-link"],"group":"test-thanks","vocab":["presently"]}
+{"input":"let me kindly redo","gold":["redo"],"group":"test-let","vocab":["kindly"]}
+{"input":"would you show visited presently","gold":["show-history"],"group":"test-would","vocab":["presently"]}
+{"input":"would you size tyeface shrink presently","gold":["font-smaller"],"group":"test-would","vocab":["presently"]}
+{"input":"rerun page instantly thanks","gold":["reload-page"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"would you make folder presently","gold":["new-folder"],"group":"test-would","vocab":["presently"]}
+{"input":"would you import spreadsheet instantly","gold":["import-data"],"group":"test-would","vocab":["instantly"]}
+{"input":"delete file presently thanks","gold":["delete-file"],"group":"test-thanks","vocab":["presently"]}
+{"input":"would you new dir kindly","gold":["new-folder"],"group":"test-would","vocab":["kindly"]}
+{"input":"let me instantly clear timeline","gold":["clear-history"],"group":"test-let","vocab":["instantly"]}
+{"input":"would you toggle spell check instantly","gold":["spell-check"],"group":"test-would","vocab":["instantly"]}
+{"input":"let me instantly maximize","gold":["full-screen"],"group":"test-let","vocab":["instantly"]}
+{"input":"would you toggle full monitor presently","gold":["full-screen"],"group":"test-would","vocab":["presently"]}
+{"input":"would you rename file presently","gold":["rename-file"],"group":"test-would","vocab":["presently"]}
+{"input":"would you delete remark instantly","gold":["delete-comment"],"group":"test-would","vocab":["instantly"]}
+{"input":"let me presently start dir","gold":["new-folder"],"group":"test-let","vocab":["presently"]}
+{"input":"would you go to line presently","gold":["go-to-line"],"group":"test-would","vocab":["presently"]}
+{"input":"let me kindly go to line","gold":["go-to-line"],"group":"test-let","vocab":["kindly"]}
+{"input":"let me kindly print site","gold":["print-page"],"group":"test-let","vocab":["kindly"]}
+{"input":"let me instantly shhare link","gold":["share-link"],"group":"test-let","vocab":["instantly"]}
+{"input":"let me kindly shhare link","gold":["share-link"],"group":"test-let","vocab":["kindly"]}
+{"input":"let me kindly open config","gold":["open-settings"],"group":"test-let","vocab":["kindly"]}
+{"input":"let me kindly duplicate file","gold":["duplicate-file"],"group":"test-let","vocab":["kindly"]}
+{"input":"let me presently keep dratf","gold":["save-document"],"group":"test-let","vocab":["presently"]}
+{"input":"close every one kindly thanks","gold":["close-all"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"would you open recent kindly","gold":["open-recent"],"group":"test-would","vocab":["kindly"]}
+{"input":"underline text instantly thanks","gold":["underline"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"window new instantly thanks","gold":["new-window"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"select all instantly thanks","gold":["select-all"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"would you enable sidebar instantly","gold":["sidebar"],"group":"test-would","vocab":["instantly"]}
+{"input":"would you delete comment presently","gold":["delete-comment"],"group":"test-would","vocab":["presently"]}
+{"input":"let me kindly file rename","gold":["rename-file"],"group":"test-let","vocab":["kindly"]}
+{"input":"let me instantly deete file","gold":["delete-file"],"group":"test-let","vocab":["instantly"]}
+{"input":"records import kindly thanks","gold":["import-data"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"turn on dark scheme kindly thanks","gold":["dark-mode"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"default zoom kindly thanks","gold":["reset-zoom"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"let me kindly bring records","gold":["import-data"],"group":"test-let","vocab":["kindly"]}
+{"input":"tab dismiss presently thanks","gold":["close-tab"],"group":"test-thanks","vocab":["presently"]}
+{"input":"swap text instantly thanks","gold":["replace"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"would you underline words instantly","gold":["underline"],"group":"test-would","vocab":["instantly"]}
+{"input":"would you in zoom kindly","gold":["zoom-in"],"group":"test-would","vocab":["kindly"]}
+{"input":"let me kindly rght flush","gold":["align-right"],"group":"test-let","vocab":["kindly"]}
+{"input":"would you rename file instantly","gold":["rename-file"],"group":"test-would","vocab":["instantly"]}
+{"input":"would you bindings keyboard list instantly","gold":["keyboard-shortcuts"],"group":"test-would","vocab":["instantly"]}
+{"input":"would you reload webpage instantly","gold":["reload-page"],"group":"test-would","vocab":["instantly"]}
+{"input":"insert image presently thanks","gold":["insert-image"],"group":"test-thanks","vocab":["presently"]}
+{"input":"would you cut selection kindly","gold":["cut"],"group":"test-would","vocab":["kindly"]}
+{"input":"would you delete comment kindly","gold":["delete-comment"],"group":"test-would","vocab":["kindly"]}
+{"input":"let me kindly prior navigate","gold":["go-back"],"group":"test-let","vocab":["kindly"]}
+{"input":"would you settings load kindly","gold":["open-settings"],"group":"test-would","vocab":["kindly"]}
+{"input":"would you records ingest kindly","gold":["import-data"],"group":"test-would","vocab":["kindly"]}
+{"input":"would you shortcuts keyboard view instantly","gold":["keyboard-shortcuts"],"group":"test-would","vocab":["instantly"]}
+{"input":"would you reset zoom kindly","gold":["reset-zoom"],"group":"test-would","vocab":["kindly"]}
+{"input":"duplicate file instantly thanks","gold":["duplicate-file"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"insert table instantly thanks","gold":["insert-table"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"let me instantly in magnify","gold":["zoom-in"],"group":"test-let","vocab":["instantly"]}
+{"input":"would you list history presently","gold":["show-history"],"group":"test-would","vocab":["presently"]}
+{"input":"let me presently keep evey one","gold":["save-all"],"group":"test-let","vocab":["presently"]}
+{"input":"let me kindly substitute words","gold":["replace"],"group":"test-let","vocab":["kindly"]}
+{"input":"show timeilne kindly thanks","gold":["show-history"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"let me presently allign left","gold":["align-left"],"group":"test-let","vocab":["presently"]}
+{"input":"print page kindly thanks","gold":["print-page"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"let me presently blak doc","gold":["new-document"],"group":"test-let","vocab":["presently"]}
+{"input":"let me instantly list history","gold":["show-history"],"group":"test-let","vocab":["instantly"]}
+{"input":"version latest kindly thanks","gold":["check-updates"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"would you switch sidebar presently","gold":["sidebar"],"group":"test-would","vocab":["presently"]}
+{"input":"save evreything kindly thanks","gold":["save-all"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"would you keep every one instantly","gold":["save-all"],"group":"test-would","vocab":["instantly"]}
+{"input":"would you mark every one instantly","gold":["select-all"],"group":"test-would","vocab":["instantly"]}
+{"input":"would you go back presently","gold":["go-back"],"group":"test-would","vocab":["presently"]}
+{"input":"would you list history kindly","gold":["show-history"],"group":"test-would","vocab":["kindly"]}
+{"input":"comment add presently thanks","gold":["add-comment"],"group":"test-thanks","vocab":["presently"]}
+{"input":"let me kindly turn on spell check","gold":["spell-check"],"group":"test-let","vocab":["kindly"]}
+{"input":"show history presently thanks","gold":["show-history"],"group":"test-thanks","vocab":["presently"]}
+{"input":"let me instantly previous view","gold":["go-back"],"group":"test-let","vocab":["instantly"]}
+{"input":"let me presently previous view","gold":["go-back"],"group":"test-let","vocab":["presently"]}
+{"input":"justify right instantly thanks","gold":["align-right"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"would you pdf as output instantly","gold":["export-pdf"],"group":"test-would","vocab":["instantly"]}
+{"input":"blank window kindly thanks","gold":["new-window"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"would you relabel file kindly","gold":["rename-file"],"group":"test-would","vocab":["kindly"]}
+{"input":"would you publish url instantly","gold":["share-link"],"group":"test-would","vocab":["instantly"]}
+{"input":"magnify reset presently thanks","gold":["reset-zoom"],"group":"test-thanks","vocab":["presently"]}
+{"input":"would you move file instantly","gold":["move-file"],"group":"test-would","vocab":["instantly"]}
+{"input":"would you smaller font size kindly","gold":["font-smaller"],"group":"test-would","vocab":["kindly"]}
+{"input":"renaem file presently thanks","gold":["rename-file"],"group":"test-thanks","vocab":["presently"]}
+{"input":"highlighted x ctrl instantly thanks","gold":["cut"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"let me kindly turn on spelling chek","gold":["spell-check"],"group":"test-let","vocab":["kindly"]}
+{"input":"let me presently quiet volume","gold":["mute-sound"],"group":"test-let","vocab":["presently"]}
+{"input":"let me presently publish hyperlink","gold":["share-link"],"group":"test-let","vocab":["presently"]}
+{"input":"trash file kindly thanks","gold":["delete-file"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"toggle dark scehme kindly thanks","gold":["dark-mode"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"visited show instantly thanks","gold":["show-history"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"shut all presently thanks","gold":["close-all"],"group":"test-thanks","vocab":["presently"]}
+{"input":"let me presently ctrl v","gold":["paste"],"group":"test-let","vocab":["presently"]}
+{"input":"would you create dir instantly","gold":["new-folder"],"group":"test-would","vocab":["instantly"]}
+{"input":"show downnloads instantly thanks","gold":["show-downloads"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"default scale kindly thanks","gold":["reset-zoom"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"let me instantly check for updates","gold":["check-updates"],"group":"test-let","vocab":["instantly"]}
+{"input":"let me presently clear visited","gold":["clear-history"],"group":"test-let","vocab":["presently"]}
+{"input":"would you show tieline instantly","gold":["show-history"],"group":"test-would","vocab":["instantly"]}
+{"input":"would you open latest instantly","gold":["open-recent"],"group":"test-would","vocab":["instantly"]}
+{"input":"let me instantly mark everything","gold":["select-all"],"group":"test-let","vocab":["instantly"]}
+{"input":"let me presently redo","gold":["redo"],"group":"test-let","vocab":["presently"]}
+{"input":"would you hyperlink send instantly","gold":["share-link"],"group":"test-would","vocab":["instantly"]}
+{"input":"zoom in presently thanks","gold":["zoom-in"],"group":"test-thanks","vocab":["presently"]}
+{"input":"let me presently keep document","gold":["save-document"],"group":"test-let","vocab":["presently"]}
+{"input":"retsore zoom presently thanks","gold":["reset-zoom"],"group":"test-thanks","vocab":["presently"]}
+{"input":"let me kindly view shrrink","gold":["zoom-out"],"group":"test-let","vocab":["kindly"]}
+{"input":"check for updates instantly thanks","gold":["check-updates"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"jump foward presently thanks","gold":["go-forward"],"group":"test-thanks","vocab":["presently"]}
+{"input":"enable dim mode kindly thanks","gold":["dark-mode"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"flush middle presently thanks","gold":["align-center"],"group":"test-thanks","vocab":["presently"]}
+{"input":"would you scale in instantly","gold":["zoom-in"],"group":"test-would","vocab":["instantly"]}
+{"input":"would you document blank instantly","gold":["new-document"],"group":"test-would","vocab":["instantly"]}
+{"input":"let me kindly remark delete","gold":["delete-comment"],"group":"test-let","vocab":["kindly"]}
+{"input":"inssert link kindly thanks","gold":["insert-link"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"add annotation presently thanks","gold":["add-comment"],"group":"test-thanks","vocab":["presently"]}
+{"input":"twin file presently thanks","gold":["duplicate-file"],"group":"test-thanks","vocab":["presently"]}
+{"input":"let me presently ordeer descending","gold":["sort-descending"],"group":"test-let","vocab":["presently"]}
+{"input":"bold string instantly thanks","gold":["bold"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"let me presently sort increasig","gold":["sort-ascending"],"group":"test-let","vocab":["presently"]}
+{"input":"heavy text instantly thanks","gold":["bold"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"let me kindly move file","gold":["move-file"],"group":"test-let","vocab":["kindly"]}
+{"input":"let me presently undo","gold":["undo"],"group":"test-let","vocab":["presently"]}
+{"input":"new viewer presently thanks","gold":["new-window"],"group":"test-thanks","vocab":["presently"]}
+{"input":"preferences open kindly thanks","gold":["open-settings"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"remark remove presently thanks","gold":["delete-comment"],"group":"test-thanks","vocab":["presently"]}
+{"input":"jutify left presently thanks","gold":["align-left"],"group":"test-thanks","vocab":["presently"]}
+{"input":"let me presently trash annotation","gold":["delete-comment"],"group":"test-let","vocab":["presently"]}
+{"input":"would you find text instantly","gold":["find"],"group":"test-would","vocab":["instantly"]}
+{"input":"let me kindly pdf as exprot","gold":["export-pdf"],"group":"test-let","vocab":["kindly"]}
+{"input":"arrange largest first instantly thanks","gold":["sort-descending"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"retitle file presently thanks","gold":["rename-file"],"group":"test-thanks","vocab":["presently"]}
+{"input":"would you toggle full display instantly","gold":["full-screen"],"group":"test-would","vocab":["instantly"]}
+{"input":"would you decrease tpeface size instantly","gold":["font-smaller"],"group":"test-would","vocab":["instantly"]}
+{"input":"convert as pdf presently thanks","gold":["export-pdf"],"group":"test-thanks","vocab":["presently"]}
+{"input":"enlarge view presently thanks","gold":["zoom-in"],"group":"test-thanks","vocab":["presently"]}
+{"input":"would you go forward kindly","gold":["go-forward"],"group":"test-would","vocab":["kindly"]}
+{"input":"let me presently rest zoom","gold":["reset-zoom"],"group":"test-let","vocab":["presently"]}
+{"input":"insert image presently thanks","gold":["insert-image"],"group":"test-thanks","vocab":["presently"]}
+{"input":"would you middle flush instantly","gold":["align-center"],"group":"test-would","vocab":["instantly"]}
+{"input":"would you shrink leter size kindly","gold":["font-smaller"],"group":"test-would","vocab":["kindly"]}
+{"input":"would you delete file instantly","gold":["delete-file"],"group":"test-would","vocab":["instantly"]}
+{"input":"let me presently align centre","gold":["align-center"],"group":"test-let","vocab":["presently"]}
+{"input":"would you rollback kindly","gold":["undo"],"group":"test-would","vocab":["kindly"]}
+{"input":"let me instantly align rigt","gold":["align-right"],"group":"test-let","vocab":["instantly"]}
+{"input":"right aling instantly thanks","gold":["align-right"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"would you rename file presently","gold":["rename-file"],"group":"test-would","vocab":["presently"]}
+{"input":"would you new doc instantly","gold":["new-document"],"group":"test-would","vocab":["instantly"]}
+{"input":"dismiss window kindly thanks","gold":["close-window"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"would you embed grid presently","gold":["insert-table"],"group":"test-would","vocab":["presently"]}
+{"input":"shrink letter size instantly thanks","gold":["font-smaller"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"would you size typeface decrease instantly","gold":["font-smaller"],"group":"test-would","vocab":["instantly"]}
+{"input":"let me kindly replace text","gold":["replace"],"group":"test-let","vocab":["kindly"]}
+{"input":"would you show download list presently","gold":["show-downloads"],"group":"test-would","vocab":["presently"]}
+{"input":"save all presently thanks","gold":["save-all"],"group":"test-thanks","vocab":["presently"]}
+{"input":"rollbakc presently thanks","gold":["undo"],"group":"test-thanks","vocab":["presently"]}
+{"input":"replace strring instantly thanks","gold":["replace"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"let me instantly remove file","gold":["delete-file"],"group":"test-let","vocab":["instantly"]}
+{"input":"would you navigate backward presently","gold":["go-back"],"group":"test-would","vocab":["presently"]}
+{"input":"logout presently thanks","gold":["sign-out"],"group":"test-thanks","vocab":["presently"]}
+{"input":"let me presently proofreading","gold":["spell-check"],"group":"test-let","vocab":["presently"]}
+{"input":"let me presently data impoort","gold":["import-data"],"group":"test-let","vocab":["presently"]}
+{"input":"would you bold text presently","gold":["bold"],"group":"test-would","vocab":["presently"]}
+{"input":"let me kindly mark everything","gold":["select-all"],"group":"test-let","vocab":["kindly"]}
+{"input":"all save kindly thanks","gold":["save-all"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"would you jump backward instantly","gold":["go-back"],"group":"test-would","vocab":["instantly"]}
+{"input":"let me kindly spreadsheet bring","gold":["import-data"],"group":"test-let","vocab":["kindly"]}
+{"input":"let me kindly zoom out","gold":["zoom-out"],"group":"test-let","vocab":["kindly"]}
+{"input":"dim theme kindly thanks","gold":["dark-mode"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"sidebar toggle kindly thanks","gold":["sidebar"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"would you underscore string instantly","gold":["underline"],"group":"test-would","vocab":["instantly"]}
+{"input":"let me kindly create folder","gold":["new-folder"],"group":"test-let","vocab":["kindly"]}
+{"input":"let me instantly increaes font size","gold":["font-bigger"],"group":"test-let","vocab":["instantly"]}
+{"input":"let me instantly zoom in","gold":["zoom-in"],"group":"test-let","vocab":["instantly"]}
+{"input":"would you first smallet order kindly","gold":["sort-ascending"],"group":"test-would","vocab":["kindly"]}
+{"input":"would you magnify more instantly","gold":["zoom-in"],"group":"test-would","vocab":["instantly"]}
+{"input":"would you fulllscreen instantly","gold":["full-screen"],"group":"test-would","vocab":["instantly"]}
+{"input":"let me presently acsending sort","gold":["sort-ascending"],"group":"test-let","vocab":["presently"]}
+{"input":"let me presently imprt data","gold":["import-data"],"group":"test-let","vocab":["presently"]}
+{"input":"descending sort kindly thanks","gold":["sort-descending"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"immport data kindly thanks","gold":["import-data"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"let me kindly sort decreasing","gold":["sort-descending"],"group":"test-let","vocab":["kindly"]}
+{"input":"would you flush left kindly","gold":["align-left"],"group":"test-would","vocab":["kindly"]}
+{"input":"sign out presently thanks","gold":["sign-out"],"group":"test-thanks","vocab":["presently"]}
+{"input":"webpage reload presently thanks","gold":["reload-page"],"group":"test-thanks","vocab":["presently"]}
+{"input":"would you rerun page instantly","gold":["reload-page"],"group":"test-would","vocab":["instantly"]}
+{"input":"let me instantly reload page","gold":["reload-page"],"group":"test-let","vocab":["instantly"]}
+{"input":"check for updates kindly thanks","gold":["check-updates"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"would you viewer close kindly","gold":["close-window"],"group":"test-would","vocab":["kindly"]}
+{"input":"find string kindly thanks","gold":["find"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"let me kindly shrink view","gold":["zoom-out"],"group":"test-let","vocab":["kindly"]}
+{"input":"show fetched kindly thanks","gold":["show-downloads"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"would you ctrl v instantly","gold":["paste"],"group":"test-would","vocab":["instantly"]}
+{"input":"would you scale in presently","gold":["zoom-in"],"group":"test-would","vocab":["presently"]}
+{"input":"let me instantly undo","gold":["undo"],"group":"test-let","vocab":["instantly"]}
+{"input":"export as picture kindly thanks","gold":["export-image"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"would you silence sound presently","gold":["mute-sound"],"group":"test-would","vocab":["presently"]}
+{"input":"would you check for udpates presently","gold":["check-updates"],"group":"test-would","vocab":["presently"]}
+{"input":"let me presently clear timeline","gold":["clear-history"],"group":"test-let","vocab":["presently"]}
+{"input":"mute sound instantly thanks","gold":["mute-sound"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"send url kindly thanks","gold":["share-link"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"would you sort ascedning instantly","gold":["sort-ascending"],"group":"test-would","vocab":["instantly"]}
+{"input":"would you turn on full monitor kindly","gold":["full-screen"],"group":"test-would","vocab":["kindly"]}
+{"input":"let me kindly cut selecton","gold":["cut"],"group":"test-let","vocab":["kindly"]}
+{"input":"would you start doc kindly","gold":["new-document"],"group":"test-would","vocab":["kindly"]}
+{"input":"copy selection instantly thanks","gold":["copy"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"proofreeading kindly thanks","gold":["spell-check"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"let me instantly out sign","gold":["sign-out"],"group":"test-let","vocab":["instantly"]}
+{"input":"would you toggle dark theme kindly","gold":["dark-mode"],"group":"test-would","vocab":["kindly"]}
+{"input":"would you send link instantly","gold":["share-link"],"group":"test-would","vocab":["instantly"]}
+{"input":"switch sidebar instantly thanks","gold":["sidebar"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"would you move file presently","gold":["move-file"],"group":"test-would","vocab":["presently"]}
+{"input":"let me kindly logout","gold":["sign-out"],"group":"test-let","vocab":["kindly"]}
+{"input":"let me kindly comment delete","gold":["delete-comment"],"group":"test-let","vocab":["kindly"]}
+{"input":"would you retitle file kindly","gold":["rename-file"],"group":"test-would","vocab":["kindly"]}
+{"input":"let me kindly replace text","gold":["replace"],"group":"test-let","vocab":["kindly"]}
+{"input":"let me instantly inncrease letter size","gold":["font-bigger"],"group":"test-let","vocab":["instantly"]}
+{"input":"find strng presently thanks","gold":["find"],"group":"test-thanks","vocab":["presently"]}
+{"input":"togge dim mode kindly thanks","gold":["dark-mode"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"tab new presently thanks","gold":["new-tab"],"group":"test-thanks","vocab":["presently"]}
+{"input":"export as pdf instantly thanks","gold":["export-pdf"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"would you printout webpage presently","gold":["print-page"],"group":"test-would","vocab":["presently"]}
+{"input":"would you ctrl v kindly","gold":["paste"],"group":"test-would","vocab":["kindly"]}
+{"input":"let me instantly add comment","gold":["add-comment"],"group":"test-let","vocab":["instantly"]}
+{"input":"blank folder kindly thanks","gold":["new-folder"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"would you launch file instantly","gold":["open-file"],"group":"test-would","vocab":["instantly"]}
+{"input":"let me instantly sign out","gold":["sign-out"],"group":"test-let","vocab":["instantly"]}
+{"input":"let me kindly repeat","gold":["redo"],"group":"test-let","vocab":["kindly"]}
+{"input":"close tab kindly thanks","gold":["close-tab"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"let me instantly jump to line","gold":["go-to-line"],"group":"test-let","vocab":["instantly"]}
+{"input":"would you delete file presently","gold":["delete-file"],"group":"test-would","vocab":["presently"]}
+{"input":"let me presently cliipboard put","gold":["paste"],"group":"test-let","vocab":["presently"]}
+{"input":"directory start instantly thanks","gold":["new-folder"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"maixmize instantly thanks","gold":["full-screen"],"group":"test-thanks","vocab":["instantly"]}
+{"input":"let me instantly reetitle file","gold":["rename-file"],"group":"test-let","vocab":["instantly"]}
+{"input":"toggle spelling check kindly thanks","gold":["spell-check"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"enable dark mode kindly thanks","gold":["dark-mode"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"let me presently delete comment","gold":["delete-comment"],"group":"test-let","vocab":["presently"]}
+{"input":"let me instantly scale out","gold":["zoom-out"],"group":"test-let","vocab":["instantly"]}
+{"input":"let me presently show downloads","gold":["show-downloads"],"group":"test-let","vocab":["presently"]}
+{"input":"flush left kindly thanks","gold":["align-left"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"let me kindly see downloads","gold":["show-downloads"],"group":"test-let","vocab":["kindly"]}
+{"input":"would you string up look instantly","gold":["find"],"group":"test-would","vocab":["instantly"]}
+{"input":"output as image kindly thanks","gold":["export-image"],"group":"test-thanks","vocab":["kindly"]}
+{"input":"let me kindly save document","gold":["save-document"],"group":"test-let","vocab":["kindly"]}
+{"input":"new dcument presently thanks","gold":["new-document"],"group":"test-thanks","vocab":["presently"]}
+{"input":"let me instantly place link","gold":["insert-link"],"group":"test-let","vocab":["instantly"]}

@@ -1,0 +1,16 @@
+{"input":"Marta baked 2 loaves in the kitchen","gold":["name","other","number","other","other","other","other"],"group":"held-kitchen","vocab":["Marta"]}
+{"input":"9 boats passed Marta on the river","gold":["number","other","other","name","other","other","other"],"group":"held-river","vocab":["Marta"]}
+{"input":"Nikolai baked 16 loaves in the kitchen","gold":["name","other","number","other","other","other","other"],"group":"held-kitchen","vocab":["Nikolai"]}
+{"input":"23 boats passed Nikolai on the river","gold":["number","other","other","name","other","other","other"],"group":"held-river","vocab":["Nikolai"]}
+{"input":"Olga baked 30 loaves in the kitchen","gold":["name","other","number","other","other","other","other"],"group":"held-kitchen","vocab":["Olga"]}
+{"input":"37 boats passed Olga on the river","gold":["number","other","other","name","other","other","other"],"group":"held-river","vocab":["Olga"]}
+{"input":"Pablo baked 4 loaves in the kitchen","gold":["name","other","number","other","other","other","other"],"group":"held-kitchen","vocab":["Pablo"]}
+{"input":"11 boats passed Pablo on the river","gold":["number","other","other","name","other","other","other"],"group":"held-river","vocab":["Pablo"]}
+{"input":"Marta baked 18 loaves in the kitchen","gold":["name","other","number","other","other","other","other"],"group":"held-kitchen","vocab":["Marta"]}
+{"input":"25 boats passed Marta on the river","gold":["number","other","other","name","other","other","other"],"group":"held-river","vocab":["Marta"]}
+{"input":"Nikolai baked 32 loaves in the kitchen","gold":["name","other","number","other","other","other","other"],"group":"held-kitchen","vocab":["Nikolai"]}
+{"input":"39 boats passed Nikolai on the river","gold":["number","other","other","name","other","other","other"],"group":"held-river","vocab":["Nikolai"]}
+{"input":"Olga baked 6 loaves in the kitchen","gold":["name","other","number","other","other","other","other"],"group":"held-kitchen","vocab":["Olga"]}
+{"input":"13 boats passed Olga on the river","gold":["number","other","other","name","other","other","other"],"group":"held-river","vocab":["Olga"]}
+{"input":"Pablo baked 20 loaves in the kitchen","gold":["name","other","number","other","other","other","other"],"group":"held-kitchen","vocab":["Pablo"]}
+{"input":"27 boats passed Pablo on the river","gold":["number","other","other","name","other","other","other"],"group":"held-river","vocab":["Pablo"]}

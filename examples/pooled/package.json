@@ -1,0 +1,28 @@
+{
+  "name": "note-kind",
+  "version": "0.0.0",
+  "private": true,
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs"
+    }
+  },
+  "scripts": {
+    "build": "gpu-engine build",
+    "typecheck": "tsc -p .",
+    "doctor": "gpu-engine doctor",
+    "loop": "gpu-engine loop",
+    "promote": "gpu-engine promote",
+    "verify": "gpu-engine promote --verify",
+    "parity": "gpu-engine parity"
+  },
+  "devDependencies": {
+    "gpu-engine": "workspace:*",
+    "webgpu": "^0.6.2"
+  }
+}

@@ -1,0 +1,50 @@
+{"input":"2026-12","gold":["year","other","month"],"group":"dev-edge"}
+{"input":"2026-01","gold":["year","other","month"],"group":"dev-edge"}
+{"input":"2026-27","gold":["year","sep","year"],"group":"dev-edge"}
+{"input":"2025-26","gold":["year","sep","year"],"group":"dev-edge"}
+{"input":"01/2026 - 06/2026","gold":["month","other","year","sep","month","other","year"],"group":"dev-edge"}
+{"input":"2026-01 to 2026-06","gold":["year","other","month","sep","year","other","month"],"group":"dev-edge"}
+{"input":"1/26 - 6/26","gold":["month","other","year","sep","month","other","year"],"group":"dev-edge"}
+{"input":"Q1-Q3 2026","gold":["quarter","quarter","sep","quarter","quarter","year"],"group":"dev-edge"}
+{"input":"2026 Q1-Q3","gold":["year","quarter","quarter","sep","quarter","quarter"],"group":"dev-edge"}
+{"input":"H1-H2 2026","gold":["half","half","sep","half","half","year"],"group":"dev-edge"}
+{"input":"FY26","gold":["other","year"],"group":"dev-edge"}
+{"input":"FY2026","gold":["other","year"],"group":"dev-edge"}
+{"input":"FY 27","gold":["other","year"],"group":"dev-edge"}
+{"input":"jan '26","gold":["month","other","year"],"group":"dev-edge"}
+{"input":"jan '26 - jun '26","gold":["month","other","year","sep","month","other","year"],"group":"dev-edge"}
+{"input":"between mar and aug 2026","gold":["other","month","sep","month","year"],"group":"dev-edge"}
+{"input":"-6m","gold":["past","count","unit"],"group":"dev-edge"}
+{"input":"+6m","gold":["future","count","unit"],"group":"dev-edge"}
+{"input":"-12 months","gold":["past","count","unit"],"group":"dev-edge"}
+{"input":"+18 months","gold":["future","count","unit"],"group":"dev-edge"}
+{"input":"last twenty-four months","gold":["past","count","other","count","unit"],"group":"dev-edge"}
+{"input":"last thirty-six months","gold":["past","count","other","count","unit"],"group":"dev-edge"}
+{"input":"last fifteen months","gold":["past","count","unit"],"group":"dev-edge"}
+{"input":"last forty eight months","gold":["past","count","count","unit"],"group":"dev-edge"}
+{"input":"rolling 12 months","gold":["past","count","unit"],"group":"dev-edge"}
+{"input":"6 months forward","gold":["count","unit","future"],"group":"dev-edge"}
+{"input":"6 months ahead","gold":["count","unit","future"],"group":"dev-edge"}
+{"input":"6 months ago","gold":["count","unit","past"],"group":"dev-edge"}
+{"input":"last year to next year","gold":["past","unit","sep","future","unit"],"group":"dev-edge"}
+{"input":"this year to next year","gold":["this","unit","sep","future","unit"],"group":"dev-edge"}
+{"input":"since last year","gold":["since","past","unit"],"group":"dev-edge"}
+{"input":"until next year","gold":["until","future","unit"],"group":"dev-edge"}
+{"input":"all 6 months","gold":["other","count","unit"],"group":"dev-edge"}
+{"input":"all of 2026","gold":["other","other","year"],"group":"dev-edge"}
+{"input":"all of Q3 2026","gold":["other","other","quarter","quarter","year"],"group":"dev-edge"}
+{"input":"september 2026","gold":["month","year"],"group":"dev-edge"}
+{"input":"february 2026","gold":["month","year"],"group":"dev-edge"}
+{"input":"december 2026","gold":["month","year"],"group":"dev-edge"}
+{"input":"last 2 quarters","gold":["past","count","unit"],"group":"dev-edge"}
+{"input":"last 6 months","gold":["past","count","unit"],"group":"dev-edge"}
+{"input":"upcoming 6 months","gold":["future","count","unit"],"group":"dev-edge"}
+{"input":"previous year","gold":["past","unit"],"group":"dev-edge"}
+{"input":"past 0 months","gold":["past","count","unit"],"group":"dev-edge"}
+{"input":"13/2026","gold":["month","other","year"],"group":"dev-edge"}
+{"input":"00/2026","gold":["other","other","year"],"group":"dev-edge"}
+{"input":"2 bears","gold":["other","other"],"group":"dev-edge"}
+{"input":"orange","gold":["other"],"group":"dev-edge"}
+{"input":"pending 2026","gold":["other","year"],"group":"dev-edge"}
+{"input":"sku 42","gold":["other","other"],"group":"dev-edge"}
+{"input":"order 12","gold":["other","other"],"group":"dev-edge"}

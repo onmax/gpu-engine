@@ -1,0 +1,1200 @@
+{"input":"where is the camera?","gold":"question","group":"train-q-where","vocab":["camera"]}
+{"input":"are you done with the sofa","gold":"question","group":"train-q-done","vocab":["sofa"]}
+{"input":"is the charger heavy","gold":"question","group":"train-q-is","vocab":["charger"]}
+{"input":"what is wrong with the ticket?","gold":"question","group":"train-q-wrong","vocab":["ticket"]}
+{"input":"you emptied the mug again","gold":"statement","group":"train-s-again","vocab":["mug"]}
+{"input":"The bike is ready","gold":"statement","group":"train-s-is","vocab":["bike"]}
+{"input":"can you wash the parcel?","gold":"request","group":"train-r-can","vocab":["parcel"]}
+{"input":"Move the report please","gold":"request","group":"train-r-end","vocab":["report"]}
+{"input":"please print the plant","gold":"request","group":"train-r-please","vocab":["plant"]}
+{"input":"the oven is heavy","gold":"statement","group":"train-s-is","vocab":["oven"]}
+{"input":"how lucky that the form was empty","gold":"statement","group":"train-s-lucky","vocab":["form"]}
+{"input":"don't forget to sign the camera","gold":"request","group":"train-r-forget","vocab":["camera"]}
+{"input":"You sent the umbrella again","gold":"statement","group":"train-s-again","vocab":["umbrella"]}
+{"input":"nobody knows where the box is","gold":"statement","group":"train-s-nobody","vocab":["box"]}
+{"input":"do you know where the chair is?","gold":"question","group":"train-q-know","vocab":["chair"]}
+{"input":"you opened the badge again","gold":"statement","group":"train-s-again","vocab":["badge"]}
+{"input":"nobody knows where the chair is","gold":"statement","group":"train-s-nobody","vocab":["chair"]}
+{"input":"Sign the badge please","gold":"request","group":"train-r-end","vocab":["badge"]}
+{"input":"could you close my bike?","gold":"request","group":"train-r-could","vocab":["bike"]}
+{"input":"what is wrong with the box?","gold":"question","group":"train-q-wrong","vocab":["box"]}
+{"input":"is the parcel late","gold":"question","group":"train-q-is","vocab":["parcel"]}
+{"input":"you returned the ladder again","gold":"statement","group":"train-s-again","vocab":["ladder"]}
+{"input":"the folder is new","gold":"statement","group":"train-s-is","vocab":["folder"]}
+{"input":"what a mess the laptop is","gold":"statement","group":"train-s-mess","vocab":["laptop"]}
+{"input":"can you clean the laptop","gold":"request","group":"train-r-can","vocab":["laptop"]}
+{"input":"she asked if the parcel was heavy","gold":"statement","group":"train-s-asked","vocab":["parcel"]}
+{"input":"has the invoice been signed?","gold":"question","group":"train-q-has","vocab":["invoice"]}
+{"input":"has the sofa been moved?","gold":"question","group":"train-q-has","vocab":["sofa"]}
+{"input":"how lucky that the ladder was open","gold":"statement","group":"train-s-lucky","vocab":["ladder"]}
+{"input":"can you return the sofa","gold":"request","group":"train-r-can","vocab":["sofa"]}
+{"input":"bring the receipt before lunch","gold":"request","group":"train-r-lunch","vocab":["receipt"]}
+{"input":"Could you bring my bucket?","gold":"request","group":"train-r-could","vocab":["bucket"]}
+{"input":"can you print the drill?","gold":"request","group":"train-r-can","vocab":["drill"]}
+{"input":"would you move the plant for me","gold":"request","group":"train-r-would","vocab":["plant"]}
+{"input":"the bike is ready","gold":"statement","group":"train-s-is","vocab":["bike"]}
+{"input":"send the ladder before lunch","gold":"request","group":"train-r-lunch","vocab":["ladder"]}
+{"input":"where is the invoice?","gold":"question","group":"train-q-where","vocab":["invoice"]}
+{"input":"did you bring the printer?","gold":"question","group":"train-q-did","vocab":["printer"]}
+{"input":"she asked if the key was cold","gold":"statement","group":"train-s-asked","vocab":["key"]}
+{"input":"empty the lamp before lunch","gold":"request","group":"train-r-lunch","vocab":["lamp"]}
+{"input":"Please pack the oven","gold":"request","group":"train-r-please","vocab":["oven"]}
+{"input":"when will the kettle be ready","gold":"question","group":"train-q-when","vocab":["kettle"]}
+{"input":"Could you print my sofa","gold":"request","group":"train-r-could","vocab":["sofa"]}
+{"input":"she asked if the lamp was ready","gold":"statement","group":"train-s-asked","vocab":["lamp"]}
+{"input":"who took my laptop","gold":"question","group":"train-q-who","vocab":["laptop"]}
+{"input":"she asked if the chair was full","gold":"statement","group":"train-s-asked","vocab":["chair"]}
+{"input":"when will the parcel be clean?","gold":"question","group":"train-q-when","vocab":["parcel"]}
+{"input":"You signed the printer again","gold":"statement","group":"train-s-again","vocab":["printer"]}
+{"input":"I need you to open the mug","gold":"request","group":"train-r-need","vocab":["mug"]}
+{"input":"I need you to check the umbrella","gold":"request","group":"train-r-need","vocab":["umbrella"]}
+{"input":"did you empty the kettle","gold":"question","group":"train-q-did","vocab":["kettle"]}
+{"input":"did you wash the bike?","gold":"question","group":"train-q-did","vocab":["bike"]}
+{"input":"did you print the chair?","gold":"question","group":"train-q-did","vocab":["chair"]}
+{"input":"I need you to charge the umbrella","gold":"request","group":"train-r-need","vocab":["umbrella"]}
+{"input":"I need you to return the receipt","gold":"request","group":"train-r-need","vocab":["receipt"]}
+{"input":"you charged the mug again","gold":"statement","group":"train-s-again","vocab":["mug"]}
+{"input":"she asked if the plant was full","gold":"statement","group":"train-s-asked","vocab":["plant"]}
+{"input":"The cable is full","gold":"statement","group":"train-s-is","vocab":["cable"]}
+{"input":"nobody knows where the umbrella is","gold":"statement","group":"train-s-nobody","vocab":["umbrella"]}
+{"input":"when will the sofa be ready?","gold":"question","group":"train-q-when","vocab":["sofa"]}
+{"input":"you cleaned the invoice again","gold":"statement","group":"train-s-again","vocab":["invoice"]}
+{"input":"you returned the cable again","gold":"statement","group":"train-s-again","vocab":["cable"]}
+{"input":"Move the cable please","gold":"request","group":"train-r-end","vocab":["cable"]}
+{"input":"How lucky that the badge was ready","gold":"statement","group":"train-s-lucky","vocab":["badge"]}
+{"input":"Can you move the ticket?","gold":"request","group":"train-r-can","vocab":["ticket"]}
+{"input":"can you close the umbrella","gold":"request","group":"train-r-can","vocab":["umbrella"]}
+{"input":"I need you to move the camera","gold":"request","group":"train-r-need","vocab":["camera"]}
+{"input":"how lucky that the plant was full","gold":"statement","group":"train-s-lucky","vocab":["plant"]}
+{"input":"the badge is missing","gold":"statement","group":"train-s-is","vocab":["badge"]}
+{"input":"are you done with the parcel?","gold":"question","group":"train-q-done","vocab":["parcel"]}
+{"input":"nobody knows where the ladder is","gold":"statement","group":"train-s-nobody","vocab":["ladder"]}
+{"input":"how lucky that the laptop was clean","gold":"statement","group":"train-s-lucky","vocab":["laptop"]}
+{"input":"would you pack the sofa for me","gold":"request","group":"train-r-would","vocab":["sofa"]}
+{"input":"you packed the receipt again","gold":"statement","group":"train-s-again","vocab":["receipt"]}
+{"input":"I need you to open the ladder","gold":"request","group":"train-r-need","vocab":["ladder"]}
+{"input":"has the folder been closed?","gold":"question","group":"train-q-has","vocab":["folder"]}
+{"input":"you fixed the scarf again","gold":"statement","group":"train-s-again","vocab":["scarf"]}
+{"input":"what a mess the chair is","gold":"statement","group":"train-s-mess","vocab":["chair"]}
+{"input":"could you check my report","gold":"request","group":"train-r-could","vocab":["report"]}
+{"input":"Which drill is yours?","gold":"question","group":"train-q-which","vocab":["drill"]}
+{"input":"who took my printer","gold":"question","group":"train-q-who","vocab":["printer"]}
+{"input":"Nobody knows where the chair is","gold":"statement","group":"train-s-nobody","vocab":["chair"]}
+{"input":"Could you clean my bucket?","gold":"request","group":"train-r-could","vocab":["bucket"]}
+{"input":"how lucky that the lamp was clean","gold":"statement","group":"train-s-lucky","vocab":["lamp"]}
+{"input":"please bring the folder","gold":"request","group":"train-r-please","vocab":["folder"]}
+{"input":"when I came back the oven was missing","gold":"statement","group":"train-s-came","vocab":["oven"]}
+{"input":"She asked if the invoice was cold","gold":"statement","group":"train-s-asked","vocab":["invoice"]}
+{"input":"why did you pack the receipt?","gold":"question","group":"train-q-why","vocab":["receipt"]}
+{"input":"please check the parcel","gold":"request","group":"train-r-please","vocab":["parcel"]}
+{"input":"are you done with the tent","gold":"question","group":"train-q-done","vocab":["tent"]}
+{"input":"she asked if the printer was new","gold":"statement","group":"train-s-asked","vocab":["printer"]}
+{"input":"please check the box","gold":"request","group":"train-r-please","vocab":["box"]}
+{"input":"do you know where the sofa is?","gold":"question","group":"train-q-know","vocab":["sofa"]}
+{"input":"could you send my tent","gold":"request","group":"train-r-could","vocab":["tent"]}
+{"input":"The printer is ready","gold":"statement","group":"train-s-is","vocab":["printer"]}
+{"input":"what is wrong with the form","gold":"question","group":"train-q-wrong","vocab":["form"]}
+{"input":"please empty the key","gold":"request","group":"train-r-please","vocab":["key"]}
+{"input":"I need you to check the ladder","gold":"request","group":"train-r-need","vocab":["ladder"]}
+{"input":"did you clean the form","gold":"question","group":"train-q-did","vocab":["form"]}
+{"input":"how lucky that the plant was clean","gold":"statement","group":"train-s-lucky","vocab":["plant"]}
+{"input":"why did you fix the ticket","gold":"question","group":"train-q-why","vocab":["ticket"]}
+{"input":"Did you check the laptop?","gold":"question","group":"train-q-did","vocab":["laptop"]}
+{"input":"what a mess the charger is","gold":"statement","group":"train-s-mess","vocab":["charger"]}
+{"input":"pack the drill please","gold":"request","group":"train-r-end","vocab":["drill"]}
+{"input":"she asked if the umbrella was missing","gold":"statement","group":"train-s-asked","vocab":["umbrella"]}
+{"input":"label the box before lunch","gold":"request","group":"train-r-lunch","vocab":["box"]}
+{"input":"could you open my folder","gold":"request","group":"train-r-could","vocab":["folder"]}
+{"input":"I need you to check the invoice","gold":"request","group":"train-r-need","vocab":["invoice"]}
+{"input":"Could you wash my sofa","gold":"request","group":"train-r-could","vocab":["sofa"]}
+{"input":"can you open the badge?","gold":"request","group":"train-r-can","vocab":["badge"]}
+{"input":"who took my printer","gold":"question","group":"train-q-who","vocab":["printer"]}
+{"input":"please bring the ladder","gold":"request","group":"train-r-please","vocab":["ladder"]}
+{"input":"I emptied the scarf yesterday","gold":"statement","group":"train-s-yesterday","vocab":["scarf"]}
+{"input":"Did you label the chair?","gold":"question","group":"train-q-did","vocab":["chair"]}
+{"input":"send the lamp please","gold":"request","group":"train-r-end","vocab":["lamp"]}
+{"input":"would you clean the key for me","gold":"request","group":"train-r-would","vocab":["key"]}
+{"input":"what is wrong with the camera?","gold":"question","group":"train-q-wrong","vocab":["camera"]}
+{"input":"nobody knows where the jacket is","gold":"statement","group":"train-s-nobody","vocab":["jacket"]}
+{"input":"she asked if the drill was cold","gold":"statement","group":"train-s-asked","vocab":["drill"]}
+{"input":"can you print the mug?","gold":"request","group":"train-r-can","vocab":["mug"]}
+{"input":"please print the invoice","gold":"request","group":"train-r-please","vocab":["invoice"]}
+{"input":"nobody knows where the printer is","gold":"statement","group":"train-s-nobody","vocab":["printer"]}
+{"input":"why did you empty the form?","gold":"question","group":"train-q-why","vocab":["form"]}
+{"input":"Could you return my box?","gold":"request","group":"train-r-could","vocab":["box"]}
+{"input":"please bring the form","gold":"request","group":"train-r-please","vocab":["form"]}
+{"input":"is the sofa full","gold":"question","group":"train-q-is","vocab":["sofa"]}
+{"input":"could you pack my bike","gold":"request","group":"train-r-could","vocab":["bike"]}
+{"input":"label the form before lunch","gold":"request","group":"train-r-lunch","vocab":["form"]}
+{"input":"is the cable ready?","gold":"question","group":"train-q-is","vocab":["cable"]}
+{"input":"did you clean the report","gold":"question","group":"train-q-did","vocab":["report"]}
+{"input":"nobody knows where the kettle is","gold":"statement","group":"train-s-nobody","vocab":["kettle"]}
+{"input":"I need you to label the key","gold":"request","group":"train-r-need","vocab":["key"]}
+{"input":"which folder is yours","gold":"question","group":"train-q-which","vocab":["folder"]}
+{"input":"could you pack my kettle?","gold":"request","group":"train-r-could","vocab":["kettle"]}
+{"input":"could you print my sofa","gold":"request","group":"train-r-could","vocab":["sofa"]}
+{"input":"Would you pack the mug for me?","gold":"request","group":"train-r-would","vocab":["mug"]}
+{"input":"nobody knows where the charger is","gold":"statement","group":"train-s-nobody","vocab":["charger"]}
+{"input":"I packed the lamp yesterday","gold":"statement","group":"train-s-yesterday","vocab":["lamp"]}
+{"input":"could you wash my chair","gold":"request","group":"train-r-could","vocab":["chair"]}
+{"input":"check the camera before lunch","gold":"request","group":"train-r-lunch","vocab":["camera"]}
+{"input":"is the lamp open?","gold":"question","group":"train-q-is","vocab":["lamp"]}
+{"input":"when I came back the plant was empty","gold":"statement","group":"train-s-came","vocab":["plant"]}
+{"input":"the sofa is ready","gold":"statement","group":"train-s-is","vocab":["sofa"]}
+{"input":"Who took my badge?","gold":"question","group":"train-q-who","vocab":["badge"]}
+{"input":"she asked if the laptop was dry","gold":"statement","group":"train-s-asked","vocab":["laptop"]}
+{"input":"where is the oven","gold":"question","group":"train-q-where","vocab":["oven"]}
+{"input":"which bike is yours?","gold":"question","group":"train-q-which","vocab":["bike"]}
+{"input":"I fixed the jacket yesterday","gold":"statement","group":"train-s-yesterday","vocab":["jacket"]}
+{"input":"you packed the box again","gold":"statement","group":"train-s-again","vocab":["box"]}
+{"input":"what a mess the charger is","gold":"statement","group":"train-s-mess","vocab":["charger"]}
+{"input":"are you done with the mug","gold":"question","group":"train-q-done","vocab":["mug"]}
+{"input":"Would you return the sofa for me","gold":"request","group":"train-r-would","vocab":["sofa"]}
+{"input":"how lucky that the ladder was broken","gold":"statement","group":"train-s-lucky","vocab":["ladder"]}
+{"input":"I need you to move the ticket","gold":"request","group":"train-r-need","vocab":["ticket"]}
+{"input":"Nobody knows where the plant is","gold":"statement","group":"train-s-nobody","vocab":["plant"]}
+{"input":"Where is the ticket?","gold":"question","group":"train-q-where","vocab":["ticket"]}
+{"input":"could you bring my folder?","gold":"request","group":"train-r-could","vocab":["folder"]}
+{"input":"please label the jacket","gold":"request","group":"train-r-please","vocab":["jacket"]}
+{"input":"can you open the ladder?","gold":"request","group":"train-r-can","vocab":["ladder"]}
+{"input":"you sent the mug again","gold":"statement","group":"train-s-again","vocab":["mug"]}
+{"input":"Why did you send the badge?","gold":"question","group":"train-q-why","vocab":["badge"]}
+{"input":"Has the cable been brought?","gold":"question","group":"train-q-has","vocab":["cable"]}
+{"input":"which printer is yours?","gold":"question","group":"train-q-which","vocab":["printer"]}
+{"input":"which jacket is yours?","gold":"question","group":"train-q-which","vocab":["jacket"]}
+{"input":"has the parcel been washed?","gold":"question","group":"train-q-has","vocab":["parcel"]}
+{"input":"I need you to bring the kettle","gold":"request","group":"train-r-need","vocab":["kettle"]}
+{"input":"I washed the chair yesterday","gold":"statement","group":"train-s-yesterday","vocab":["chair"]}
+{"input":"please fix the jacket","gold":"request","group":"train-r-please","vocab":["jacket"]}
+{"input":"do you know where the scarf is?","gold":"question","group":"train-q-know","vocab":["scarf"]}
+{"input":"Are you done with the umbrella?","gold":"question","group":"train-q-done","vocab":["umbrella"]}
+{"input":"close the cable before lunch","gold":"request","group":"train-r-lunch","vocab":["cable"]}
+{"input":"did you pack the invoice?","gold":"question","group":"train-q-did","vocab":["invoice"]}
+{"input":"I fixed the laptop yesterday","gold":"statement","group":"train-s-yesterday","vocab":["laptop"]}
+{"input":"how lucky that the drill was missing","gold":"statement","group":"train-s-lucky","vocab":["drill"]}
+{"input":"the badge is empty","gold":"statement","group":"train-s-is","vocab":["badge"]}
+{"input":"don't forget to empty the jacket","gold":"request","group":"train-r-forget","vocab":["jacket"]}
+{"input":"when I came back the scarf was cold","gold":"statement","group":"train-s-came","vocab":["scarf"]}
+{"input":"what a mess the key is","gold":"statement","group":"train-s-mess","vocab":["key"]}
+{"input":"where is the key?","gold":"question","group":"train-q-where","vocab":["key"]}
+{"input":"which receipt is yours?","gold":"question","group":"train-q-which","vocab":["receipt"]}
+{"input":"check the drill please","gold":"request","group":"train-r-end","vocab":["drill"]}
+{"input":"do you know where the cable is?","gold":"question","group":"train-q-know","vocab":["cable"]}
+{"input":"did you return the jacket","gold":"question","group":"train-q-did","vocab":["jacket"]}
+{"input":"Would you label the folder for me","gold":"request","group":"train-r-would","vocab":["folder"]}
+{"input":"why did you move the invoice","gold":"question","group":"train-q-why","vocab":["invoice"]}
+{"input":"I washed the ticket yesterday","gold":"statement","group":"train-s-yesterday","vocab":["ticket"]}
+{"input":"you opened the ticket again","gold":"statement","group":"train-s-again","vocab":["ticket"]}
+{"input":"pack the form before lunch","gold":"request","group":"train-r-lunch","vocab":["form"]}
+{"input":"when I came back the lamp was open","gold":"statement","group":"train-s-came","vocab":["lamp"]}
+{"input":"do you know where the lamp is?","gold":"question","group":"train-q-know","vocab":["lamp"]}
+{"input":"please move the report","gold":"request","group":"train-r-please","vocab":["report"]}
+{"input":"What a mess the key is","gold":"statement","group":"train-s-mess","vocab":["key"]}
+{"input":"label the badge please","gold":"request","group":"train-r-end","vocab":["badge"]}
+{"input":"what a mess the cable is","gold":"statement","group":"train-s-mess","vocab":["cable"]}
+{"input":"Can you send the key","gold":"request","group":"train-r-can","vocab":["key"]}
+{"input":"what a mess the form is","gold":"statement","group":"train-s-mess","vocab":["form"]}
+{"input":"Is the jacket late","gold":"question","group":"train-q-is","vocab":["jacket"]}
+{"input":"is the form open?","gold":"question","group":"train-q-is","vocab":["form"]}
+{"input":"Did you clean the bucket?","gold":"question","group":"train-q-did","vocab":["bucket"]}
+{"input":"sign the scarf before lunch","gold":"request","group":"train-r-lunch","vocab":["scarf"]}
+{"input":"Are you done with the lamp","gold":"question","group":"train-q-done","vocab":["lamp"]}
+{"input":"I need you to print the plant","gold":"request","group":"train-r-need","vocab":["plant"]}
+{"input":"open the mug before lunch","gold":"request","group":"train-r-lunch","vocab":["mug"]}
+{"input":"print the sofa before lunch","gold":"request","group":"train-r-lunch","vocab":["sofa"]}
+{"input":"did you charge the receipt","gold":"question","group":"train-q-did","vocab":["receipt"]}
+{"input":"Don't forget to pack the chair","gold":"request","group":"train-r-forget","vocab":["chair"]}
+{"input":"how lucky that the laptop was heavy","gold":"statement","group":"train-s-lucky","vocab":["laptop"]}
+{"input":"print the laptop before lunch","gold":"request","group":"train-r-lunch","vocab":["laptop"]}
+{"input":"can you clean the invoice","gold":"request","group":"train-r-can","vocab":["invoice"]}
+{"input":"Sign the camera please","gold":"request","group":"train-r-end","vocab":["camera"]}
+{"input":"please open the laptop","gold":"request","group":"train-r-please","vocab":["laptop"]}
+{"input":"has the laptop been labelled","gold":"question","group":"train-q-has","vocab":["laptop"]}
+{"input":"she asked if the charger was full","gold":"statement","group":"train-s-asked","vocab":["charger"]}
+{"input":"I need you to bring the laptop","gold":"request","group":"train-r-need","vocab":["laptop"]}
+{"input":"I need you to clean the drill","gold":"request","group":"train-r-need","vocab":["drill"]}
+{"input":"I emptied the lamp yesterday","gold":"statement","group":"train-s-yesterday","vocab":["lamp"]}
+{"input":"has the form been signed?","gold":"question","group":"train-q-has","vocab":["form"]}
+{"input":"when will the printer be cold?","gold":"question","group":"train-q-when","vocab":["printer"]}
+{"input":"how lucky that the laptop was heavy","gold":"statement","group":"train-s-lucky","vocab":["laptop"]}
+{"input":"Has the oven been fixed","gold":"question","group":"train-q-has","vocab":["oven"]}
+{"input":"do you know where the chair is","gold":"question","group":"train-q-know","vocab":["chair"]}
+{"input":"when I came back the key was late","gold":"statement","group":"train-s-came","vocab":["key"]}
+{"input":"has the kettle been checked","gold":"question","group":"train-q-has","vocab":["kettle"]}
+{"input":"when will the lamp be full","gold":"question","group":"train-q-when","vocab":["lamp"]}
+{"input":"the key is ready","gold":"statement","group":"train-s-is","vocab":["key"]}
+{"input":"please clean the scarf","gold":"request","group":"train-r-please","vocab":["scarf"]}
+{"input":"are you done with the form?","gold":"question","group":"train-q-done","vocab":["form"]}
+{"input":"Move the folder please","gold":"request","group":"train-r-end","vocab":["folder"]}
+{"input":"pack the invoice before lunch","gold":"request","group":"train-r-lunch","vocab":["invoice"]}
+{"input":"Open the printer please","gold":"request","group":"train-r-end","vocab":["printer"]}
+{"input":"could you send my receipt","gold":"request","group":"train-r-could","vocab":["receipt"]}
+{"input":"which tent is yours?","gold":"question","group":"train-q-which","vocab":["tent"]}
+{"input":"she asked if the camera was heavy","gold":"statement","group":"train-s-asked","vocab":["camera"]}
+{"input":"where is the bucket?","gold":"question","group":"train-q-where","vocab":["bucket"]}
+{"input":"when I came back the tent was cold","gold":"statement","group":"train-s-came","vocab":["tent"]}
+{"input":"nobody knows where the oven is","gold":"statement","group":"train-s-nobody","vocab":["oven"]}
+{"input":"when I came back the badge was ready","gold":"statement","group":"train-s-came","vocab":["badge"]}
+{"input":"When will the ticket be heavy?","gold":"question","group":"train-q-when","vocab":["ticket"]}
+{"input":"when I came back the box was missing","gold":"statement","group":"train-s-came","vocab":["box"]}
+{"input":"could you pack my kettle","gold":"request","group":"train-r-could","vocab":["kettle"]}
+{"input":"What a mess the form is","gold":"statement","group":"train-s-mess","vocab":["form"]}
+{"input":"please close the umbrella","gold":"request","group":"train-r-please","vocab":["umbrella"]}
+{"input":"please bring the box","gold":"request","group":"train-r-please","vocab":["box"]}
+{"input":"when will the drill be full","gold":"question","group":"train-q-when","vocab":["drill"]}
+{"input":"send the scarf before lunch","gold":"request","group":"train-r-lunch","vocab":["scarf"]}
+{"input":"Did you check the charger","gold":"question","group":"train-q-did","vocab":["charger"]}
+{"input":"has the box been closed","gold":"question","group":"train-q-has","vocab":["box"]}
+{"input":"nobody knows where the folder is","gold":"statement","group":"train-s-nobody","vocab":["folder"]}
+{"input":"is the cable broken","gold":"question","group":"train-q-is","vocab":["cable"]}
+{"input":"why did you clean the ladder","gold":"question","group":"train-q-why","vocab":["ladder"]}
+{"input":"Why did you empty the scarf?","gold":"question","group":"train-q-why","vocab":["scarf"]}
+{"input":"Did you close the ticket","gold":"question","group":"train-q-did","vocab":["ticket"]}
+{"input":"I need you to move the report","gold":"request","group":"train-r-need","vocab":["report"]}
+{"input":"is the plant open?","gold":"question","group":"train-q-is","vocab":["plant"]}
+{"input":"has the plant been labelled","gold":"question","group":"train-q-has","vocab":["plant"]}
+{"input":"Send the parcel before lunch","gold":"request","group":"train-r-lunch","vocab":["parcel"]}
+{"input":"don't forget to bring the key","gold":"request","group":"train-r-forget","vocab":["key"]}
+{"input":"who took my sofa?","gold":"question","group":"train-q-who","vocab":["sofa"]}
+{"input":"label the mug before lunch","gold":"request","group":"train-r-lunch","vocab":["mug"]}
+{"input":"are you done with the kettle?","gold":"question","group":"train-q-done","vocab":["kettle"]}
+{"input":"please close the ticket","gold":"request","group":"train-r-please","vocab":["ticket"]}
+{"input":"When I came back the ladder was empty","gold":"statement","group":"train-s-came","vocab":["ladder"]}
+{"input":"which umbrella is yours","gold":"question","group":"train-q-which","vocab":["umbrella"]}
+{"input":"you checked the chair again","gold":"statement","group":"train-s-again","vocab":["chair"]}
+{"input":"pack the oven please","gold":"request","group":"train-r-end","vocab":["oven"]}
+{"input":"Are you done with the kettle","gold":"question","group":"train-q-done","vocab":["kettle"]}
+{"input":"the scarf is full","gold":"statement","group":"train-s-is","vocab":["scarf"]}
+{"input":"are you done with the badge","gold":"question","group":"train-q-done","vocab":["badge"]}
+{"input":"what a mess the bike is","gold":"statement","group":"train-s-mess","vocab":["bike"]}
+{"input":"nobody knows where the jacket is","gold":"statement","group":"train-s-nobody","vocab":["jacket"]}
+{"input":"I signed the form yesterday","gold":"statement","group":"train-s-yesterday","vocab":["form"]}
+{"input":"how lucky that the scarf was dry","gold":"statement","group":"train-s-lucky","vocab":["scarf"]}
+{"input":"please check the folder","gold":"request","group":"train-r-please","vocab":["folder"]}
+{"input":"are you done with the sofa","gold":"question","group":"train-q-done","vocab":["sofa"]}
+{"input":"label the laptop please","gold":"request","group":"train-r-end","vocab":["laptop"]}
+{"input":"the folder is missing","gold":"statement","group":"train-s-is","vocab":["folder"]}
+{"input":"do you know where the cable is?","gold":"question","group":"train-q-know","vocab":["cable"]}
+{"input":"don't forget to move the ladder","gold":"request","group":"train-r-forget","vocab":["ladder"]}
+{"input":"how lucky that the scarf was clean","gold":"statement","group":"train-s-lucky","vocab":["scarf"]}
+{"input":"Did you send the chair?","gold":"question","group":"train-q-did","vocab":["chair"]}
+{"input":"you returned the ladder again","gold":"statement","group":"train-s-again","vocab":["ladder"]}
+{"input":"when will the chair be broken?","gold":"question","group":"train-q-when","vocab":["chair"]}
+{"input":"You closed the scarf again","gold":"statement","group":"train-s-again","vocab":["scarf"]}
+{"input":"who took my form?","gold":"question","group":"train-q-who","vocab":["form"]}
+{"input":"I returned the oven yesterday","gold":"statement","group":"train-s-yesterday","vocab":["oven"]}
+{"input":"did you check the ticket","gold":"question","group":"train-q-did","vocab":["ticket"]}
+{"input":"I checked the umbrella yesterday","gold":"statement","group":"train-s-yesterday","vocab":["umbrella"]}
+{"input":"please return the charger","gold":"request","group":"train-r-please","vocab":["charger"]}
+{"input":"could you wash my camera","gold":"request","group":"train-r-could","vocab":["camera"]}
+{"input":"Can you wash the mug","gold":"request","group":"train-r-can","vocab":["mug"]}
+{"input":"I need you to clean the charger","gold":"request","group":"train-r-need","vocab":["charger"]}
+{"input":"she asked if the jacket was late","gold":"statement","group":"train-s-asked","vocab":["jacket"]}
+{"input":"are you done with the key","gold":"question","group":"train-q-done","vocab":["key"]}
+{"input":"how lucky that the form was heavy","gold":"statement","group":"train-s-lucky","vocab":["form"]}
+{"input":"the lamp is cold","gold":"statement","group":"train-s-is","vocab":["lamp"]}
+{"input":"how lucky that the report was missing","gold":"statement","group":"train-s-lucky","vocab":["report"]}
+{"input":"what a mess the cable is","gold":"statement","group":"train-s-mess","vocab":["cable"]}
+{"input":"what is wrong with the bucket","gold":"question","group":"train-q-wrong","vocab":["bucket"]}
+{"input":"how lucky that the plant was clean","gold":"statement","group":"train-s-lucky","vocab":["plant"]}
+{"input":"Did you charge the lamp","gold":"question","group":"train-q-did","vocab":["lamp"]}
+{"input":"has the tent been sent?","gold":"question","group":"train-q-has","vocab":["tent"]}
+{"input":"Are you done with the report","gold":"question","group":"train-q-done","vocab":["report"]}
+{"input":"please sign the receipt","gold":"request","group":"train-r-please","vocab":["receipt"]}
+{"input":"can you label the mug","gold":"request","group":"train-r-can","vocab":["mug"]}
+{"input":"The key is dry","gold":"statement","group":"train-s-is","vocab":["key"]}
+{"input":"do you know where the parcel is","gold":"question","group":"train-q-know","vocab":["parcel"]}
+{"input":"who took my parcel","gold":"question","group":"train-q-who","vocab":["parcel"]}
+{"input":"return the key before lunch","gold":"request","group":"train-r-lunch","vocab":["key"]}
+{"input":"Who took my key?","gold":"question","group":"train-q-who","vocab":["key"]}
+{"input":"the laptop is dry","gold":"statement","group":"train-s-is","vocab":["laptop"]}
+{"input":"close the key before lunch","gold":"request","group":"train-r-lunch","vocab":["key"]}
+{"input":"you washed the report again","gold":"statement","group":"train-s-again","vocab":["report"]}
+{"input":"don't forget to print the kettle","gold":"request","group":"train-r-forget","vocab":["kettle"]}
+{"input":"bring the box please","gold":"request","group":"train-r-end","vocab":["box"]}
+{"input":"Where is the laptop","gold":"question","group":"train-q-where","vocab":["laptop"]}
+{"input":"I opened the tent yesterday","gold":"statement","group":"train-s-yesterday","vocab":["tent"]}
+{"input":"how lucky that the jacket was late","gold":"statement","group":"train-s-lucky","vocab":["jacket"]}
+{"input":"when I came back the umbrella was clean","gold":"statement","group":"train-s-came","vocab":["umbrella"]}
+{"input":"can you send the chair","gold":"request","group":"train-r-can","vocab":["chair"]}
+{"input":"I need you to charge the report","gold":"request","group":"train-r-need","vocab":["report"]}
+{"input":"could you clean my jacket","gold":"request","group":"train-r-could","vocab":["jacket"]}
+{"input":"Has the drill been fixed","gold":"question","group":"train-q-has","vocab":["drill"]}
+{"input":"When I came back the ticket was open","gold":"statement","group":"train-s-came","vocab":["ticket"]}
+{"input":"is the invoice ready","gold":"question","group":"train-q-is","vocab":["invoice"]}
+{"input":"when I came back the cable was heavy","gold":"statement","group":"train-s-came","vocab":["cable"]}
+{"input":"has the box been brought","gold":"question","group":"train-q-has","vocab":["box"]}
+{"input":"where is the badge?","gold":"question","group":"train-q-where","vocab":["badge"]}
+{"input":"Nobody knows where the chair is","gold":"statement","group":"train-s-nobody","vocab":["chair"]}
+{"input":"the parcel is cold","gold":"statement","group":"train-s-is","vocab":["parcel"]}
+{"input":"nobody knows where the form is","gold":"statement","group":"train-s-nobody","vocab":["form"]}
+{"input":"could you clean my lamp?","gold":"request","group":"train-r-could","vocab":["lamp"]}
+{"input":"nobody knows where the bike is","gold":"statement","group":"train-s-nobody","vocab":["bike"]}
+{"input":"when I came back the key was heavy","gold":"statement","group":"train-s-came","vocab":["key"]}
+{"input":"are you done with the chair","gold":"question","group":"train-q-done","vocab":["chair"]}
+{"input":"Don't forget to empty the mug","gold":"request","group":"train-r-forget","vocab":["mug"]}
+{"input":"is the oven clean","gold":"question","group":"train-q-is","vocab":["oven"]}
+{"input":"move the invoice before lunch","gold":"request","group":"train-r-lunch","vocab":["invoice"]}
+{"input":"which plant is yours?","gold":"question","group":"train-q-which","vocab":["plant"]}
+{"input":"When will the chair be dry?","gold":"question","group":"train-q-when","vocab":["chair"]}
+{"input":"did you open the chair?","gold":"question","group":"train-q-did","vocab":["chair"]}
+{"input":"are you done with the box?","gold":"question","group":"train-q-done","vocab":["box"]}
+{"input":"please return the oven","gold":"request","group":"train-r-please","vocab":["oven"]}
+{"input":"I closed the scarf yesterday","gold":"statement","group":"train-s-yesterday","vocab":["scarf"]}
+{"input":"are you done with the laptop?","gold":"question","group":"train-q-done","vocab":["laptop"]}
+{"input":"would you charge the kettle for me?","gold":"request","group":"train-r-would","vocab":["kettle"]}
+{"input":"could you clean my chair","gold":"request","group":"train-r-could","vocab":["chair"]}
+{"input":"I need you to return the bucket","gold":"request","group":"train-r-need","vocab":["bucket"]}
+{"input":"nobody knows where the invoice is","gold":"statement","group":"train-s-nobody","vocab":["invoice"]}
+{"input":"did you move the report","gold":"question","group":"train-q-did","vocab":["report"]}
+{"input":"Please fix the umbrella","gold":"request","group":"train-r-please","vocab":["umbrella"]}
+{"input":"when I came back the chair was open","gold":"statement","group":"train-s-came","vocab":["chair"]}
+{"input":"return the receipt before lunch","gold":"request","group":"train-r-lunch","vocab":["receipt"]}
+{"input":"she asked if the scarf was clean","gold":"statement","group":"train-s-asked","vocab":["scarf"]}
+{"input":"don't forget to close the scarf","gold":"request","group":"train-r-forget","vocab":["scarf"]}
+{"input":"please wash the plant","gold":"request","group":"train-r-please","vocab":["plant"]}
+{"input":"which bike is yours?","gold":"question","group":"train-q-which","vocab":["bike"]}
+{"input":"she asked if the mug was dry","gold":"statement","group":"train-s-asked","vocab":["mug"]}
+{"input":"Did you move the jacket?","gold":"question","group":"train-q-did","vocab":["jacket"]}
+{"input":"the tent is late","gold":"statement","group":"train-s-is","vocab":["tent"]}
+{"input":"I need you to fix the badge","gold":"request","group":"train-r-need","vocab":["badge"]}
+{"input":"You cleaned the bucket again","gold":"statement","group":"train-s-again","vocab":["bucket"]}
+{"input":"I need you to bring the scarf","gold":"request","group":"train-r-need","vocab":["scarf"]}
+{"input":"would you pack the plant for me?","gold":"request","group":"train-r-would","vocab":["plant"]}
+{"input":"she asked if the ladder was dry","gold":"statement","group":"train-s-asked","vocab":["ladder"]}
+{"input":"How lucky that the lamp was ready","gold":"statement","group":"train-s-lucky","vocab":["lamp"]}
+{"input":"why did you move the mug","gold":"question","group":"train-q-why","vocab":["mug"]}
+{"input":"where is the folder?","gold":"question","group":"train-q-where","vocab":["folder"]}
+{"input":"nobody knows where the bucket is","gold":"statement","group":"train-s-nobody","vocab":["bucket"]}
+{"input":"I need you to print the ladder","gold":"request","group":"train-r-need","vocab":["ladder"]}
+{"input":"Open the printer before lunch","gold":"request","group":"train-r-lunch","vocab":["printer"]}
+{"input":"how lucky that the badge was heavy","gold":"statement","group":"train-s-lucky","vocab":["badge"]}
+{"input":"could you wash my cable","gold":"request","group":"train-r-could","vocab":["cable"]}
+{"input":"I need you to sign the chair","gold":"request","group":"train-r-need","vocab":["chair"]}
+{"input":"what is wrong with the plant","gold":"question","group":"train-q-wrong","vocab":["plant"]}
+{"input":"Which scarf is yours?","gold":"question","group":"train-q-which","vocab":["scarf"]}
+{"input":"where is the invoice?","gold":"question","group":"train-q-where","vocab":["invoice"]}
+{"input":"the jacket is cold","gold":"statement","group":"train-s-is","vocab":["jacket"]}
+{"input":"has the chair been moved?","gold":"question","group":"train-q-has","vocab":["chair"]}
+{"input":"send the parcel before lunch","gold":"request","group":"train-r-lunch","vocab":["parcel"]}
+{"input":"don't forget to open the ladder","gold":"request","group":"train-r-forget","vocab":["ladder"]}
+{"input":"which sofa is yours","gold":"question","group":"train-q-which","vocab":["sofa"]}
+{"input":"do you know where the plant is?","gold":"question","group":"train-q-know","vocab":["plant"]}
+{"input":"don't forget to close the plant","gold":"request","group":"train-r-forget","vocab":["plant"]}
+{"input":"when will the ticket be cold?","gold":"question","group":"train-q-when","vocab":["ticket"]}
+{"input":"why did you open the bucket?","gold":"question","group":"train-q-why","vocab":["bucket"]}
+{"input":"is the jacket full","gold":"question","group":"train-q-is","vocab":["jacket"]}
+{"input":"who took my parcel?","gold":"question","group":"train-q-who","vocab":["parcel"]}
+{"input":"where is the chair","gold":"question","group":"train-q-where","vocab":["chair"]}
+{"input":"nobody knows where the jacket is","gold":"statement","group":"train-s-nobody","vocab":["jacket"]}
+{"input":"I emptied the key yesterday","gold":"statement","group":"train-s-yesterday","vocab":["key"]}
+{"input":"Are you done with the mug?","gold":"question","group":"train-q-done","vocab":["mug"]}
+{"input":"who took my badge?","gold":"question","group":"train-q-who","vocab":["badge"]}
+{"input":"do you know where the cable is","gold":"question","group":"train-q-know","vocab":["cable"]}
+{"input":"please return the box","gold":"request","group":"train-r-please","vocab":["box"]}
+{"input":"where is the parcel?","gold":"question","group":"train-q-where","vocab":["parcel"]}
+{"input":"please open the invoice","gold":"request","group":"train-r-please","vocab":["invoice"]}
+{"input":"who took my laptop","gold":"question","group":"train-q-who","vocab":["laptop"]}
+{"input":"Pack the charger before lunch","gold":"request","group":"train-r-lunch","vocab":["charger"]}
+{"input":"are you done with the jacket","gold":"question","group":"train-q-done","vocab":["jacket"]}
+{"input":"would you wash the invoice for me?","gold":"request","group":"train-r-would","vocab":["invoice"]}
+{"input":"could you bring my report?","gold":"request","group":"train-r-could","vocab":["report"]}
+{"input":"The form is broken","gold":"statement","group":"train-s-is","vocab":["form"]}
+{"input":"where is the badge","gold":"question","group":"train-q-where","vocab":["badge"]}
+{"input":"I charged the charger yesterday","gold":"statement","group":"train-s-yesterday","vocab":["charger"]}
+{"input":"don't forget to fix the camera","gold":"request","group":"train-r-forget","vocab":["camera"]}
+{"input":"Who took my ladder","gold":"question","group":"train-q-who","vocab":["ladder"]}
+{"input":"I need you to clean the invoice","gold":"request","group":"train-r-need","vocab":["invoice"]}
+{"input":"Which chair is yours?","gold":"question","group":"train-q-which","vocab":["chair"]}
+{"input":"I washed the report yesterday","gold":"statement","group":"train-s-yesterday","vocab":["report"]}
+{"input":"please check the jacket","gold":"request","group":"train-r-please","vocab":["jacket"]}
+{"input":"did you send the ladder","gold":"question","group":"train-q-did","vocab":["ladder"]}
+{"input":"could you empty my invoice","gold":"request","group":"train-r-could","vocab":["invoice"]}
+{"input":"when will the camera be open","gold":"question","group":"train-q-when","vocab":["camera"]}
+{"input":"don't forget to label the sofa","gold":"request","group":"train-r-forget","vocab":["sofa"]}
+{"input":"nobody knows where the scarf is","gold":"statement","group":"train-s-nobody","vocab":["scarf"]}
+{"input":"label the report please","gold":"request","group":"train-r-end","vocab":["report"]}
+{"input":"how lucky that the key was new","gold":"statement","group":"train-s-lucky","vocab":["key"]}
+{"input":"the report is broken","gold":"statement","group":"train-s-is","vocab":["report"]}
+{"input":"don't forget to print the drill","gold":"request","group":"train-r-forget","vocab":["drill"]}
+{"input":"when I came back the kettle was clean","gold":"statement","group":"train-s-came","vocab":["kettle"]}
+{"input":"did you move the box?","gold":"question","group":"train-q-did","vocab":["box"]}
+{"input":"are you done with the laptop?","gold":"question","group":"train-q-done","vocab":["laptop"]}
+{"input":"Who took my printer?","gold":"question","group":"train-q-who","vocab":["printer"]}
+{"input":"don't forget to pack the report","gold":"request","group":"train-r-forget","vocab":["report"]}
+{"input":"you closed the chair again","gold":"statement","group":"train-s-again","vocab":["chair"]}
+{"input":"are you done with the drill?","gold":"question","group":"train-q-done","vocab":["drill"]}
+{"input":"print the report please","gold":"request","group":"train-r-end","vocab":["report"]}
+{"input":"you closed the ticket again","gold":"statement","group":"train-s-again","vocab":["ticket"]}
+{"input":"I need you to label the kettle","gold":"request","group":"train-r-need","vocab":["kettle"]}
+{"input":"do you know where the lamp is","gold":"question","group":"train-q-know","vocab":["lamp"]}
+{"input":"Do you know where the laptop is?","gold":"question","group":"train-q-know","vocab":["laptop"]}
+{"input":"Nobody knows where the box is","gold":"statement","group":"train-s-nobody","vocab":["box"]}
+{"input":"could you close my bike","gold":"request","group":"train-r-could","vocab":["bike"]}
+{"input":"I need you to empty the tent","gold":"request","group":"train-r-need","vocab":["tent"]}
+{"input":"What a mess the bucket is","gold":"statement","group":"train-s-mess","vocab":["bucket"]}
+{"input":"You signed the parcel again","gold":"statement","group":"train-s-again","vocab":["parcel"]}
+{"input":"I checked the ticket yesterday","gold":"statement","group":"train-s-yesterday","vocab":["ticket"]}
+{"input":"I need you to fix the invoice","gold":"request","group":"train-r-need","vocab":["invoice"]}
+{"input":"You washed the parcel again","gold":"statement","group":"train-s-again","vocab":["parcel"]}
+{"input":"what is wrong with the charger?","gold":"question","group":"train-q-wrong","vocab":["charger"]}
+{"input":"I need you to bring the lamp","gold":"request","group":"train-r-need","vocab":["lamp"]}
+{"input":"nobody knows where the lamp is","gold":"statement","group":"train-s-nobody","vocab":["lamp"]}
+{"input":"she asked if the report was dry","gold":"statement","group":"train-s-asked","vocab":["report"]}
+{"input":"return the folder before lunch","gold":"request","group":"train-r-lunch","vocab":["folder"]}
+{"input":"where is the ladder?","gold":"question","group":"train-q-where","vocab":["ladder"]}
+{"input":"what a mess the box is","gold":"statement","group":"train-s-mess","vocab":["box"]}
+{"input":"don't forget to fix the charger","gold":"request","group":"train-r-forget","vocab":["charger"]}
+{"input":"you sent the receipt again","gold":"statement","group":"train-s-again","vocab":["receipt"]}
+{"input":"I fixed the invoice yesterday","gold":"statement","group":"train-s-yesterday","vocab":["invoice"]}
+{"input":"what a mess the scarf is","gold":"statement","group":"train-s-mess","vocab":["scarf"]}
+{"input":"Check the receipt please","gold":"request","group":"train-r-end","vocab":["receipt"]}
+{"input":"when will the key be ready?","gold":"question","group":"train-q-when","vocab":["key"]}
+{"input":"don't forget to print the chair","gold":"request","group":"train-r-forget","vocab":["chair"]}
+{"input":"nobody knows where the sofa is","gold":"statement","group":"train-s-nobody","vocab":["sofa"]}
+{"input":"are you done with the oven?","gold":"question","group":"train-q-done","vocab":["oven"]}
+{"input":"are you done with the report","gold":"question","group":"train-q-done","vocab":["report"]}
+{"input":"Why did you clean the key?","gold":"question","group":"train-q-why","vocab":["key"]}
+{"input":"don't forget to clean the laptop","gold":"request","group":"train-r-forget","vocab":["laptop"]}
+{"input":"the ticket is missing","gold":"statement","group":"train-s-is","vocab":["ticket"]}
+{"input":"empty the ladder please","gold":"request","group":"train-r-end","vocab":["ladder"]}
+{"input":"which report is yours?","gold":"question","group":"train-q-which","vocab":["report"]}
+{"input":"how lucky that the kettle was late","gold":"statement","group":"train-s-lucky","vocab":["kettle"]}
+{"input":"would you move the report for me","gold":"request","group":"train-r-would","vocab":["report"]}
+{"input":"I need you to wash the chair","gold":"request","group":"train-r-need","vocab":["chair"]}
+{"input":"don't forget to wash the camera","gold":"request","group":"train-r-forget","vocab":["camera"]}
+{"input":"When I came back the charger was missing","gold":"statement","group":"train-s-came","vocab":["charger"]}
+{"input":"I brought the sofa yesterday","gold":"statement","group":"train-s-yesterday","vocab":["sofa"]}
+{"input":"Clean the sofa please","gold":"request","group":"train-r-end","vocab":["sofa"]}
+{"input":"how lucky that the lamp was dry","gold":"statement","group":"train-s-lucky","vocab":["lamp"]}
+{"input":"could you close my kettle?","gold":"request","group":"train-r-could","vocab":["kettle"]}
+{"input":"I closed the report yesterday","gold":"statement","group":"train-s-yesterday","vocab":["report"]}
+{"input":"which mug is yours?","gold":"question","group":"train-q-which","vocab":["mug"]}
+{"input":"which tent is yours","gold":"question","group":"train-q-which","vocab":["tent"]}
+{"input":"I need you to print the report","gold":"request","group":"train-r-need","vocab":["report"]}
+{"input":"don't forget to move the charger","gold":"request","group":"train-r-forget","vocab":["charger"]}
+{"input":"Who took my cable?","gold":"question","group":"train-q-who","vocab":["cable"]}
+{"input":"can you sign the bike","gold":"request","group":"train-r-can","vocab":["bike"]}
+{"input":"sign the ladder please","gold":"request","group":"train-r-end","vocab":["ladder"]}
+{"input":"can you pack the tent?","gold":"request","group":"train-r-can","vocab":["tent"]}
+{"input":"Are you done with the receipt?","gold":"question","group":"train-q-done","vocab":["receipt"]}
+{"input":"Can you return the drill","gold":"request","group":"train-r-can","vocab":["drill"]}
+{"input":"Could you close my receipt","gold":"request","group":"train-r-could","vocab":["receipt"]}
+{"input":"what is wrong with the lamp","gold":"question","group":"train-q-wrong","vocab":["lamp"]}
+{"input":"is the printer missing?","gold":"question","group":"train-q-is","vocab":["printer"]}
+{"input":"how lucky that the badge was cold","gold":"statement","group":"train-s-lucky","vocab":["badge"]}
+{"input":"can you wash the jacket","gold":"request","group":"train-r-can","vocab":["jacket"]}
+{"input":"which tent is yours","gold":"question","group":"train-q-which","vocab":["tent"]}
+{"input":"I charged the charger yesterday","gold":"statement","group":"train-s-yesterday","vocab":["charger"]}
+{"input":"can you close the bike?","gold":"request","group":"train-r-can","vocab":["bike"]}
+{"input":"When I came back the sofa was empty","gold":"statement","group":"train-s-came","vocab":["sofa"]}
+{"input":"the laptop is missing","gold":"statement","group":"train-s-is","vocab":["laptop"]}
+{"input":"where is the parcel?","gold":"question","group":"train-q-where","vocab":["parcel"]}
+{"input":"has the report been fixed?","gold":"question","group":"train-q-has","vocab":["report"]}
+{"input":"would you send the report for me?","gold":"request","group":"train-r-would","vocab":["report"]}
+{"input":"I printed the laptop yesterday","gold":"statement","group":"train-s-yesterday","vocab":["laptop"]}
+{"input":"would you charge the form for me","gold":"request","group":"train-r-would","vocab":["form"]}
+{"input":"please clean the camera","gold":"request","group":"train-r-please","vocab":["camera"]}
+{"input":"can you check the ticket","gold":"request","group":"train-r-can","vocab":["ticket"]}
+{"input":"Nobody knows where the receipt is","gold":"statement","group":"train-s-nobody","vocab":["receipt"]}
+{"input":"is the parcel heavy?","gold":"question","group":"train-q-is","vocab":["parcel"]}
+{"input":"empty the laptop before lunch","gold":"request","group":"train-r-lunch","vocab":["laptop"]}
+{"input":"who took my invoice?","gold":"question","group":"train-q-who","vocab":["invoice"]}
+{"input":"can you sign the parcel?","gold":"request","group":"train-r-can","vocab":["parcel"]}
+{"input":"could you label my cable","gold":"request","group":"train-r-could","vocab":["cable"]}
+{"input":"I need you to bring the box","gold":"request","group":"train-r-need","vocab":["box"]}
+{"input":"what a mess the invoice is","gold":"statement","group":"train-s-mess","vocab":["invoice"]}
+{"input":"Nobody knows where the printer is","gold":"statement","group":"train-s-nobody","vocab":["printer"]}
+{"input":"is the bucket ready?","gold":"question","group":"train-q-is","vocab":["bucket"]}
+{"input":"did you pack the receipt","gold":"question","group":"train-q-did","vocab":["receipt"]}
+{"input":"you cleaned the jacket again","gold":"statement","group":"train-s-again","vocab":["jacket"]}
+{"input":"did you send the receipt","gold":"question","group":"train-q-did","vocab":["receipt"]}
+{"input":"I need you to clean the lamp","gold":"request","group":"train-r-need","vocab":["lamp"]}
+{"input":"what is wrong with the invoice","gold":"question","group":"train-q-wrong","vocab":["invoice"]}
+{"input":"Clean the ticket please","gold":"request","group":"train-r-end","vocab":["ticket"]}
+{"input":"has the camera been checked","gold":"question","group":"train-q-has","vocab":["camera"]}
+{"input":"when I came back the bike was dry","gold":"statement","group":"train-s-came","vocab":["bike"]}
+{"input":"please clean the oven","gold":"request","group":"train-r-please","vocab":["oven"]}
+{"input":"Please clean the jacket","gold":"request","group":"train-r-please","vocab":["jacket"]}
+{"input":"Could you fix my kettle?","gold":"request","group":"train-r-could","vocab":["kettle"]}
+{"input":"don't forget to pack the mug","gold":"request","group":"train-r-forget","vocab":["mug"]}
+{"input":"can you clean the charger?","gold":"request","group":"train-r-can","vocab":["charger"]}
+{"input":"when will the scarf be missing","gold":"question","group":"train-q-when","vocab":["scarf"]}
+{"input":"where is the scarf?","gold":"question","group":"train-q-where","vocab":["scarf"]}
+{"input":"Which box is yours?","gold":"question","group":"train-q-which","vocab":["box"]}
+{"input":"what is wrong with the kettle","gold":"question","group":"train-q-wrong","vocab":["kettle"]}
+{"input":"how lucky that the jacket was new","gold":"statement","group":"train-s-lucky","vocab":["jacket"]}
+{"input":"Please open the umbrella","gold":"request","group":"train-r-please","vocab":["umbrella"]}
+{"input":"why did you fix the bike","gold":"question","group":"train-q-why","vocab":["bike"]}
+{"input":"has the bike been moved","gold":"question","group":"train-q-has","vocab":["bike"]}
+{"input":"do you know where the ladder is?","gold":"question","group":"train-q-know","vocab":["ladder"]}
+{"input":"when will the charger be full","gold":"question","group":"train-q-when","vocab":["charger"]}
+{"input":"When will the umbrella be full?","gold":"question","group":"train-q-when","vocab":["umbrella"]}
+{"input":"why did you move the mug?","gold":"question","group":"train-q-why","vocab":["mug"]}
+{"input":"can you wash the tent","gold":"request","group":"train-r-can","vocab":["tent"]}
+{"input":"I need you to check the oven","gold":"request","group":"train-r-need","vocab":["oven"]}
+{"input":"close the parcel before lunch","gold":"request","group":"train-r-lunch","vocab":["parcel"]}
+{"input":"what a mess the mug is","gold":"statement","group":"train-s-mess","vocab":["mug"]}
+{"input":"when I came back the sofa was open","gold":"statement","group":"train-s-came","vocab":["sofa"]}
+{"input":"what a mess the camera is","gold":"statement","group":"train-s-mess","vocab":["camera"]}
+{"input":"would you print the mug for me?","gold":"request","group":"train-r-would","vocab":["mug"]}
+{"input":"When I came back the receipt was empty","gold":"statement","group":"train-s-came","vocab":["receipt"]}
+{"input":"I need you to charge the laptop","gold":"request","group":"train-r-need","vocab":["laptop"]}
+{"input":"did you check the plant?","gold":"question","group":"train-q-did","vocab":["plant"]}
+{"input":"who took my umbrella","gold":"question","group":"train-q-who","vocab":["umbrella"]}
+{"input":"I fixed the bike yesterday","gold":"statement","group":"train-s-yesterday","vocab":["bike"]}
+{"input":"Do you know where the invoice is","gold":"question","group":"train-q-know","vocab":["invoice"]}
+{"input":"Can you bring the scarf?","gold":"request","group":"train-r-can","vocab":["scarf"]}
+{"input":"Would you print the lamp for me?","gold":"request","group":"train-r-would","vocab":["lamp"]}
+{"input":"Did you label the report?","gold":"question","group":"train-q-did","vocab":["report"]}
+{"input":"Return the key before lunch","gold":"request","group":"train-r-lunch","vocab":["key"]}
+{"input":"is the printer clean","gold":"question","group":"train-q-is","vocab":["printer"]}
+{"input":"what is wrong with the form?","gold":"question","group":"train-q-wrong","vocab":["form"]}
+{"input":"I charged the sofa yesterday","gold":"statement","group":"train-s-yesterday","vocab":["sofa"]}
+{"input":"is the invoice new?","gold":"question","group":"train-q-is","vocab":["invoice"]}
+{"input":"Don't forget to empty the ladder","gold":"request","group":"train-r-forget","vocab":["ladder"]}
+{"input":"how lucky that the folder was broken","gold":"statement","group":"train-s-lucky","vocab":["folder"]}
+{"input":"when I came back the cable was full","gold":"statement","group":"train-s-came","vocab":["cable"]}
+{"input":"has the form been emptied","gold":"question","group":"train-q-has","vocab":["form"]}
+{"input":"would you send the bike for me","gold":"request","group":"train-r-would","vocab":["bike"]}
+{"input":"how lucky that the laptop was ready","gold":"statement","group":"train-s-lucky","vocab":["laptop"]}
+{"input":"has the report been emptied","gold":"question","group":"train-q-has","vocab":["report"]}
+{"input":"nobody knows where the lamp is","gold":"statement","group":"train-s-nobody","vocab":["lamp"]}
+{"input":"has the badge been fixed","gold":"question","group":"train-q-has","vocab":["badge"]}
+{"input":"Nobody knows where the laptop is","gold":"statement","group":"train-s-nobody","vocab":["laptop"]}
+{"input":"nobody knows where the jacket is","gold":"statement","group":"train-s-nobody","vocab":["jacket"]}
+{"input":"did you pack the kettle","gold":"question","group":"train-q-did","vocab":["kettle"]}
+{"input":"please pack the kettle","gold":"request","group":"train-r-please","vocab":["kettle"]}
+{"input":"When will the bike be ready?","gold":"question","group":"train-q-when","vocab":["bike"]}
+{"input":"Is the chair full?","gold":"question","group":"train-q-is","vocab":["chair"]}
+{"input":"how lucky that the ladder was clean","gold":"statement","group":"train-s-lucky","vocab":["ladder"]}
+{"input":"I printed the key yesterday","gold":"statement","group":"train-s-yesterday","vocab":["key"]}
+{"input":"nobody knows where the folder is","gold":"statement","group":"train-s-nobody","vocab":["folder"]}
+{"input":"print the printer before lunch","gold":"request","group":"train-r-lunch","vocab":["printer"]}
+{"input":"where is the form?","gold":"question","group":"train-q-where","vocab":["form"]}
+{"input":"Which form is yours?","gold":"question","group":"train-q-which","vocab":["form"]}
+{"input":"you charged the jacket again","gold":"statement","group":"train-s-again","vocab":["jacket"]}
+{"input":"Could you open my jacket","gold":"request","group":"train-r-could","vocab":["jacket"]}
+{"input":"she asked if the kettle was open","gold":"statement","group":"train-s-asked","vocab":["kettle"]}
+{"input":"I opened the ticket yesterday","gold":"statement","group":"train-s-yesterday","vocab":["ticket"]}
+{"input":"please pack the scarf","gold":"request","group":"train-r-please","vocab":["scarf"]}
+{"input":"Has the box been washed","gold":"question","group":"train-q-has","vocab":["box"]}
+{"input":"she asked if the folder was broken","gold":"statement","group":"train-s-asked","vocab":["folder"]}
+{"input":"Who took my bike?","gold":"question","group":"train-q-who","vocab":["bike"]}
+{"input":"she asked if the plant was empty","gold":"statement","group":"train-s-asked","vocab":["plant"]}
+{"input":"don't forget to fix the bike","gold":"request","group":"train-r-forget","vocab":["bike"]}
+{"input":"she asked if the jacket was late","gold":"statement","group":"train-s-asked","vocab":["jacket"]}
+{"input":"Could you pack my parcel","gold":"request","group":"train-r-could","vocab":["parcel"]}
+{"input":"I need you to fix the tent","gold":"request","group":"train-r-need","vocab":["tent"]}
+{"input":"when I came back the printer was open","gold":"statement","group":"train-s-came","vocab":["printer"]}
+{"input":"Did you move the oven?","gold":"question","group":"train-q-did","vocab":["oven"]}
+{"input":"why did you label the chair?","gold":"question","group":"train-q-why","vocab":["chair"]}
+{"input":"I checked the lamp yesterday","gold":"statement","group":"train-s-yesterday","vocab":["lamp"]}
+{"input":"why did you clean the cable?","gold":"question","group":"train-q-why","vocab":["cable"]}
+{"input":"would you check the oven for me?","gold":"request","group":"train-r-would","vocab":["oven"]}
+{"input":"I need you to return the receipt","gold":"request","group":"train-r-need","vocab":["receipt"]}
+{"input":"the charger is missing","gold":"statement","group":"train-s-is","vocab":["charger"]}
+{"input":"nobody knows where the printer is","gold":"statement","group":"train-s-nobody","vocab":["printer"]}
+{"input":"Is the printer ready?","gold":"question","group":"train-q-is","vocab":["printer"]}
+{"input":"when I came back the umbrella was missing","gold":"statement","group":"train-s-came","vocab":["umbrella"]}
+{"input":"are you done with the mug","gold":"question","group":"train-q-done","vocab":["mug"]}
+{"input":"what a mess the receipt is","gold":"statement","group":"train-s-mess","vocab":["receipt"]}
+{"input":"when I came back the form was broken","gold":"statement","group":"train-s-came","vocab":["form"]}
+{"input":"label the bucket please","gold":"request","group":"train-r-end","vocab":["bucket"]}
+{"input":"do you know where the jacket is?","gold":"question","group":"train-q-know","vocab":["jacket"]}
+{"input":"please sign the chair","gold":"request","group":"train-r-please","vocab":["chair"]}
+{"input":"Pack the folder please","gold":"request","group":"train-r-end","vocab":["folder"]}
+{"input":"What is wrong with the sofa?","gold":"question","group":"train-q-wrong","vocab":["sofa"]}
+{"input":"I need you to sign the oven","gold":"request","group":"train-r-need","vocab":["oven"]}
+{"input":"clean the box before lunch","gold":"request","group":"train-r-lunch","vocab":["box"]}
+{"input":"what a mess the drill is","gold":"statement","group":"train-s-mess","vocab":["drill"]}
+{"input":"I need you to label the bike","gold":"request","group":"train-r-need","vocab":["bike"]}
+{"input":"Nobody knows where the invoice is","gold":"statement","group":"train-s-nobody","vocab":["invoice"]}
+{"input":"could you pack my bike?","gold":"request","group":"train-r-could","vocab":["bike"]}
+{"input":"sign the charger before lunch","gold":"request","group":"train-r-lunch","vocab":["charger"]}
+{"input":"Nobody knows where the scarf is","gold":"statement","group":"train-s-nobody","vocab":["scarf"]}
+{"input":"who took my laptop?","gold":"question","group":"train-q-who","vocab":["laptop"]}
+{"input":"I need you to open the invoice","gold":"request","group":"train-r-need","vocab":["invoice"]}
+{"input":"Label the charger please","gold":"request","group":"train-r-end","vocab":["charger"]}
+{"input":"Don't forget to move the bike","gold":"request","group":"train-r-forget","vocab":["bike"]}
+{"input":"where is the cable?","gold":"question","group":"train-q-where","vocab":["cable"]}
+{"input":"please print the report","gold":"request","group":"train-r-please","vocab":["report"]}
+{"input":"what is wrong with the plant?","gold":"question","group":"train-q-wrong","vocab":["plant"]}
+{"input":"clean the oven before lunch","gold":"request","group":"train-r-lunch","vocab":["oven"]}
+{"input":"nobody knows where the parcel is","gold":"statement","group":"train-s-nobody","vocab":["parcel"]}
+{"input":"she asked if the folder was new","gold":"statement","group":"train-s-asked","vocab":["folder"]}
+{"input":"when I came back the box was broken","gold":"statement","group":"train-s-came","vocab":["box"]}
+{"input":"print the kettle please","gold":"request","group":"train-r-end","vocab":["kettle"]}
+{"input":"I returned the plant yesterday","gold":"statement","group":"train-s-yesterday","vocab":["plant"]}
+{"input":"can you clean the box?","gold":"request","group":"train-r-can","vocab":["box"]}
+{"input":"Are you done with the camera?","gold":"question","group":"train-q-done","vocab":["camera"]}
+{"input":"is the parcel heavy?","gold":"question","group":"train-q-is","vocab":["parcel"]}
+{"input":"Has the parcel been moved","gold":"question","group":"train-q-has","vocab":["parcel"]}
+{"input":"Can you send the jacket?","gold":"request","group":"train-r-can","vocab":["jacket"]}
+{"input":"How lucky that the bucket was heavy","gold":"statement","group":"train-s-lucky","vocab":["bucket"]}
+{"input":"where is the scarf?","gold":"question","group":"train-q-where","vocab":["scarf"]}
+{"input":"what a mess the lamp is","gold":"statement","group":"train-s-mess","vocab":["lamp"]}
+{"input":"Would you sign the drill for me?","gold":"request","group":"train-r-would","vocab":["drill"]}
+{"input":"when I came back the camera was dry","gold":"statement","group":"train-s-came","vocab":["camera"]}
+{"input":"don't forget to print the cable","gold":"request","group":"train-r-forget","vocab":["cable"]}
+{"input":"when I came back the report was open","gold":"statement","group":"train-s-came","vocab":["report"]}
+{"input":"could you label my ladder","gold":"request","group":"train-r-could","vocab":["ladder"]}
+{"input":"check the umbrella before lunch","gold":"request","group":"train-r-lunch","vocab":["umbrella"]}
+{"input":"I need you to print the report","gold":"request","group":"train-r-need","vocab":["report"]}
+{"input":"I need you to close the jacket","gold":"request","group":"train-r-need","vocab":["jacket"]}
+{"input":"don't forget to clean the jacket","gold":"request","group":"train-r-forget","vocab":["jacket"]}
+{"input":"who took my scarf","gold":"question","group":"train-q-who","vocab":["scarf"]}
+{"input":"you charged the tent again","gold":"statement","group":"train-s-again","vocab":["tent"]}
+{"input":"Who took my invoice?","gold":"question","group":"train-q-who","vocab":["invoice"]}
+{"input":"who took my sofa","gold":"question","group":"train-q-who","vocab":["sofa"]}
+{"input":"when will the oven be clean","gold":"question","group":"train-q-when","vocab":["oven"]}
+{"input":"I need you to empty the receipt","gold":"request","group":"train-r-need","vocab":["receipt"]}
+{"input":"why did you open the mug?","gold":"question","group":"train-q-why","vocab":["mug"]}
+{"input":"don't forget to label the ticket","gold":"request","group":"train-r-forget","vocab":["ticket"]}
+{"input":"Did you fix the charger","gold":"question","group":"train-q-did","vocab":["charger"]}
+{"input":"Would you send the badge for me?","gold":"request","group":"train-r-would","vocab":["badge"]}
+{"input":"Bring the plant before lunch","gold":"request","group":"train-r-lunch","vocab":["plant"]}
+{"input":"the bike is cold","gold":"statement","group":"train-s-is","vocab":["bike"]}
+{"input":"When I came back the folder was ready","gold":"statement","group":"train-s-came","vocab":["folder"]}
+{"input":"What a mess the mug is","gold":"statement","group":"train-s-mess","vocab":["mug"]}
+{"input":"move the bike please","gold":"request","group":"train-r-end","vocab":["bike"]}
+{"input":"Can you print the tent","gold":"request","group":"train-r-can","vocab":["tent"]}
+{"input":"print the oven please","gold":"request","group":"train-r-end","vocab":["oven"]}
+{"input":"Could you label my chair","gold":"request","group":"train-r-could","vocab":["chair"]}
+{"input":"You checked the oven again","gold":"statement","group":"train-s-again","vocab":["oven"]}
+{"input":"I need you to wash the report","gold":"request","group":"train-r-need","vocab":["report"]}
+{"input":"I need you to label the lamp","gold":"request","group":"train-r-need","vocab":["lamp"]}
+{"input":"Could you send my mug?","gold":"request","group":"train-r-could","vocab":["mug"]}
+{"input":"please close the kettle","gold":"request","group":"train-r-please","vocab":["kettle"]}
+{"input":"nobody knows where the plant is","gold":"statement","group":"train-s-nobody","vocab":["plant"]}
+{"input":"wash the kettle please","gold":"request","group":"train-r-end","vocab":["kettle"]}
+{"input":"you returned the folder again","gold":"statement","group":"train-s-again","vocab":["folder"]}
+{"input":"you packed the charger again","gold":"statement","group":"train-s-again","vocab":["charger"]}
+{"input":"the badge is new","gold":"statement","group":"train-s-is","vocab":["badge"]}
+{"input":"how lucky that the printer was open","gold":"statement","group":"train-s-lucky","vocab":["printer"]}
+{"input":"did you fix the ticket?","gold":"question","group":"train-q-did","vocab":["ticket"]}
+{"input":"how lucky that the printer was dry","gold":"statement","group":"train-s-lucky","vocab":["printer"]}
+{"input":"I need you to check the lamp","gold":"request","group":"train-r-need","vocab":["lamp"]}
+{"input":"which lamp is yours?","gold":"question","group":"train-q-which","vocab":["lamp"]}
+{"input":"she asked if the form was heavy","gold":"statement","group":"train-s-asked","vocab":["form"]}
+{"input":"how lucky that the key was clean","gold":"statement","group":"train-s-lucky","vocab":["key"]}
+{"input":"sign the laptop before lunch","gold":"request","group":"train-r-lunch","vocab":["laptop"]}
+{"input":"when will the tent be ready?","gold":"question","group":"train-q-when","vocab":["tent"]}
+{"input":"could you move my tent","gold":"request","group":"train-r-could","vocab":["tent"]}
+{"input":"don't forget to empty the umbrella","gold":"request","group":"train-r-forget","vocab":["umbrella"]}
+{"input":"The receipt is late","gold":"statement","group":"train-s-is","vocab":["receipt"]}
+{"input":"has the invoice been washed","gold":"question","group":"train-q-has","vocab":["invoice"]}
+{"input":"can you open the badge","gold":"request","group":"train-r-can","vocab":["badge"]}
+{"input":"what a mess the report is","gold":"statement","group":"train-s-mess","vocab":["report"]}
+{"input":"don't forget to charge the form","gold":"request","group":"train-r-forget","vocab":["form"]}
+{"input":"what is wrong with the invoice","gold":"question","group":"train-q-wrong","vocab":["invoice"]}
+{"input":"where is the tent?","gold":"question","group":"train-q-where","vocab":["tent"]}
+{"input":"open the laptop please","gold":"request","group":"train-r-end","vocab":["laptop"]}
+{"input":"I returned the receipt yesterday","gold":"statement","group":"train-s-yesterday","vocab":["receipt"]}
+{"input":"where is the kettle?","gold":"question","group":"train-q-where","vocab":["kettle"]}
+{"input":"is the kettle heavy","gold":"question","group":"train-q-is","vocab":["kettle"]}
+{"input":"Has the ticket been signed?","gold":"question","group":"train-q-has","vocab":["ticket"]}
+{"input":"would you charge the charger for me?","gold":"request","group":"train-r-would","vocab":["charger"]}
+{"input":"when I came back the plant was missing","gold":"statement","group":"train-s-came","vocab":["plant"]}
+{"input":"why did you charge the form?","gold":"question","group":"train-q-why","vocab":["form"]}
+{"input":"Can you sign the badge","gold":"request","group":"train-r-can","vocab":["badge"]}
+{"input":"what a mess the parcel is","gold":"statement","group":"train-s-mess","vocab":["parcel"]}
+{"input":"What is wrong with the sofa?","gold":"question","group":"train-q-wrong","vocab":["sofa"]}
+{"input":"empty the bike before lunch","gold":"request","group":"train-r-lunch","vocab":["bike"]}
+{"input":"the box is cold","gold":"statement","group":"train-s-is","vocab":["box"]}
+{"input":"Why did you check the camera?","gold":"question","group":"train-q-why","vocab":["camera"]}
+{"input":"nobody knows where the box is","gold":"statement","group":"train-s-nobody","vocab":["box"]}
+{"input":"Did you wash the ticket","gold":"question","group":"train-q-did","vocab":["ticket"]}
+{"input":"the folder is new","gold":"statement","group":"train-s-is","vocab":["folder"]}
+{"input":"How lucky that the printer was heavy","gold":"statement","group":"train-s-lucky","vocab":["printer"]}
+{"input":"where is the chair?","gold":"question","group":"train-q-where","vocab":["chair"]}
+{"input":"label the report please","gold":"request","group":"train-r-end","vocab":["report"]}
+{"input":"when will the plant be new","gold":"question","group":"train-q-when","vocab":["plant"]}
+{"input":"did you empty the camera","gold":"question","group":"train-q-did","vocab":["camera"]}
+{"input":"can you empty the ladder?","gold":"request","group":"train-r-can","vocab":["ladder"]}
+{"input":"could you return my plant?","gold":"request","group":"train-r-could","vocab":["plant"]}
+{"input":"Nobody knows where the badge is","gold":"statement","group":"train-s-nobody","vocab":["badge"]}
+{"input":"the ticket is cold","gold":"statement","group":"train-s-is","vocab":["ticket"]}
+{"input":"would you open the folder for me","gold":"request","group":"train-r-would","vocab":["folder"]}
+{"input":"fix the cable please","gold":"request","group":"train-r-end","vocab":["cable"]}
+{"input":"please move the report","gold":"request","group":"train-r-please","vocab":["report"]}
+{"input":"she asked if the box was cold","gold":"statement","group":"train-s-asked","vocab":["box"]}
+{"input":"I need you to charge the report","gold":"request","group":"train-r-need","vocab":["report"]}
+{"input":"return the badge please","gold":"request","group":"train-r-end","vocab":["badge"]}
+{"input":"which ladder is yours?","gold":"question","group":"train-q-which","vocab":["ladder"]}
+{"input":"don't forget to fix the box","gold":"request","group":"train-r-forget","vocab":["box"]}
+{"input":"You closed the key again","gold":"statement","group":"train-s-again","vocab":["key"]}
+{"input":"she asked if the charger was late","gold":"statement","group":"train-s-asked","vocab":["charger"]}
+{"input":"is the jacket clean?","gold":"question","group":"train-q-is","vocab":["jacket"]}
+{"input":"can you return the ticket","gold":"request","group":"train-r-can","vocab":["ticket"]}
+{"input":"wash the printer before lunch","gold":"request","group":"train-r-lunch","vocab":["printer"]}
+{"input":"would you charge the mug for me","gold":"request","group":"train-r-would","vocab":["mug"]}
+{"input":"would you clean the mug for me?","gold":"request","group":"train-r-would","vocab":["mug"]}
+{"input":"nobody knows where the jacket is","gold":"statement","group":"train-s-nobody","vocab":["jacket"]}
+{"input":"did you open the printer","gold":"question","group":"train-q-did","vocab":["printer"]}
+{"input":"who took my parcel?","gold":"question","group":"train-q-who","vocab":["parcel"]}
+{"input":"can you label the bucket?","gold":"request","group":"train-r-can","vocab":["bucket"]}
+{"input":"nobody knows where the invoice is","gold":"statement","group":"train-s-nobody","vocab":["invoice"]}
+{"input":"nobody knows where the oven is","gold":"statement","group":"train-s-nobody","vocab":["oven"]}
+{"input":"Fix the key before lunch","gold":"request","group":"train-r-lunch","vocab":["key"]}
+{"input":"Has the sofa been printed","gold":"question","group":"train-q-has","vocab":["sofa"]}
+{"input":"When I came back the ladder was late","gold":"statement","group":"train-s-came","vocab":["ladder"]}
+{"input":"Are you done with the folder","gold":"question","group":"train-q-done","vocab":["folder"]}
+{"input":"You emptied the printer again","gold":"statement","group":"train-s-again","vocab":["printer"]}
+{"input":"would you sign the charger for me","gold":"request","group":"train-r-would","vocab":["charger"]}
+{"input":"you washed the box again","gold":"statement","group":"train-s-again","vocab":["box"]}
+{"input":"Do you know where the tent is?","gold":"question","group":"train-q-know","vocab":["tent"]}
+{"input":"I need you to sign the folder","gold":"request","group":"train-r-need","vocab":["folder"]}
+{"input":"the charger is open","gold":"statement","group":"train-s-is","vocab":["charger"]}
+{"input":"could you close my key?","gold":"request","group":"train-r-could","vocab":["key"]}
+{"input":"Are you done with the bucket?","gold":"question","group":"train-q-done","vocab":["bucket"]}
+{"input":"what is wrong with the camera?","gold":"question","group":"train-q-wrong","vocab":["camera"]}
+{"input":"please clean the ladder","gold":"request","group":"train-r-please","vocab":["ladder"]}
+{"input":"Do you know where the key is?","gold":"question","group":"train-q-know","vocab":["key"]}
+{"input":"when I came back the scarf was broken","gold":"statement","group":"train-s-came","vocab":["scarf"]}
+{"input":"are you done with the printer","gold":"question","group":"train-q-done","vocab":["printer"]}
+{"input":"how lucky that the kettle was heavy","gold":"statement","group":"train-s-lucky","vocab":["kettle"]}
+{"input":"has the folder been emptied","gold":"question","group":"train-q-has","vocab":["folder"]}
+{"input":"I need you to fix the report","gold":"request","group":"train-r-need","vocab":["report"]}
+{"input":"nobody knows where the parcel is","gold":"statement","group":"train-s-nobody","vocab":["parcel"]}
+{"input":"are you done with the bucket","gold":"question","group":"train-q-done","vocab":["bucket"]}
+{"input":"Can you print the cable?","gold":"request","group":"train-r-can","vocab":["cable"]}
+{"input":"Could you pack my badge","gold":"request","group":"train-r-could","vocab":["badge"]}
+{"input":"could you wash my charger","gold":"request","group":"train-r-could","vocab":["charger"]}
+{"input":"don't forget to empty the umbrella","gold":"request","group":"train-r-forget","vocab":["umbrella"]}
+{"input":"Is the ticket ready?","gold":"question","group":"train-q-is","vocab":["ticket"]}
+{"input":"when I came back the scarf was new","gold":"statement","group":"train-s-came","vocab":["scarf"]}
+{"input":"Could you pack my parcel","gold":"request","group":"train-r-could","vocab":["parcel"]}
+{"input":"She asked if the umbrella was open","gold":"statement","group":"train-s-asked","vocab":["umbrella"]}
+{"input":"the cable is open","gold":"statement","group":"train-s-is","vocab":["cable"]}
+{"input":"nobody knows where the folder is","gold":"statement","group":"train-s-nobody","vocab":["folder"]}
+{"input":"Why did you move the plant","gold":"question","group":"train-q-why","vocab":["plant"]}
+{"input":"when I came back the bucket was open","gold":"statement","group":"train-s-came","vocab":["bucket"]}
+{"input":"the ladder is dry","gold":"statement","group":"train-s-is","vocab":["ladder"]}
+{"input":"has the laptop been brought?","gold":"question","group":"train-q-has","vocab":["laptop"]}
+{"input":"when I came back the chair was late","gold":"statement","group":"train-s-came","vocab":["chair"]}
+{"input":"don't forget to move the printer","gold":"request","group":"train-r-forget","vocab":["printer"]}
+{"input":"What a mess the chair is","gold":"statement","group":"train-s-mess","vocab":["chair"]}
+{"input":"is the charger clean?","gold":"question","group":"train-q-is","vocab":["charger"]}
+{"input":"could you move my tent","gold":"request","group":"train-r-could","vocab":["tent"]}
+{"input":"send the parcel please","gold":"request","group":"train-r-end","vocab":["parcel"]}
+{"input":"are you done with the plant?","gold":"question","group":"train-q-done","vocab":["plant"]}
+{"input":"when will the invoice be new?","gold":"question","group":"train-q-when","vocab":["invoice"]}
+{"input":"is the oven open","gold":"question","group":"train-q-is","vocab":["oven"]}
+{"input":"nobody knows where the ticket is","gold":"statement","group":"train-s-nobody","vocab":["ticket"]}
+{"input":"which kettle is yours?","gold":"question","group":"train-q-which","vocab":["kettle"]}
+{"input":"Is the folder ready","gold":"question","group":"train-q-is","vocab":["folder"]}
+{"input":"could you empty my bucket","gold":"request","group":"train-r-could","vocab":["bucket"]}
+{"input":"can you label the drill?","gold":"request","group":"train-r-can","vocab":["drill"]}
+{"input":"return the key before lunch","gold":"request","group":"train-r-lunch","vocab":["key"]}
+{"input":"where is the ticket?","gold":"question","group":"train-q-where","vocab":["ticket"]}
+{"input":"you printed the charger again","gold":"statement","group":"train-s-again","vocab":["charger"]}
+{"input":"what is wrong with the form?","gold":"question","group":"train-q-wrong","vocab":["form"]}
+{"input":"you printed the drill again","gold":"statement","group":"train-s-again","vocab":["drill"]}
+{"input":"wash the receipt please","gold":"request","group":"train-r-end","vocab":["receipt"]}
+{"input":"she asked if the invoice was missing","gold":"statement","group":"train-s-asked","vocab":["invoice"]}
+{"input":"pack the umbrella please","gold":"request","group":"train-r-end","vocab":["umbrella"]}
+{"input":"When I came back the umbrella was missing","gold":"statement","group":"train-s-came","vocab":["umbrella"]}
+{"input":"Where is the box?","gold":"question","group":"train-q-where","vocab":["box"]}
+{"input":"I need you to close the box","gold":"request","group":"train-r-need","vocab":["box"]}
+{"input":"What a mess the badge is","gold":"statement","group":"train-s-mess","vocab":["badge"]}
+{"input":"charge the charger please","gold":"request","group":"train-r-end","vocab":["charger"]}
+{"input":"I sent the parcel yesterday","gold":"statement","group":"train-s-yesterday","vocab":["parcel"]}
+{"input":"She asked if the form was empty","gold":"statement","group":"train-s-asked","vocab":["form"]}
+{"input":"bring the charger please","gold":"request","group":"train-r-end","vocab":["charger"]}
+{"input":"Which badge is yours?","gold":"question","group":"train-q-which","vocab":["badge"]}
+{"input":"where is the chair?","gold":"question","group":"train-q-where","vocab":["chair"]}
+{"input":"When I came back the tent was dry","gold":"statement","group":"train-s-came","vocab":["tent"]}
+{"input":"What a mess the mug is","gold":"statement","group":"train-s-mess","vocab":["mug"]}
+{"input":"why did you fix the mug","gold":"question","group":"train-q-why","vocab":["mug"]}
+{"input":"Can you close the jacket?","gold":"request","group":"train-r-can","vocab":["jacket"]}
+{"input":"pack the umbrella before lunch","gold":"request","group":"train-r-lunch","vocab":["umbrella"]}
+{"input":"She asked if the oven was cold","gold":"statement","group":"train-s-asked","vocab":["oven"]}
+{"input":"could you sign my tent","gold":"request","group":"train-r-could","vocab":["tent"]}
+{"input":"the camera is broken","gold":"statement","group":"train-s-is","vocab":["camera"]}
+{"input":"I signed the report yesterday","gold":"statement","group":"train-s-yesterday","vocab":["report"]}
+{"input":"are you done with the invoice?","gold":"question","group":"train-q-done","vocab":["invoice"]}
+{"input":"did you print the box","gold":"question","group":"train-q-did","vocab":["box"]}
+{"input":"Did you empty the receipt?","gold":"question","group":"train-q-did","vocab":["receipt"]}
+{"input":"which report is yours","gold":"question","group":"train-q-which","vocab":["report"]}
+{"input":"are you done with the bike?","gold":"question","group":"train-q-done","vocab":["bike"]}
+{"input":"Can you clean the lamp","gold":"request","group":"train-r-can","vocab":["lamp"]}
+{"input":"are you done with the lamp","gold":"question","group":"train-q-done","vocab":["lamp"]}
+{"input":"can you print the form","gold":"request","group":"train-r-can","vocab":["form"]}
+{"input":"where is the mug?","gold":"question","group":"train-q-where","vocab":["mug"]}
+{"input":"would you open the oven for me","gold":"request","group":"train-r-would","vocab":["oven"]}
+{"input":"what is wrong with the form?","gold":"question","group":"train-q-wrong","vocab":["form"]}
+{"input":"nobody knows where the kettle is","gold":"statement","group":"train-s-nobody","vocab":["kettle"]}
+{"input":"wash the ladder please","gold":"request","group":"train-r-end","vocab":["ladder"]}
+{"input":"how lucky that the box was dry","gold":"statement","group":"train-s-lucky","vocab":["box"]}
+{"input":"I need you to return the drill","gold":"request","group":"train-r-need","vocab":["drill"]}
+{"input":"you checked the form again","gold":"statement","group":"train-s-again","vocab":["form"]}
+{"input":"Would you send the camera for me?","gold":"request","group":"train-r-would","vocab":["camera"]}
+{"input":"Are you done with the umbrella?","gold":"question","group":"train-q-done","vocab":["umbrella"]}
+{"input":"the cable is broken","gold":"statement","group":"train-s-is","vocab":["cable"]}
+{"input":"Would you return the bike for me","gold":"request","group":"train-r-would","vocab":["bike"]}
+{"input":"when I came back the ladder was dry","gold":"statement","group":"train-s-came","vocab":["ladder"]}
+{"input":"the folder is full","gold":"statement","group":"train-s-is","vocab":["folder"]}
+{"input":"I signed the bucket yesterday","gold":"statement","group":"train-s-yesterday","vocab":["bucket"]}
+{"input":"Where is the lamp?","gold":"question","group":"train-q-where","vocab":["lamp"]}
+{"input":"When will the camera be new?","gold":"question","group":"train-q-when","vocab":["camera"]}
+{"input":"do you know where the scarf is?","gold":"question","group":"train-q-know","vocab":["scarf"]}
+{"input":"when I came back the kettle was full","gold":"statement","group":"train-s-came","vocab":["kettle"]}
+{"input":"what is wrong with the sofa?","gold":"question","group":"train-q-wrong","vocab":["sofa"]}
+{"input":"How lucky that the bucket was heavy","gold":"statement","group":"train-s-lucky","vocab":["bucket"]}
+{"input":"what a mess the camera is","gold":"statement","group":"train-s-mess","vocab":["camera"]}
+{"input":"What is wrong with the oven","gold":"question","group":"train-q-wrong","vocab":["oven"]}
+{"input":"are you done with the charger","gold":"question","group":"train-q-done","vocab":["charger"]}
+{"input":"is the camera clean","gold":"question","group":"train-q-is","vocab":["camera"]}
+{"input":"are you done with the key?","gold":"question","group":"train-q-done","vocab":["key"]}
+{"input":"The ladder is ready","gold":"statement","group":"train-s-is","vocab":["ladder"]}
+{"input":"You printed the kettle again","gold":"statement","group":"train-s-again","vocab":["kettle"]}
+{"input":"how lucky that the invoice was cold","gold":"statement","group":"train-s-lucky","vocab":["invoice"]}
+{"input":"who took my box","gold":"question","group":"train-q-who","vocab":["box"]}
+{"input":"when will the drill be dry","gold":"question","group":"train-q-when","vocab":["drill"]}
+{"input":"she asked if the cable was dry","gold":"statement","group":"train-s-asked","vocab":["cable"]}
+{"input":"don't forget to move the laptop","gold":"request","group":"train-r-forget","vocab":["laptop"]}
+{"input":"who took my cable?","gold":"question","group":"train-q-who","vocab":["cable"]}
+{"input":"is the lamp clean?","gold":"question","group":"train-q-is","vocab":["lamp"]}
+{"input":"how lucky that the receipt was dry","gold":"statement","group":"train-s-lucky","vocab":["receipt"]}
+{"input":"I need you to charge the bike","gold":"request","group":"train-r-need","vocab":["bike"]}
+{"input":"I charged the folder yesterday","gold":"statement","group":"train-s-yesterday","vocab":["folder"]}
+{"input":"Nobody knows where the badge is","gold":"statement","group":"train-s-nobody","vocab":["badge"]}
+{"input":"Please pack the bucket","gold":"request","group":"train-r-please","vocab":["bucket"]}
+{"input":"could you move my oven?","gold":"request","group":"train-r-could","vocab":["oven"]}
+{"input":"the box is new","gold":"statement","group":"train-s-is","vocab":["box"]}
+{"input":"How lucky that the mug was empty","gold":"statement","group":"train-s-lucky","vocab":["mug"]}
+{"input":"I need you to check the ticket","gold":"request","group":"train-r-need","vocab":["ticket"]}
+{"input":"is the drill ready","gold":"question","group":"train-q-is","vocab":["drill"]}
+{"input":"what a mess the lamp is","gold":"statement","group":"train-s-mess","vocab":["lamp"]}
+{"input":"what a mess the bike is","gold":"statement","group":"train-s-mess","vocab":["bike"]}
+{"input":"you checked the kettle again","gold":"statement","group":"train-s-again","vocab":["kettle"]}
+{"input":"please clean the ladder","gold":"request","group":"train-r-please","vocab":["ladder"]}
+{"input":"could you label my lamp?","gold":"request","group":"train-r-could","vocab":["lamp"]}
+{"input":"where is the printer?","gold":"question","group":"train-q-where","vocab":["printer"]}
+{"input":"when will the kettle be missing","gold":"question","group":"train-q-when","vocab":["kettle"]}
+{"input":"are you done with the lamp?","gold":"question","group":"train-q-done","vocab":["lamp"]}
+{"input":"I fixed the bike yesterday","gold":"statement","group":"train-s-yesterday","vocab":["bike"]}
+{"input":"Do you know where the bucket is?","gold":"question","group":"train-q-know","vocab":["bucket"]}
+{"input":"Is the laptop empty","gold":"question","group":"train-q-is","vocab":["laptop"]}
+{"input":"she asked if the bike was open","gold":"statement","group":"train-s-asked","vocab":["bike"]}
+{"input":"you sent the kettle again","gold":"statement","group":"train-s-again","vocab":["kettle"]}
+{"input":"when I came back the plant was open","gold":"statement","group":"train-s-came","vocab":["plant"]}
+{"input":"What is wrong with the bucket?","gold":"question","group":"train-q-wrong","vocab":["bucket"]}
+{"input":"nobody knows where the drill is","gold":"statement","group":"train-s-nobody","vocab":["drill"]}
+{"input":"don't forget to return the plant","gold":"request","group":"train-r-forget","vocab":["plant"]}
+{"input":"where is the oven?","gold":"question","group":"train-q-where","vocab":["oven"]}
+{"input":"I need you to wash the charger","gold":"request","group":"train-r-need","vocab":["charger"]}
+{"input":"where is the kettle","gold":"question","group":"train-q-where","vocab":["kettle"]}
+{"input":"don't forget to clean the charger","gold":"request","group":"train-r-forget","vocab":["charger"]}
+{"input":"When I came back the box was clean","gold":"statement","group":"train-s-came","vocab":["box"]}
+{"input":"send the camera before lunch","gold":"request","group":"train-r-lunch","vocab":["camera"]}
+{"input":"could you print my ticket","gold":"request","group":"train-r-could","vocab":["ticket"]}
+{"input":"please label the printer","gold":"request","group":"train-r-please","vocab":["printer"]}
+{"input":"I sent the receipt yesterday","gold":"statement","group":"train-s-yesterday","vocab":["receipt"]}
+{"input":"I packed the receipt yesterday","gold":"statement","group":"train-s-yesterday","vocab":["receipt"]}
+{"input":"I packed the invoice yesterday","gold":"statement","group":"train-s-yesterday","vocab":["invoice"]}
+{"input":"you labelled the ticket again","gold":"statement","group":"train-s-again","vocab":["ticket"]}
+{"input":"where is the umbrella","gold":"question","group":"train-q-where","vocab":["umbrella"]}
+{"input":"when will the cable be late?","gold":"question","group":"train-q-when","vocab":["cable"]}
+{"input":"Please empty the ladder","gold":"request","group":"train-r-please","vocab":["ladder"]}
+{"input":"She asked if the invoice was new","gold":"statement","group":"train-s-asked","vocab":["invoice"]}
+{"input":"print the tent please","gold":"request","group":"train-r-end","vocab":["tent"]}
+{"input":"I need you to print the camera","gold":"request","group":"train-r-need","vocab":["camera"]}
+{"input":"what a mess the scarf is","gold":"statement","group":"train-s-mess","vocab":["scarf"]}
+{"input":"what is wrong with the lamp?","gold":"question","group":"train-q-wrong","vocab":["lamp"]}
+{"input":"you signed the mug again","gold":"statement","group":"train-s-again","vocab":["mug"]}
+{"input":"When I came back the lamp was cold","gold":"statement","group":"train-s-came","vocab":["lamp"]}
+{"input":"Close the report please","gold":"request","group":"train-r-end","vocab":["report"]}
+{"input":"do you know where the bike is","gold":"question","group":"train-q-know","vocab":["bike"]}
+{"input":"when I came back the drill was dry","gold":"statement","group":"train-s-came","vocab":["drill"]}
+{"input":"Nobody knows where the invoice is","gold":"statement","group":"train-s-nobody","vocab":["invoice"]}
+{"input":"the folder is ready","gold":"statement","group":"train-s-is","vocab":["folder"]}
+{"input":"return the kettle please","gold":"request","group":"train-r-end","vocab":["kettle"]}
+{"input":"how lucky that the laptop was full","gold":"statement","group":"train-s-lucky","vocab":["laptop"]}
+{"input":"would you open the bucket for me?","gold":"request","group":"train-r-would","vocab":["bucket"]}
+{"input":"could you check my receipt","gold":"request","group":"train-r-could","vocab":["receipt"]}
+{"input":"which cable is yours?","gold":"question","group":"train-q-which","vocab":["cable"]}
+{"input":"label the parcel before lunch","gold":"request","group":"train-r-lunch","vocab":["parcel"]}
+{"input":"has the bucket been checked?","gold":"question","group":"train-q-has","vocab":["bucket"]}
+{"input":"Please check the charger","gold":"request","group":"train-r-please","vocab":["charger"]}
+{"input":"please open the sofa","gold":"request","group":"train-r-please","vocab":["sofa"]}
+{"input":"She asked if the tent was open","gold":"statement","group":"train-s-asked","vocab":["tent"]}
+{"input":"I washed the report yesterday","gold":"statement","group":"train-s-yesterday","vocab":["report"]}
+{"input":"when I came back the tent was empty","gold":"statement","group":"train-s-came","vocab":["tent"]}
+{"input":"I fixed the folder yesterday","gold":"statement","group":"train-s-yesterday","vocab":["folder"]}
+{"input":"who took my mug?","gold":"question","group":"train-q-who","vocab":["mug"]}
+{"input":"can you pack the chair","gold":"request","group":"train-r-can","vocab":["chair"]}
+{"input":"Do you know where the bucket is?","gold":"question","group":"train-q-know","vocab":["bucket"]}
+{"input":"what is wrong with the ladder","gold":"question","group":"train-q-wrong","vocab":["ladder"]}
+{"input":"she asked if the badge was full","gold":"statement","group":"train-s-asked","vocab":["badge"]}
+{"input":"are you done with the lamp?","gold":"question","group":"train-q-done","vocab":["lamp"]}
+{"input":"she asked if the drill was empty","gold":"statement","group":"train-s-asked","vocab":["drill"]}
+{"input":"do you know where the kettle is","gold":"question","group":"train-q-know","vocab":["kettle"]}
+{"input":"How lucky that the printer was late","gold":"statement","group":"train-s-lucky","vocab":["printer"]}
+{"input":"which tent is yours","gold":"question","group":"train-q-which","vocab":["tent"]}
+{"input":"who took my tent?","gold":"question","group":"train-q-who","vocab":["tent"]}
+{"input":"nobody knows where the ladder is","gold":"statement","group":"train-s-nobody","vocab":["ladder"]}
+{"input":"when I came back the ticket was empty","gold":"statement","group":"train-s-came","vocab":["ticket"]}
+{"input":"can you sign the printer?","gold":"request","group":"train-r-can","vocab":["printer"]}
+{"input":"The sofa is heavy","gold":"statement","group":"train-s-is","vocab":["sofa"]}
+{"input":"which bike is yours?","gold":"question","group":"train-q-which","vocab":["bike"]}
+{"input":"Has the sofa been returned","gold":"question","group":"train-q-has","vocab":["sofa"]}
+{"input":"She asked if the ticket was empty","gold":"statement","group":"train-s-asked","vocab":["ticket"]}
+{"input":"she asked if the key was open","gold":"statement","group":"train-s-asked","vocab":["key"]}
+{"input":"did you charge the printer?","gold":"question","group":"train-q-did","vocab":["printer"]}
+{"input":"nobody knows where the bike is","gold":"statement","group":"train-s-nobody","vocab":["bike"]}
+{"input":"what a mess the umbrella is","gold":"statement","group":"train-s-mess","vocab":["umbrella"]}
+{"input":"you brought the box again","gold":"statement","group":"train-s-again","vocab":["box"]}
+{"input":"Nobody knows where the bike is","gold":"statement","group":"train-s-nobody","vocab":["bike"]}
+{"input":"you labelled the ladder again","gold":"statement","group":"train-s-again","vocab":["ladder"]}
+{"input":"Where is the lamp","gold":"question","group":"train-q-where","vocab":["lamp"]}
+{"input":"what a mess the plant is","gold":"statement","group":"train-s-mess","vocab":["plant"]}
+{"input":"you labelled the cable again","gold":"statement","group":"train-s-again","vocab":["cable"]}
+{"input":"don't forget to wash the camera","gold":"request","group":"train-r-forget","vocab":["camera"]}
+{"input":"could you bring my laptop","gold":"request","group":"train-r-could","vocab":["laptop"]}
+{"input":"I emptied the plant yesterday","gold":"statement","group":"train-s-yesterday","vocab":["plant"]}
+{"input":"Do you know where the folder is?","gold":"question","group":"train-q-know","vocab":["folder"]}
+{"input":"I need you to return the umbrella","gold":"request","group":"train-r-need","vocab":["umbrella"]}
+{"input":"how lucky that the bike was heavy","gold":"statement","group":"train-s-lucky","vocab":["bike"]}
+{"input":"I packed the mug yesterday","gold":"statement","group":"train-s-yesterday","vocab":["mug"]}
+{"input":"don't forget to charge the cable","gold":"request","group":"train-r-forget","vocab":["cable"]}
+{"input":"Move the ladder please","gold":"request","group":"train-r-end","vocab":["ladder"]}
+{"input":"is the cable late?","gold":"question","group":"train-q-is","vocab":["cable"]}
+{"input":"you returned the mug again","gold":"statement","group":"train-s-again","vocab":["mug"]}
+{"input":"Would you return the report for me?","gold":"request","group":"train-r-would","vocab":["report"]}
+{"input":"who took my scarf","gold":"question","group":"train-q-who","vocab":["scarf"]}
+{"input":"the ladder is clean","gold":"statement","group":"train-s-is","vocab":["ladder"]}
+{"input":"she asked if the jacket was heavy","gold":"statement","group":"train-s-asked","vocab":["jacket"]}
+{"input":"nobody knows where the folder is","gold":"statement","group":"train-s-nobody","vocab":["folder"]}
+{"input":"how lucky that the scarf was dry","gold":"statement","group":"train-s-lucky","vocab":["scarf"]}
+{"input":"Would you wash the charger for me?","gold":"request","group":"train-r-would","vocab":["charger"]}
+{"input":"are you done with the oven?","gold":"question","group":"train-q-done","vocab":["oven"]}
+{"input":"has the parcel been checked","gold":"question","group":"train-q-has","vocab":["parcel"]}
+{"input":"Did you return the drill","gold":"question","group":"train-q-did","vocab":["drill"]}
+{"input":"nobody knows where the printer is","gold":"statement","group":"train-s-nobody","vocab":["printer"]}
+{"input":"would you return the invoice for me","gold":"request","group":"train-r-would","vocab":["invoice"]}
+{"input":"the invoice is empty","gold":"statement","group":"train-s-is","vocab":["invoice"]}
+{"input":"are you done with the receipt","gold":"question","group":"train-q-done","vocab":["receipt"]}
+{"input":"when will the sofa be clean","gold":"question","group":"train-q-when","vocab":["sofa"]}
+{"input":"how lucky that the lamp was new","gold":"statement","group":"train-s-lucky","vocab":["lamp"]}
+{"input":"is the folder empty","gold":"question","group":"train-q-is","vocab":["folder"]}
+{"input":"do you know where the folder is","gold":"question","group":"train-q-know","vocab":["folder"]}
+{"input":"What is wrong with the umbrella","gold":"question","group":"train-q-wrong","vocab":["umbrella"]}
+{"input":"which bike is yours","gold":"question","group":"train-q-which","vocab":["bike"]}
+{"input":"could you return my invoice?","gold":"request","group":"train-r-could","vocab":["invoice"]}
+{"input":"did you wash the charger?","gold":"question","group":"train-q-did","vocab":["charger"]}
+{"input":"who took my form?","gold":"question","group":"train-q-who","vocab":["form"]}
+{"input":"return the bucket please","gold":"request","group":"train-r-end","vocab":["bucket"]}
+{"input":"don't forget to pack the key","gold":"request","group":"train-r-forget","vocab":["key"]}
+{"input":"I signed the kettle yesterday","gold":"statement","group":"train-s-yesterday","vocab":["kettle"]}
+{"input":"when will the sofa be late","gold":"question","group":"train-q-when","vocab":["sofa"]}
+{"input":"do you know where the parcel is?","gold":"question","group":"train-q-know","vocab":["parcel"]}
+{"input":"would you wash the printer for me","gold":"request","group":"train-r-would","vocab":["printer"]}
+{"input":"don't forget to print the charger","gold":"request","group":"train-r-forget","vocab":["charger"]}
+{"input":"I returned the charger yesterday","gold":"statement","group":"train-s-yesterday","vocab":["charger"]}
+{"input":"She asked if the plant was full","gold":"statement","group":"train-s-asked","vocab":["plant"]}
+{"input":"can you charge the report","gold":"request","group":"train-r-can","vocab":["report"]}
+{"input":"could you pack my parcel?","gold":"request","group":"train-r-could","vocab":["parcel"]}
+{"input":"please charge the key","gold":"request","group":"train-r-please","vocab":["key"]}
+{"input":"I need you to open the kettle","gold":"request","group":"train-r-need","vocab":["kettle"]}
+{"input":"Is the lamp empty?","gold":"question","group":"train-q-is","vocab":["lamp"]}
+{"input":"sign the parcel please","gold":"request","group":"train-r-end","vocab":["parcel"]}
+{"input":"the tent is open","gold":"statement","group":"train-s-is","vocab":["tent"]}
+{"input":"could you label my camera","gold":"request","group":"train-r-could","vocab":["camera"]}
+{"input":"Who took my parcel?","gold":"question","group":"train-q-who","vocab":["parcel"]}
+{"input":"when will the drill be open?","gold":"question","group":"train-q-when","vocab":["drill"]}
+{"input":"I charged the lamp yesterday","gold":"statement","group":"train-s-yesterday","vocab":["lamp"]}
+{"input":"what is wrong with the umbrella","gold":"question","group":"train-q-wrong","vocab":["umbrella"]}
+{"input":"When I came back the receipt was broken","gold":"statement","group":"train-s-came","vocab":["receipt"]}
+{"input":"she asked if the drill was clean","gold":"statement","group":"train-s-asked","vocab":["drill"]}
+{"input":"which form is yours?","gold":"question","group":"train-q-which","vocab":["form"]}
+{"input":"what is wrong with the report?","gold":"question","group":"train-q-wrong","vocab":["report"]}
+{"input":"Is the drill heavy?","gold":"question","group":"train-q-is","vocab":["drill"]}
+{"input":"I need you to send the form","gold":"request","group":"train-r-need","vocab":["form"]}
+{"input":"I signed the cable yesterday","gold":"statement","group":"train-s-yesterday","vocab":["cable"]}
+{"input":"did you open the charger?","gold":"question","group":"train-q-did","vocab":["charger"]}
+{"input":"when I came back the ticket was full","gold":"statement","group":"train-s-came","vocab":["ticket"]}
+{"input":"please bring the box","gold":"request","group":"train-r-please","vocab":["box"]}
+{"input":"who took my tent?","gold":"question","group":"train-q-who","vocab":["tent"]}
+{"input":"would you check the scarf for me?","gold":"request","group":"train-r-would","vocab":["scarf"]}
+{"input":"which box is yours","gold":"question","group":"train-q-which","vocab":["box"]}
+{"input":"open the invoice please","gold":"request","group":"train-r-end","vocab":["invoice"]}
+{"input":"who took my tent?","gold":"question","group":"train-q-who","vocab":["tent"]}
+{"input":"what a mess the key is","gold":"statement","group":"train-s-mess","vocab":["key"]}
+{"input":"are you done with the box?","gold":"question","group":"train-q-done","vocab":["box"]}
+{"input":"don't forget to pack the ladder","gold":"request","group":"train-r-forget","vocab":["ladder"]}
+{"input":"nobody knows where the report is","gold":"statement","group":"train-s-nobody","vocab":["report"]}
+{"input":"she asked if the badge was broken","gold":"statement","group":"train-s-asked","vocab":["badge"]}
+{"input":"what a mess the printer is","gold":"statement","group":"train-s-mess","vocab":["printer"]}
+{"input":"how lucky that the key was clean","gold":"statement","group":"train-s-lucky","vocab":["key"]}
+{"input":"why did you open the oven?","gold":"question","group":"train-q-why","vocab":["oven"]}
+{"input":"I charged the lamp yesterday","gold":"statement","group":"train-s-yesterday","vocab":["lamp"]}
+{"input":"When I came back the cable was new","gold":"statement","group":"train-s-came","vocab":["cable"]}
+{"input":"you sent the lamp again","gold":"statement","group":"train-s-again","vocab":["lamp"]}
+{"input":"Can you clean the oven","gold":"request","group":"train-r-can","vocab":["oven"]}
+{"input":"send the lamp please","gold":"request","group":"train-r-end","vocab":["lamp"]}
+{"input":"you washed the chair again","gold":"statement","group":"train-s-again","vocab":["chair"]}
+{"input":"don't forget to label the ladder","gold":"request","group":"train-r-forget","vocab":["ladder"]}
+{"input":"I need you to open the umbrella","gold":"request","group":"train-r-need","vocab":["umbrella"]}
+{"input":"When I came back the ticket was clean","gold":"statement","group":"train-s-came","vocab":["ticket"]}
+{"input":"You opened the oven again","gold":"statement","group":"train-s-again","vocab":["oven"]}
+{"input":"sign the chair before lunch","gold":"request","group":"train-r-lunch","vocab":["chair"]}
+{"input":"nobody knows where the umbrella is","gold":"statement","group":"train-s-nobody","vocab":["umbrella"]}
+{"input":"nobody knows where the box is","gold":"statement","group":"train-s-nobody","vocab":["box"]}
+{"input":"where is the badge","gold":"question","group":"train-q-where","vocab":["badge"]}
+{"input":"How lucky that the laptop was ready","gold":"statement","group":"train-s-lucky","vocab":["laptop"]}
+{"input":"I closed the printer yesterday","gold":"statement","group":"train-s-yesterday","vocab":["printer"]}
+{"input":"She asked if the parcel was missing","gold":"statement","group":"train-s-asked","vocab":["parcel"]}
+{"input":"I need you to empty the laptop","gold":"request","group":"train-r-need","vocab":["laptop"]}
+{"input":"she asked if the cable was late","gold":"statement","group":"train-s-asked","vocab":["cable"]}
+{"input":"I packed the mug yesterday","gold":"statement","group":"train-s-yesterday","vocab":["mug"]}
+{"input":"who took my form","gold":"question","group":"train-q-who","vocab":["form"]}
+{"input":"Move the oven before lunch","gold":"request","group":"train-r-lunch","vocab":["oven"]}
+{"input":"when I came back the ticket was missing","gold":"statement","group":"train-s-came","vocab":["ticket"]}
+{"input":"she asked if the cable was broken","gold":"statement","group":"train-s-asked","vocab":["cable"]}
+{"input":"what is wrong with the bucket?","gold":"question","group":"train-q-wrong","vocab":["bucket"]}
+{"input":"she asked if the report was empty","gold":"statement","group":"train-s-asked","vocab":["report"]}
+{"input":"what a mess the invoice is","gold":"statement","group":"train-s-mess","vocab":["invoice"]}
+{"input":"when will the scarf be broken?","gold":"question","group":"train-q-when","vocab":["scarf"]}
+{"input":"Is the tent full","gold":"question","group":"train-q-is","vocab":["tent"]}
+{"input":"the bucket is late","gold":"statement","group":"train-s-is","vocab":["bucket"]}
+{"input":"Would you clean the printer for me?","gold":"request","group":"train-r-would","vocab":["printer"]}
+{"input":"print the umbrella before lunch","gold":"request","group":"train-r-lunch","vocab":["umbrella"]}
+{"input":"When will the ticket be ready","gold":"question","group":"train-q-when","vocab":["ticket"]}
+{"input":"do you know where the laptop is?","gold":"question","group":"train-q-know","vocab":["laptop"]}
+{"input":"what a mess the bike is","gold":"statement","group":"train-s-mess","vocab":["bike"]}
+{"input":"what a mess the jacket is","gold":"statement","group":"train-s-mess","vocab":["jacket"]}
+{"input":"when I came back the badge was dry","gold":"statement","group":"train-s-came","vocab":["badge"]}
+{"input":"where is the bike","gold":"question","group":"train-q-where","vocab":["bike"]}
+{"input":"I need you to return the mug","gold":"request","group":"train-r-need","vocab":["mug"]}
+{"input":"you opened the folder again","gold":"statement","group":"train-s-again","vocab":["folder"]}
+{"input":"nobody knows where the camera is","gold":"statement","group":"train-s-nobody","vocab":["camera"]}
+{"input":"do you know where the sofa is","gold":"question","group":"train-q-know","vocab":["sofa"]}
+{"input":"would you move the oven for me?","gold":"request","group":"train-r-would","vocab":["oven"]}
+{"input":"where is the form?","gold":"question","group":"train-q-where","vocab":["form"]}
+{"input":"what is wrong with the form","gold":"question","group":"train-q-wrong","vocab":["form"]}
+{"input":"Could you empty my charger?","gold":"request","group":"train-r-could","vocab":["charger"]}
+{"input":"I labelled the charger yesterday","gold":"statement","group":"train-s-yesterday","vocab":["charger"]}
+{"input":"please return the bike","gold":"request","group":"train-r-please","vocab":["bike"]}
+{"input":"charge the scarf please","gold":"request","group":"train-r-end","vocab":["scarf"]}
+{"input":"is the form broken","gold":"question","group":"train-q-is","vocab":["form"]}
+{"input":"I need you to clean the charger","gold":"request","group":"train-r-need","vocab":["charger"]}
+{"input":"I sent the scarf yesterday","gold":"statement","group":"train-s-yesterday","vocab":["scarf"]}
+{"input":"what a mess the key is","gold":"statement","group":"train-s-mess","vocab":["key"]}
+{"input":"when I came back the badge was empty","gold":"statement","group":"train-s-came","vocab":["badge"]}
+{"input":"Is the receipt clean?","gold":"question","group":"train-q-is","vocab":["receipt"]}
+{"input":"You closed the form again","gold":"statement","group":"train-s-again","vocab":["form"]}
+{"input":"she asked if the box was full","gold":"statement","group":"train-s-asked","vocab":["box"]}
+{"input":"the camera is missing","gold":"statement","group":"train-s-is","vocab":["camera"]}
+{"input":"what a mess the mug is","gold":"statement","group":"train-s-mess","vocab":["mug"]}
+{"input":"she asked if the umbrella was dry","gold":"statement","group":"train-s-asked","vocab":["umbrella"]}
+{"input":"what a mess the parcel is","gold":"statement","group":"train-s-mess","vocab":["parcel"]}
+{"input":"I need you to move the bike","gold":"request","group":"train-r-need","vocab":["bike"]}
+{"input":"I moved the folder yesterday","gold":"statement","group":"train-s-yesterday","vocab":["folder"]}
+{"input":"sign the key before lunch","gold":"request","group":"train-r-lunch","vocab":["key"]}
+{"input":"I need you to check the cable","gold":"request","group":"train-r-need","vocab":["cable"]}
+{"input":"what is wrong with the bucket","gold":"question","group":"train-q-wrong","vocab":["bucket"]}
+{"input":"how lucky that the chair was broken","gold":"statement","group":"train-s-lucky","vocab":["chair"]}
+{"input":"who took my drill?","gold":"question","group":"train-q-who","vocab":["drill"]}
+{"input":"when I came back the camera was missing","gold":"statement","group":"train-s-came","vocab":["camera"]}
+{"input":"who took my bike?","gold":"question","group":"train-q-who","vocab":["bike"]}
+{"input":"Label the key before lunch","gold":"request","group":"train-r-lunch","vocab":["key"]}
+{"input":"I need you to check the kettle","gold":"request","group":"train-r-need","vocab":["kettle"]}
+{"input":"has the jacket been closed?","gold":"question","group":"train-q-has","vocab":["jacket"]}
+{"input":"nobody knows where the form is","gold":"statement","group":"train-s-nobody","vocab":["form"]}
+{"input":"Which box is yours?","gold":"question","group":"train-q-which","vocab":["box"]}
+{"input":"the key is ready","gold":"statement","group":"train-s-is","vocab":["key"]}
+{"input":"did you label the receipt","gold":"question","group":"train-q-did","vocab":["receipt"]}
+{"input":"are you done with the mug","gold":"question","group":"train-q-done","vocab":["mug"]}
+{"input":"when I came back the key was dry","gold":"statement","group":"train-s-came","vocab":["key"]}
+{"input":"charge the parcel before lunch","gold":"request","group":"train-r-lunch","vocab":["parcel"]}
+{"input":"what a mess the cable is","gold":"statement","group":"train-s-mess","vocab":["cable"]}
+{"input":"I need you to bring the ladder","gold":"request","group":"train-r-need","vocab":["ladder"]}
+{"input":"is the kettle empty?","gold":"question","group":"train-q-is","vocab":["kettle"]}
+{"input":"you sent the drill again","gold":"statement","group":"train-s-again","vocab":["drill"]}
+{"input":"did you label the sofa","gold":"question","group":"train-q-did","vocab":["sofa"]}
+{"input":"nobody knows where the printer is","gold":"statement","group":"train-s-nobody","vocab":["printer"]}
+{"input":"please wash the plant","gold":"request","group":"train-r-please","vocab":["plant"]}
+{"input":"where is the parcel?","gold":"question","group":"train-q-where","vocab":["parcel"]}
+{"input":"I moved the umbrella yesterday","gold":"statement","group":"train-s-yesterday","vocab":["umbrella"]}
+{"input":"when I came back the kettle was full","gold":"statement","group":"train-s-came","vocab":["kettle"]}
+{"input":"do you know where the box is","gold":"question","group":"train-q-know","vocab":["box"]}
+{"input":"can you fix the parcel?","gold":"request","group":"train-r-can","vocab":["parcel"]}
+{"input":"you brought the oven again","gold":"statement","group":"train-s-again","vocab":["oven"]}
+{"input":"don't forget to check the umbrella","gold":"request","group":"train-r-forget","vocab":["umbrella"]}
+{"input":"she asked if the oven was missing","gold":"statement","group":"train-s-asked","vocab":["oven"]}
+{"input":"the receipt is full","gold":"statement","group":"train-s-is","vocab":["receipt"]}
+{"input":"nobody knows where the key is","gold":"statement","group":"train-s-nobody","vocab":["key"]}
+{"input":"the ticket is ready","gold":"statement","group":"train-s-is","vocab":["ticket"]}
+{"input":"don't forget to print the cable","gold":"request","group":"train-r-forget","vocab":["cable"]}
+{"input":"when I came back the box was empty","gold":"statement","group":"train-s-came","vocab":["box"]}
+{"input":"could you charge my charger?","gold":"request","group":"train-r-could","vocab":["charger"]}
+{"input":"could you send my scarf","gold":"request","group":"train-r-could","vocab":["scarf"]}
+{"input":"open the bucket please","gold":"request","group":"train-r-end","vocab":["bucket"]}
+{"input":"who took my bucket","gold":"question","group":"train-q-who","vocab":["bucket"]}
+{"input":"don't forget to print the form","gold":"request","group":"train-r-forget","vocab":["form"]}
+{"input":"who took my bucket","gold":"question","group":"train-q-who","vocab":["bucket"]}
+{"input":"label the umbrella please","gold":"request","group":"train-r-end","vocab":["umbrella"]}
+{"input":"I washed the umbrella yesterday","gold":"statement","group":"train-s-yesterday","vocab":["umbrella"]}
+{"input":"I signed the jacket yesterday","gold":"statement","group":"train-s-yesterday","vocab":["jacket"]}
+{"input":"Can you close the jacket?","gold":"request","group":"train-r-can","vocab":["jacket"]}
+{"input":"I charged the tent yesterday","gold":"statement","group":"train-s-yesterday","vocab":["tent"]}
+{"input":"who took my invoice","gold":"question","group":"train-q-who","vocab":["invoice"]}
+{"input":"are you done with the receipt","gold":"question","group":"train-q-done","vocab":["receipt"]}
+{"input":"which tent is yours?","gold":"question","group":"train-q-which","vocab":["tent"]}
+{"input":"Pack the camera before lunch","gold":"request","group":"train-r-lunch","vocab":["camera"]}
+{"input":"Are you done with the form","gold":"question","group":"train-q-done","vocab":["form"]}
+{"input":"you packed the laptop again","gold":"statement","group":"train-s-again","vocab":["laptop"]}
+{"input":"can you empty the charger","gold":"request","group":"train-r-can","vocab":["charger"]}
+{"input":"she asked if the ticket was full","gold":"statement","group":"train-s-asked","vocab":["ticket"]}
+{"input":"can you sign the badge","gold":"request","group":"train-r-can","vocab":["badge"]}
+{"input":"The scarf is empty","gold":"statement","group":"train-s-is","vocab":["scarf"]}
+{"input":"please label the receipt","gold":"request","group":"train-r-please","vocab":["receipt"]}
+{"input":"when will the scarf be broken?","gold":"question","group":"train-q-when","vocab":["scarf"]}
+{"input":"Who took my kettle?","gold":"question","group":"train-q-who","vocab":["kettle"]}
+{"input":"The tent is heavy","gold":"statement","group":"train-s-is","vocab":["tent"]}
+{"input":"could you clean my chair?","gold":"request","group":"train-r-could","vocab":["chair"]}
+{"input":"open the parcel please","gold":"request","group":"train-r-end","vocab":["parcel"]}
+{"input":"I charged the chair yesterday","gold":"statement","group":"train-s-yesterday","vocab":["chair"]}
+{"input":"would you empty the bike for me?","gold":"request","group":"train-r-would","vocab":["bike"]}
+{"input":"please clean the invoice","gold":"request","group":"train-r-please","vocab":["invoice"]}
+{"input":"Return the drill before lunch","gold":"request","group":"train-r-lunch","vocab":["drill"]}
+{"input":"who took my bucket?","gold":"question","group":"train-q-who","vocab":["bucket"]}
+{"input":"don't forget to open the key","gold":"request","group":"train-r-forget","vocab":["key"]}
+{"input":"can you clean the kettle?","gold":"request","group":"train-r-can","vocab":["kettle"]}
+{"input":"how lucky that the report was broken","gold":"statement","group":"train-s-lucky","vocab":["report"]}
+{"input":"I emptied the camera yesterday","gold":"statement","group":"train-s-yesterday","vocab":["camera"]}
+{"input":"Is the mug open?","gold":"question","group":"train-q-is","vocab":["mug"]}
+{"input":"can you close the camera?","gold":"request","group":"train-r-can","vocab":["camera"]}
+{"input":"Are you done with the plant","gold":"question","group":"train-q-done","vocab":["plant"]}
+{"input":"empty the bike before lunch","gold":"request","group":"train-r-lunch","vocab":["bike"]}
+{"input":"did you open the kettle","gold":"question","group":"train-q-did","vocab":["kettle"]}
+{"input":"Print the badge before lunch","gold":"request","group":"train-r-lunch","vocab":["badge"]}
+{"input":"what is wrong with the ticket?","gold":"question","group":"train-q-wrong","vocab":["ticket"]}
+{"input":"don't forget to pack the form","gold":"request","group":"train-r-forget","vocab":["form"]}
+{"input":"what is wrong with the ladder","gold":"question","group":"train-q-wrong","vocab":["ladder"]}
+{"input":"nobody knows where the drill is","gold":"statement","group":"train-s-nobody","vocab":["drill"]}
+{"input":"has the parcel been closed","gold":"question","group":"train-q-has","vocab":["parcel"]}
+{"input":"I need you to print the box","gold":"request","group":"train-r-need","vocab":["box"]}
+{"input":"Wash the drill before lunch","gold":"request","group":"train-r-lunch","vocab":["drill"]}
+{"input":"Did you print the ticket?","gold":"question","group":"train-q-did","vocab":["ticket"]}
+{"input":"has the plant been cleaned","gold":"question","group":"train-q-has","vocab":["plant"]}
+{"input":"check the plant please","gold":"request","group":"train-r-end","vocab":["plant"]}
+{"input":"I need you to print the ladder","gold":"request","group":"train-r-need","vocab":["ladder"]}
+{"input":"I need you to label the umbrella","gold":"request","group":"train-r-need","vocab":["umbrella"]}
+{"input":"The laptop is open","gold":"statement","group":"train-s-is","vocab":["laptop"]}
+{"input":"fix the drill before lunch","gold":"request","group":"train-r-lunch","vocab":["drill"]}
+{"input":"is the camera new","gold":"question","group":"train-q-is","vocab":["camera"]}
+{"input":"are you done with the jacket?","gold":"question","group":"train-q-done","vocab":["jacket"]}
+{"input":"is the laptop open","gold":"question","group":"train-q-is","vocab":["laptop"]}
+{"input":"nobody knows where the receipt is","gold":"statement","group":"train-s-nobody","vocab":["receipt"]}
+{"input":"when I came back the report was late","gold":"statement","group":"train-s-came","vocab":["report"]}
+{"input":"nobody knows where the badge is","gold":"statement","group":"train-s-nobody","vocab":["badge"]}
+{"input":"she asked if the printer was new","gold":"statement","group":"train-s-asked","vocab":["printer"]}
+{"input":"I need you to bring the report","gold":"request","group":"train-r-need","vocab":["report"]}
+{"input":"who took my invoice?","gold":"question","group":"train-q-who","vocab":["invoice"]}
+{"input":"would you check the bike for me?","gold":"request","group":"train-r-would","vocab":["bike"]}
+{"input":"what a mess the drill is","gold":"statement","group":"train-s-mess","vocab":["drill"]}
+{"input":"would you charge the invoice for me?","gold":"request","group":"train-r-would","vocab":["invoice"]}
+{"input":"is the camera missing?","gold":"question","group":"train-q-is","vocab":["camera"]}

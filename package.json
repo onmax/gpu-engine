@@ -1,0 +1,81 @@
+{
+  "name": "gpu-engine",
+  "version": "0.0.3",
+  "description": "Build, tune and ship tiny models for the browser and Node",
+  "keywords": [
+    "machine-learning",
+    "tiny-models",
+    "webgpu",
+    "wgsl"
+  ],
+  "homepage": "https://gpu-engine.dev",
+  "bugs": "https://github.com/onmax/gpu-engine/issues",
+  "license": "MIT",
+  "author": "onmax",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/onmax/gpu-engine.git"
+  },
+  "bin": {
+    "gpu-engine": "./dist/cli.mjs"
+  },
+  "files": [
+    "dist",
+    "docs/*.md",
+    "docs/measurements",
+    "templates",
+    "llms.txt",
+    "SPEC.md",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs"
+    },
+    "./harness": {
+      "types": "./dist/harness.d.mts",
+      "import": "./dist/harness.mjs"
+    },
+    "./month-range": {
+      "types": "./dist/month-range.d.mts",
+      "import": "./dist/month-range.mjs"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "prepack": "pnpm build",
+    "check": "vp check",
+    "check:fix": "vp check --fix",
+    "typecheck": "tsc --noEmit",
+    "test": "vp test run",
+    "validate": "pnpm build && publint --strict",
+    "test:gpu": "GPU_ENGINE_GPU=1 vp test run test/gpu",
+    "milestones": "node scripts/milestones.ts",
+    "leak": "node scripts/leak.ts",
+    "docs:diagnostics": "node scripts/diagnostics.ts",
+    "examples": "pnpm build && node scripts/examples.ts"
+  },
+  "dependencies": {
+    "valibot": "^1.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:build",
+    "publint": "catalog:build",
+    "typescript": "catalog:build",
+    "vite-doctor": "catalog:lint",
+    "vite-plus": "catalog:lint",
+    "webgpu": "^0.6.2"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@12.16.1"
+}

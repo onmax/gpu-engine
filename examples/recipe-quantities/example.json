@@ -1,0 +1,7 @@
+{
+  "title": "Recipe quantities",
+  "model": "recipe-quantities.model.ts",
+  "input": "input.txt",
+  "weights": "weights.bin",
+  "trained": "58f39e3913ad26a8"
+}

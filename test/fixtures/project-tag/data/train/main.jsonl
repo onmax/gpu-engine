@@ -1,0 +1,48 @@
+{"input":"Alice moved 2 boxes to the shelf","gold":["name","other","number","other","other","other","other"],"group":"train-shelf","vocab":["Alice"]}
+{"input":"at the market Alice sold 9 pears","gold":["other","other","other","name","other","number","other"],"group":"train-market","vocab":["Alice"]}
+{"input":"Alice took the 16 train home","gold":["name","other","other","number","other","other"],"group":"train-train","vocab":["Alice"]}
+{"input":"23 letters arrived for Alice today","gold":["number","other","other","other","name","other"],"group":"train-letters","vocab":["Alice"]}
+{"input":"Bruno moved 30 boxes to the shelf","gold":["name","other","number","other","other","other","other"],"group":"train-shelf","vocab":["Bruno"]}
+{"input":"at the market Bruno sold 37 pears","gold":["other","other","other","name","other","number","other"],"group":"train-market","vocab":["Bruno"]}
+{"input":"Bruno took the 4 train home","gold":["name","other","other","number","other","other"],"group":"train-train","vocab":["Bruno"]}
+{"input":"11 letters arrived for Bruno today","gold":["number","other","other","other","name","other"],"group":"train-letters","vocab":["Bruno"]}
+{"input":"Carmen moved 18 boxes to the shelf","gold":["name","other","number","other","other","other","other"],"group":"train-shelf","vocab":["Carmen"]}
+{"input":"at the market Carmen sold 25 pears","gold":["other","other","other","name","other","number","other"],"group":"train-market","vocab":["Carmen"]}
+{"input":"Carmen took the 32 train home","gold":["name","other","other","number","other","other"],"group":"train-train","vocab":["Carmen"]}
+{"input":"39 letters arrived for Carmen today","gold":["number","other","other","other","name","other"],"group":"train-letters","vocab":["Carmen"]}
+{"input":"Dmitri moved 6 boxes to the shelf","gold":["name","other","number","other","other","other","other"],"group":"train-shelf","vocab":["Dmitri"]}
+{"input":"at the market Dmitri sold 13 pears","gold":["other","other","other","name","other","number","other"],"group":"train-market","vocab":["Dmitri"]}
+{"input":"Dmitri took the 20 train home","gold":["name","other","other","number","other","other"],"group":"train-train","vocab":["Dmitri"]}
+{"input":"27 letters arrived for Dmitri today","gold":["number","other","other","other","name","other"],"group":"train-letters","vocab":["Dmitri"]}
+{"input":"Elena moved 34 boxes to the shelf","gold":["name","other","number","other","other","other","other"],"group":"train-shelf","vocab":["Elena"]}
+{"input":"at the market Elena sold 41 pears","gold":["other","other","other","name","other","number","other"],"group":"train-market","vocab":["Elena"]}
+{"input":"Elena took the 8 train home","gold":["name","other","other","number","other","other"],"group":"train-train","vocab":["Elena"]}
+{"input":"15 letters arrived for Elena today","gold":["number","other","other","other","name","other"],"group":"train-letters","vocab":["Elena"]}
+{"input":"Farid moved 22 boxes to the shelf","gold":["name","other","number","other","other","other","other"],"group":"train-shelf","vocab":["Farid"]}
+{"input":"at the market Farid sold 29 pears","gold":["other","other","other","name","other","number","other"],"group":"train-market","vocab":["Farid"]}
+{"input":"Farid took the 36 train home","gold":["name","other","other","number","other","other"],"group":"train-train","vocab":["Farid"]}
+{"input":"3 letters arrived for Farid today","gold":["number","other","other","other","name","other"],"group":"train-letters","vocab":["Farid"]}
+{"input":"Greta moved 10 boxes to the shelf","gold":["name","other","number","other","other","other","other"],"group":"train-shelf","vocab":["Greta"]}
+{"input":"at the market Greta sold 17 pears","gold":["other","other","other","name","other","number","other"],"group":"train-market","vocab":["Greta"]}
+{"input":"Greta took the 24 train home","gold":["name","other","other","number","other","other"],"group":"train-train","vocab":["Greta"]}
+{"input":"31 letters arrived for Greta today","gold":["number","other","other","other","name","other"],"group":"train-letters","vocab":["Greta"]}
+{"input":"Hugo moved 38 boxes to the shelf","gold":["name","other","number","other","other","other","other"],"group":"train-shelf","vocab":["Hugo"]}
+{"input":"at the market Hugo sold 5 pears","gold":["other","other","other","name","other","number","other"],"group":"train-market","vocab":["Hugo"]}
+{"input":"Hugo took the 12 train home","gold":["name","other","other","number","other","other"],"group":"train-train","vocab":["Hugo"]}
+{"input":"19 letters arrived for Hugo today","gold":["number","other","other","other","name","other"],"group":"train-letters","vocab":["Hugo"]}
+{"input":"Alice moved 26 boxes to the shelf","gold":["name","other","number","other","other","other","other"],"group":"train-shelf","vocab":["Alice"]}
+{"input":"at the market Alice sold 33 pears","gold":["other","other","other","name","other","number","other"],"group":"train-market","vocab":["Alice"]}
+{"input":"Alice took the 40 train home","gold":["name","other","other","number","other","other"],"group":"train-train","vocab":["Alice"]}
+{"input":"7 letters arrived for Alice today","gold":["number","other","other","other","name","other"],"group":"train-letters","vocab":["Alice"]}
+{"input":"Bruno moved 14 boxes to the shelf","gold":["name","other","number","other","other","other","other"],"group":"train-shelf","vocab":["Bruno"]}
+{"input":"at the market Bruno sold 21 pears","gold":["other","other","other","name","other","number","other"],"group":"train-market","vocab":["Bruno"]}
+{"input":"Bruno took the 28 train home","gold":["name","other","other","number","other","other"],"group":"train-train","vocab":["Bruno"]}
+{"input":"35 letters arrived for Bruno today","gold":["number","other","other","other","name","other"],"group":"train-letters","vocab":["Bruno"]}
+{"input":"Carmen moved 2 boxes to the shelf","gold":["name","other","number","other","other","other","other"],"group":"train-shelf","vocab":["Carmen"]}
+{"input":"at the market Carmen sold 9 pears","gold":["other","other","other","name","other","number","other"],"group":"train-market","vocab":["Carmen"]}
+{"input":"Carmen took the 16 train home","gold":["name","other","other","number","other","other"],"group":"train-train","vocab":["Carmen"]}
+{"input":"23 letters arrived for Carmen today","gold":["number","other","other","other","name","other"],"group":"train-letters","vocab":["Carmen"]}
+{"input":"Dmitri moved 30 boxes to the shelf","gold":["name","other","number","other","other","other","other"],"group":"train-shelf","vocab":["Dmitri"]}
+{"input":"at the market Dmitri sold 37 pears","gold":["other","other","other","name","other","number","other"],"group":"train-market","vocab":["Dmitri"]}
+{"input":"Dmitri took the 4 train home","gold":["name","other","other","number","other","other"],"group":"train-train","vocab":["Dmitri"]}
+{"input":"11 letters arrived for Dmitri today","gold":["number","other","other","other","name","other"],"group":"train-letters","vocab":["Dmitri"]}

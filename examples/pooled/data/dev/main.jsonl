@@ -1,0 +1,240 @@
+{"input":"we closed the heater this week","gold":"statement","group":"dev-s-week","vocab":["heater"]}
+{"input":"how clean the suitcase looks","gold":"statement","group":"dev-s-looks","vocab":["suitcase"]}
+{"input":"do you still have my blender","gold":"question","group":"dev-q-still","vocab":["blender"]}
+{"input":"why is the poster broken","gold":"question","group":"dev-q-why","vocab":["poster"]}
+{"input":"please could you charge the helmet?","gold":"request","group":"dev-r-pleasecould","vocab":["helmet"]}
+{"input":"Was the poster new this morning","gold":"question","group":"dev-q-morning","vocab":["poster"]}
+{"input":"where did you put the notebook","gold":"question","group":"dev-q-put","vocab":["notebook"]}
+{"input":"why the towel broke is a mystery","gold":"statement","group":"dev-s-mystery","vocab":["towel"]}
+{"input":"why is the fan empty?","gold":"question","group":"dev-q-why","vocab":["fan"]}
+{"input":"how small the blender looks","gold":"statement","group":"dev-s-looks","vocab":["blender"]}
+{"input":"was the notebook missing this morning?","gold":"question","group":"dev-q-morning","vocab":["notebook"]}
+{"input":"We opened the stapler this week","gold":"statement","group":"dev-s-week","vocab":["stapler"]}
+{"input":"Where did you put the battery?","gold":"question","group":"dev-q-put","vocab":["battery"]}
+{"input":"please could you open the poster","gold":"request","group":"dev-r-pleasecould","vocab":["poster"]}
+{"input":"Was the helmet broken this morning?","gold":"question","group":"dev-q-morning","vocab":["helmet"]}
+{"input":"was the wallet cold this morning?","gold":"question","group":"dev-q-morning","vocab":["wallet"]}
+{"input":"please could you check the heater?","gold":"request","group":"dev-r-pleasecould","vocab":["heater"]}
+{"input":"I want you to label the towel","gold":"request","group":"dev-r-want","vocab":["towel"]}
+{"input":"why is the helmet broken?","gold":"question","group":"dev-q-why","vocab":["helmet"]}
+{"input":"clean my wallet when you can","gold":"request","group":"dev-r-when","vocab":["wallet"]}
+{"input":"my towel was missing last night","gold":"statement","group":"dev-s-night","vocab":["towel"]}
+{"input":"do you still have my towel","gold":"question","group":"dev-q-still","vocab":["towel"]}
+{"input":"why is the blender full?","gold":"question","group":"dev-q-why","vocab":["blender"]}
+{"input":"why is the fan ready","gold":"question","group":"dev-q-why","vocab":["fan"]}
+{"input":"can you please label the heater today","gold":"request","group":"dev-r-today","vocab":["heater"]}
+{"input":"where did you put the sink?","gold":"question","group":"dev-q-put","vocab":["sink"]}
+{"input":"do you still have my helmet?","gold":"question","group":"dev-q-still","vocab":["helmet"]}
+{"input":"how shiny the towel looks","gold":"statement","group":"dev-s-looks","vocab":["towel"]}
+{"input":"How big the helmet looks","gold":"statement","group":"dev-s-looks","vocab":["helmet"]}
+{"input":"do you still have my poster?","gold":"question","group":"dev-q-still","vocab":["poster"]}
+{"input":"Clean my notebook when you can","gold":"request","group":"dev-r-when","vocab":["notebook"]}
+{"input":"please could you pack the suitcase?","gold":"request","group":"dev-r-pleasecould","vocab":["suitcase"]}
+{"input":"can you please move the towel today?","gold":"request","group":"dev-r-today","vocab":["towel"]}
+{"input":"can you please label the wallet today","gold":"request","group":"dev-r-today","vocab":["wallet"]}
+{"input":"do you still have my helmet?","gold":"question","group":"dev-q-still","vocab":["helmet"]}
+{"input":"I want you to pack the stapler","gold":"request","group":"dev-r-want","vocab":["stapler"]}
+{"input":"where did you put the battery","gold":"question","group":"dev-q-put","vocab":["battery"]}
+{"input":"we charged the battery this week","gold":"statement","group":"dev-s-week","vocab":["battery"]}
+{"input":"why is the towel full?","gold":"question","group":"dev-q-why","vocab":["towel"]}
+{"input":"do you still have my heater?","gold":"question","group":"dev-q-still","vocab":["heater"]}
+{"input":"Can you please empty the helmet today","gold":"request","group":"dev-r-today","vocab":["helmet"]}
+{"input":"please could you pack the wallet","gold":"request","group":"dev-r-pleasecould","vocab":["wallet"]}
+{"input":"can you please pack the suitcase today","gold":"request","group":"dev-r-today","vocab":["suitcase"]}
+{"input":"please could you fix the wallet","gold":"request","group":"dev-r-pleasecould","vocab":["wallet"]}
+{"input":"I want you to label the sink","gold":"request","group":"dev-r-want","vocab":["sink"]}
+{"input":"wash my stapler when you can","gold":"request","group":"dev-r-when","vocab":["stapler"]}
+{"input":"I want you to bring the sink","gold":"request","group":"dev-r-want","vocab":["sink"]}
+{"input":"do you still have my blender","gold":"question","group":"dev-q-still","vocab":["blender"]}
+{"input":"how odd the heater looks","gold":"statement","group":"dev-s-looks","vocab":["heater"]}
+{"input":"Do you still have my battery","gold":"question","group":"dev-q-still","vocab":["battery"]}
+{"input":"We emptied the suitcase this week","gold":"statement","group":"dev-s-week","vocab":["suitcase"]}
+{"input":"how shiny the battery looks","gold":"statement","group":"dev-s-looks","vocab":["battery"]}
+{"input":"why the sink broke is a mystery","gold":"statement","group":"dev-s-mystery","vocab":["sink"]}
+{"input":"We returned the blender this week","gold":"statement","group":"dev-s-week","vocab":["blender"]}
+{"input":"Do you still have my battery","gold":"question","group":"dev-q-still","vocab":["battery"]}
+{"input":"I want you to sign the notebook","gold":"request","group":"dev-r-want","vocab":["notebook"]}
+{"input":"why is the suitcase full?","gold":"question","group":"dev-q-why","vocab":["suitcase"]}
+{"input":"My battery was empty last night","gold":"statement","group":"dev-s-night","vocab":["battery"]}
+{"input":"we fixed the suitcase this week","gold":"statement","group":"dev-s-week","vocab":["suitcase"]}
+{"input":"please could you pack the suitcase","gold":"request","group":"dev-r-pleasecould","vocab":["suitcase"]}
+{"input":"My sink was dry last night","gold":"statement","group":"dev-s-night","vocab":["sink"]}
+{"input":"I want you to pack the notebook","gold":"request","group":"dev-r-want","vocab":["notebook"]}
+{"input":"Where did you put the heater","gold":"question","group":"dev-q-put","vocab":["heater"]}
+{"input":"can you please return the battery today?","gold":"request","group":"dev-r-today","vocab":["battery"]}
+{"input":"I want you to label the blender","gold":"request","group":"dev-r-want","vocab":["blender"]}
+{"input":"do you still have my heater","gold":"question","group":"dev-q-still","vocab":["heater"]}
+{"input":"can you please send the towel today?","gold":"request","group":"dev-r-today","vocab":["towel"]}
+{"input":"move my blender when you can","gold":"request","group":"dev-r-when","vocab":["blender"]}
+{"input":"why is the suitcase full?","gold":"question","group":"dev-q-why","vocab":["suitcase"]}
+{"input":"how nice the helmet looks","gold":"statement","group":"dev-s-looks","vocab":["helmet"]}
+{"input":"where did you put the battery?","gold":"question","group":"dev-q-put","vocab":["battery"]}
+{"input":"clean my suitcase when you can","gold":"request","group":"dev-r-when","vocab":["suitcase"]}
+{"input":"please could you label the wallet?","gold":"request","group":"dev-r-pleasecould","vocab":["wallet"]}
+{"input":"We packed the sink this week","gold":"statement","group":"dev-s-week","vocab":["sink"]}
+{"input":"can you please send the blender today?","gold":"request","group":"dev-r-today","vocab":["blender"]}
+{"input":"how odd the towel looks","gold":"statement","group":"dev-s-looks","vocab":["towel"]}
+{"input":"We charged the suitcase this week","gold":"statement","group":"dev-s-week","vocab":["suitcase"]}
+{"input":"my suitcase was full last night","gold":"statement","group":"dev-s-night","vocab":["suitcase"]}
+{"input":"why is the heater late","gold":"question","group":"dev-q-why","vocab":["heater"]}
+{"input":"my fan was empty last night","gold":"statement","group":"dev-s-night","vocab":["fan"]}
+{"input":"Please could you sign the poster?","gold":"request","group":"dev-r-pleasecould","vocab":["poster"]}
+{"input":"I want you to clean the sink","gold":"request","group":"dev-r-want","vocab":["sink"]}
+{"input":"please could you charge the poster","gold":"request","group":"dev-r-pleasecould","vocab":["poster"]}
+{"input":"please could you close the sink?","gold":"request","group":"dev-r-pleasecould","vocab":["sink"]}
+{"input":"why is the fan full?","gold":"question","group":"dev-q-why","vocab":["fan"]}
+{"input":"do you still have my towel","gold":"question","group":"dev-q-still","vocab":["towel"]}
+{"input":"why is the blender clean?","gold":"question","group":"dev-q-why","vocab":["blender"]}
+{"input":"can you please sign the helmet today?","gold":"request","group":"dev-r-today","vocab":["helmet"]}
+{"input":"was the notebook full this morning?","gold":"question","group":"dev-q-morning","vocab":["notebook"]}
+{"input":"pack my blender when you can","gold":"request","group":"dev-r-when","vocab":["blender"]}
+{"input":"label my stapler when you can","gold":"request","group":"dev-r-when","vocab":["stapler"]}
+{"input":"can you please sign the fan today?","gold":"request","group":"dev-r-today","vocab":["fan"]}
+{"input":"how shiny the wallet looks","gold":"statement","group":"dev-s-looks","vocab":["wallet"]}
+{"input":"I want you to label the helmet","gold":"request","group":"dev-r-want","vocab":["helmet"]}
+{"input":"why the helmet broke is a mystery","gold":"statement","group":"dev-s-mystery","vocab":["helmet"]}
+{"input":"where did you put the suitcase?","gold":"question","group":"dev-q-put","vocab":["suitcase"]}
+{"input":"why is the blender full?","gold":"question","group":"dev-q-why","vocab":["blender"]}
+{"input":"please could you clean the poster","gold":"request","group":"dev-r-pleasecould","vocab":["poster"]}
+{"input":"please could you bring the wallet","gold":"request","group":"dev-r-pleasecould","vocab":["wallet"]}
+{"input":"where did you put the helmet?","gold":"question","group":"dev-q-put","vocab":["helmet"]}
+{"input":"We packed the towel this week","gold":"statement","group":"dev-s-week","vocab":["towel"]}
+{"input":"we fixed the poster this week","gold":"statement","group":"dev-s-week","vocab":["poster"]}
+{"input":"please could you clean the battery","gold":"request","group":"dev-r-pleasecould","vocab":["battery"]}
+{"input":"check my suitcase when you can","gold":"request","group":"dev-r-when","vocab":["suitcase"]}
+{"input":"how nice the suitcase looks","gold":"statement","group":"dev-s-looks","vocab":["suitcase"]}
+{"input":"how small the wallet looks","gold":"statement","group":"dev-s-looks","vocab":["wallet"]}
+{"input":"please could you bring the sink","gold":"request","group":"dev-r-pleasecould","vocab":["sink"]}
+{"input":"can you please move the fan today","gold":"request","group":"dev-r-today","vocab":["fan"]}
+{"input":"why is the poster late","gold":"question","group":"dev-q-why","vocab":["poster"]}
+{"input":"can you please check the battery today","gold":"request","group":"dev-r-today","vocab":["battery"]}
+{"input":"why is the stapler dry?","gold":"question","group":"dev-q-why","vocab":["stapler"]}
+{"input":"label my suitcase when you can","gold":"request","group":"dev-r-when","vocab":["suitcase"]}
+{"input":"Where did you put the poster","gold":"question","group":"dev-q-put","vocab":["poster"]}
+{"input":"how big the towel looks","gold":"statement","group":"dev-s-looks","vocab":["towel"]}
+{"input":"I want you to fix the fan","gold":"request","group":"dev-r-want","vocab":["fan"]}
+{"input":"do you still have my heater","gold":"question","group":"dev-q-still","vocab":["heater"]}
+{"input":"my helmet was new last night","gold":"statement","group":"dev-s-night","vocab":["helmet"]}
+{"input":"please could you label the fan","gold":"request","group":"dev-r-pleasecould","vocab":["fan"]}
+{"input":"why is the blender late?","gold":"question","group":"dev-q-why","vocab":["blender"]}
+{"input":"how old the notebook looks","gold":"statement","group":"dev-s-looks","vocab":["notebook"]}
+{"input":"my poster was missing last night","gold":"statement","group":"dev-s-night","vocab":["poster"]}
+{"input":"I want you to open the heater","gold":"request","group":"dev-r-want","vocab":["heater"]}
+{"input":"move my stapler when you can","gold":"request","group":"dev-r-when","vocab":["stapler"]}
+{"input":"can you please charge the notebook today","gold":"request","group":"dev-r-today","vocab":["notebook"]}
+{"input":"why is the suitcase missing?","gold":"question","group":"dev-q-why","vocab":["suitcase"]}
+{"input":"was the fan late this morning?","gold":"question","group":"dev-q-morning","vocab":["fan"]}
+{"input":"can you please close the helmet today?","gold":"request","group":"dev-r-today","vocab":["helmet"]}
+{"input":"I want you to send the notebook","gold":"request","group":"dev-r-want","vocab":["notebook"]}
+{"input":"how clean the helmet looks","gold":"statement","group":"dev-s-looks","vocab":["helmet"]}
+{"input":"why is the notebook clean?","gold":"question","group":"dev-q-why","vocab":["notebook"]}
+{"input":"we labelled the suitcase this week","gold":"statement","group":"dev-s-week","vocab":["suitcase"]}
+{"input":"charge my suitcase when you can","gold":"request","group":"dev-r-when","vocab":["suitcase"]}
+{"input":"where did you put the wallet","gold":"question","group":"dev-q-put","vocab":["wallet"]}
+{"input":"my helmet was empty last night","gold":"statement","group":"dev-s-night","vocab":["helmet"]}
+{"input":"fix my stapler when you can","gold":"request","group":"dev-r-when","vocab":["stapler"]}
+{"input":"my heater was missing last night","gold":"statement","group":"dev-s-night","vocab":["heater"]}
+{"input":"why is the suitcase ready?","gold":"question","group":"dev-q-why","vocab":["suitcase"]}
+{"input":"was the battery open this morning","gold":"question","group":"dev-q-morning","vocab":["battery"]}
+{"input":"Send my heater when you can","gold":"request","group":"dev-r-when","vocab":["heater"]}
+{"input":"charge my stapler when you can","gold":"request","group":"dev-r-when","vocab":["stapler"]}
+{"input":"how shiny the poster looks","gold":"statement","group":"dev-s-looks","vocab":["poster"]}
+{"input":"was the notebook broken this morning","gold":"question","group":"dev-q-morning","vocab":["notebook"]}
+{"input":"how new the suitcase looks","gold":"statement","group":"dev-s-looks","vocab":["suitcase"]}
+{"input":"why the battery broke is a mystery","gold":"statement","group":"dev-s-mystery","vocab":["battery"]}
+{"input":"why is the blender late?","gold":"question","group":"dev-q-why","vocab":["blender"]}
+{"input":"please could you open the notebook","gold":"request","group":"dev-r-pleasecould","vocab":["notebook"]}
+{"input":"my battery was broken last night","gold":"statement","group":"dev-s-night","vocab":["battery"]}
+{"input":"can you please clean the towel today","gold":"request","group":"dev-r-today","vocab":["towel"]}
+{"input":"why the wallet broke is a mystery","gold":"statement","group":"dev-s-mystery","vocab":["wallet"]}
+{"input":"My blender was cold last night","gold":"statement","group":"dev-s-night","vocab":["blender"]}
+{"input":"please could you empty the notebook","gold":"request","group":"dev-r-pleasecould","vocab":["notebook"]}
+{"input":"was the poster heavy this morning?","gold":"question","group":"dev-q-morning","vocab":["poster"]}
+{"input":"where did you put the sink","gold":"question","group":"dev-q-put","vocab":["sink"]}
+{"input":"do you still have my poster?","gold":"question","group":"dev-q-still","vocab":["poster"]}
+{"input":"please could you bring the blender?","gold":"request","group":"dev-r-pleasecould","vocab":["blender"]}
+{"input":"where did you put the sink","gold":"question","group":"dev-q-put","vocab":["sink"]}
+{"input":"charge my battery when you can","gold":"request","group":"dev-r-when","vocab":["battery"]}
+{"input":"we moved the poster this week","gold":"statement","group":"dev-s-week","vocab":["poster"]}
+{"input":"My notebook was open last night","gold":"statement","group":"dev-s-night","vocab":["notebook"]}
+{"input":"charge my blender when you can","gold":"request","group":"dev-r-when","vocab":["blender"]}
+{"input":"my sink was heavy last night","gold":"statement","group":"dev-s-night","vocab":["sink"]}
+{"input":"how nice the poster looks","gold":"statement","group":"dev-s-looks","vocab":["poster"]}
+{"input":"Where did you put the wallet?","gold":"question","group":"dev-q-put","vocab":["wallet"]}
+{"input":"pack my notebook when you can","gold":"request","group":"dev-r-when","vocab":["notebook"]}
+{"input":"do you still have my suitcase","gold":"question","group":"dev-q-still","vocab":["suitcase"]}
+{"input":"please could you check the notebook","gold":"request","group":"dev-r-pleasecould","vocab":["notebook"]}
+{"input":"can you please open the fan today?","gold":"request","group":"dev-r-today","vocab":["fan"]}
+{"input":"My helmet was full last night","gold":"statement","group":"dev-s-night","vocab":["helmet"]}
+{"input":"we checked the battery this week","gold":"statement","group":"dev-s-week","vocab":["battery"]}
+{"input":"my fan was late last night","gold":"statement","group":"dev-s-night","vocab":["fan"]}
+{"input":"why the notebook broke is a mystery","gold":"statement","group":"dev-s-mystery","vocab":["notebook"]}
+{"input":"why is the fan open","gold":"question","group":"dev-q-why","vocab":["fan"]}
+{"input":"my wallet was open last night","gold":"statement","group":"dev-s-night","vocab":["wallet"]}
+{"input":"do you still have my notebook","gold":"question","group":"dev-q-still","vocab":["notebook"]}
+{"input":"empty my poster when you can","gold":"request","group":"dev-r-when","vocab":["poster"]}
+{"input":"was the helmet heavy this morning","gold":"question","group":"dev-q-morning","vocab":["helmet"]}
+{"input":"do you still have my fan","gold":"question","group":"dev-q-still","vocab":["fan"]}
+{"input":"why is the battery cold","gold":"question","group":"dev-q-why","vocab":["battery"]}
+{"input":"Where did you put the wallet?","gold":"question","group":"dev-q-put","vocab":["wallet"]}
+{"input":"do you still have my wallet","gold":"question","group":"dev-q-still","vocab":["wallet"]}
+{"input":"we washed the wallet this week","gold":"statement","group":"dev-s-week","vocab":["wallet"]}
+{"input":"bring my heater when you can","gold":"request","group":"dev-r-when","vocab":["heater"]}
+{"input":"can you please charge the notebook today?","gold":"request","group":"dev-r-today","vocab":["notebook"]}
+{"input":"My battery was open last night","gold":"statement","group":"dev-s-night","vocab":["battery"]}
+{"input":"why is the suitcase broken?","gold":"question","group":"dev-q-why","vocab":["suitcase"]}
+{"input":"why the towel broke is a mystery","gold":"statement","group":"dev-s-mystery","vocab":["towel"]}
+{"input":"why the notebook broke is a mystery","gold":"statement","group":"dev-s-mystery","vocab":["notebook"]}
+{"input":"Was the fan new this morning?","gold":"question","group":"dev-q-morning","vocab":["fan"]}
+{"input":"Please could you label the suitcase","gold":"request","group":"dev-r-pleasecould","vocab":["suitcase"]}
+{"input":"how old the heater looks","gold":"statement","group":"dev-s-looks","vocab":["heater"]}
+{"input":"my wallet was ready last night","gold":"statement","group":"dev-s-night","vocab":["wallet"]}
+{"input":"was the blender clean this morning?","gold":"question","group":"dev-q-morning","vocab":["blender"]}
+{"input":"Why is the fan broken","gold":"question","group":"dev-q-why","vocab":["fan"]}
+{"input":"please could you pack the fan","gold":"request","group":"dev-r-pleasecould","vocab":["fan"]}
+{"input":"why the suitcase broke is a mystery","gold":"statement","group":"dev-s-mystery","vocab":["suitcase"]}
+{"input":"can you please open the wallet today","gold":"request","group":"dev-r-today","vocab":["wallet"]}
+{"input":"I want you to pack the stapler","gold":"request","group":"dev-r-want","vocab":["stapler"]}
+{"input":"can you please charge the suitcase today","gold":"request","group":"dev-r-today","vocab":["suitcase"]}
+{"input":"I want you to fix the suitcase","gold":"request","group":"dev-r-want","vocab":["suitcase"]}
+{"input":"I want you to empty the poster","gold":"request","group":"dev-r-want","vocab":["poster"]}
+{"input":"how small the sink looks","gold":"statement","group":"dev-s-looks","vocab":["sink"]}
+{"input":"was the poster missing this morning","gold":"question","group":"dev-q-morning","vocab":["poster"]}
+{"input":"Why the poster broke is a mystery","gold":"statement","group":"dev-s-mystery","vocab":["poster"]}
+{"input":"why is the poster open?","gold":"question","group":"dev-q-why","vocab":["poster"]}
+{"input":"where did you put the helmet?","gold":"question","group":"dev-q-put","vocab":["helmet"]}
+{"input":"I want you to bring the stapler","gold":"request","group":"dev-r-want","vocab":["stapler"]}
+{"input":"please could you open the battery","gold":"request","group":"dev-r-pleasecould","vocab":["battery"]}
+{"input":"I want you to check the heater","gold":"request","group":"dev-r-want","vocab":["heater"]}
+{"input":"how clean the wallet looks","gold":"statement","group":"dev-s-looks","vocab":["wallet"]}
+{"input":"where did you put the blender?","gold":"question","group":"dev-q-put","vocab":["blender"]}
+{"input":"do you still have my sink?","gold":"question","group":"dev-q-still","vocab":["sink"]}
+{"input":"how shiny the fan looks","gold":"statement","group":"dev-s-looks","vocab":["fan"]}
+{"input":"We sent the fan this week","gold":"statement","group":"dev-s-week","vocab":["fan"]}
+{"input":"how nice the helmet looks","gold":"statement","group":"dev-s-looks","vocab":["helmet"]}
+{"input":"please could you charge the notebook","gold":"request","group":"dev-r-pleasecould","vocab":["notebook"]}
+{"input":"do you still have my suitcase","gold":"question","group":"dev-q-still","vocab":["suitcase"]}
+{"input":"do you still have my sink","gold":"question","group":"dev-q-still","vocab":["sink"]}
+{"input":"was the stapler late this morning?","gold":"question","group":"dev-q-morning","vocab":["stapler"]}
+{"input":"how clean the notebook looks","gold":"statement","group":"dev-s-looks","vocab":["notebook"]}
+{"input":"can you please wash the helmet today","gold":"request","group":"dev-r-today","vocab":["helmet"]}
+{"input":"we moved the stapler this week","gold":"statement","group":"dev-s-week","vocab":["stapler"]}
+{"input":"Return my battery when you can","gold":"request","group":"dev-r-when","vocab":["battery"]}
+{"input":"we signed the notebook this week","gold":"statement","group":"dev-s-week","vocab":["notebook"]}
+{"input":"my notebook was full last night","gold":"statement","group":"dev-s-night","vocab":["notebook"]}
+{"input":"why is the battery missing","gold":"question","group":"dev-q-why","vocab":["battery"]}
+{"input":"I want you to bring the suitcase","gold":"request","group":"dev-r-want","vocab":["suitcase"]}
+{"input":"please could you empty the notebook","gold":"request","group":"dev-r-pleasecould","vocab":["notebook"]}
+{"input":"why the wallet broke is a mystery","gold":"statement","group":"dev-s-mystery","vocab":["wallet"]}
+{"input":"How odd the blender looks","gold":"statement","group":"dev-s-looks","vocab":["blender"]}
+{"input":"was the stapler empty this morning","gold":"question","group":"dev-q-morning","vocab":["stapler"]}
+{"input":"I want you to open the sink","gold":"request","group":"dev-r-want","vocab":["sink"]}
+{"input":"where did you put the helmet?","gold":"question","group":"dev-q-put","vocab":["helmet"]}
+{"input":"My fan was dry last night","gold":"statement","group":"dev-s-night","vocab":["fan"]}
+{"input":"Do you still have my blender?","gold":"question","group":"dev-q-still","vocab":["blender"]}
+{"input":"I want you to charge the notebook","gold":"request","group":"dev-r-want","vocab":["notebook"]}
+{"input":"fix my heater when you can","gold":"request","group":"dev-r-when","vocab":["heater"]}
+{"input":"was the fan late this morning","gold":"question","group":"dev-q-morning","vocab":["fan"]}
+{"input":"I want you to check the poster","gold":"request","group":"dev-r-want","vocab":["poster"]}
+{"input":"I want you to open the fan","gold":"request","group":"dev-r-want","vocab":["fan"]}
+{"input":"please could you charge the heater","gold":"request","group":"dev-r-pleasecould","vocab":["heater"]}

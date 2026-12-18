@@ -1,0 +1,50 @@
+trustPolicy: no-downgrade
+trustPolicyExclude:
+  # these 0.12.2 and 0.14.4 releases carry the same trusted-publisher record and provenance as the release before,
+  # yet pnpm reports a trust downgrade for them
+  - comark-annotate@0.12.2
+  - comark-carousel@0.12.2
+  - comark-zoom@0.12.2
+  - comark-annotate@0.14.4
+  - comark-carousel@0.14.4
+  - comark-zoom@0.14.4
+  # dependencies of @vite-hub/sandbox in the preview build. These Vercel releases publish through a GitHub trusted
+  # publisher without the provenance attestations of older releases, which pnpm reads as a downgrade
+  - '@vercel/oidc@4.0.9'
+  - '@vercel/cli-exec@1.0.1'
+  - '@vercel/cli-config@0.4.0'
+
+allowBuilds:
+  esbuild: true
+  # wrangler's runtime; its postinstall checks the platform binary
+  workerd: true
+  # its postinstall picks a Vue 2 or 3 entry, and Vue 3 works without it
+  vue-demi: false
+
+# The ViteHub packages come from pkg.pr.new builds of one vitehub commit, and each one depends on the others by
+# pkg.pr.new URL.
+blockExoticSubdeps: false
+
+# The ViteHub packages take each other as peers by version range. Without these, pnpm installs npm releases for the
+# peers, and a second @vite-hub/content copy fails the build.
+overrides:
+  '@vite-hub/auth': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/auth@d20d574
+  '@vite-hub/blob': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/blob@d20d574
+  '@vite-hub/bundle': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/bundle@d20d574
+  '@vite-hub/cli': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/cli@d20d574
+  '@vite-hub/cms': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/cms@d20d574
+  '@vite-hub/comments': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/comments@d20d574
+  '@vite-hub/content': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/content@d20d574
+  '@vite-hub/database': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/database@d20d574
+  '@vite-hub/docs': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/docs@d20d574
+  '@vite-hub/env': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/env@d20d574
+  '@vite-hub/forge': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/forge@d20d574
+  '@vite-hub/markdown-template': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/markdown-template@d20d574
+  '@vite-hub/rate-limit': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/rate-limit@d20d574
+  '@vite-hub/realtime': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/realtime@d20d574
+  '@vite-hub/runtime': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/runtime@d20d574
+  '@vite-hub/sandbox': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/sandbox@d20d574
+  '@vite-hub/source': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/source@d20d574
+  '@vite-hub/ui': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/ui@d20d574
+  '@vite-hub/web-container': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/web-container@d20d574
+  '@vite-hub/workspace': https://pkg.pr.new/vite-hub/vitehub/@vite-hub/workspace@d20d574

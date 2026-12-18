@@ -1,0 +1,130 @@
+/*
+ * The gpu-engine brand over the docs design. Colors come from the logo and banner: orange #F2711C, tile #141414, banner
+ * #0F0F0E, text #F6F5F0, muted #b1aa9d and #868073. Neutrals are warm, near those of the banner.
+ *
+ * The docs theme names its colors after shadcn/ui and lets an app set them after it, on `:root` for light and on
+ * `:root.dark` for dark. This file loads after the theme, so equal specificity wins. Before the color mode class is
+ * set, the theme follows the system with a `:root:not(.light):not(.dark)` block, so that block is repeated here.
+ *
+ * Contrast (WCAG): #F2711C is 2.9:1 on white, so light mode uses #b24b0a (5.2:1 on the page) for primary text, links
+ * and the filled primary button. Dark mode uses #F2711C itself (6.5:1 on #0F0F0E), with #141414 text on it (6.3:1).
+ */
+
+:root {
+  /* A ramp around #F2711C (oklch 0.692 0.181 47.4). Nuxt UI reads it as `primary` through app.config. */
+  --color-brand-50: #fff6ee;
+  --color-brand-100: #ffebd7;
+  --color-brand-200: #ffd4b0;
+  --color-brand-300: #ffb480;
+  --color-brand-400: #ff904d;
+  --color-brand-500: #f2711c;
+  --color-brand-600: #cd5811;
+  --color-brand-700: #b24b0a;
+  --color-brand-800: #893a0e;
+  --color-brand-900: #6a2f0e;
+  --color-brand-950: #401a05;
+
+  /* The logo, in both modes. */
+  --gpu-orange: #f2711c;
+  --gpu-tile: #141414;
+  --gpu-empty: #2a2a2a;
+  --gpu-banner: #0f0f0e;
+  --gpu-paper: #f6f5f0;
+  --gpu-muted: #b1aa9d;
+  --gpu-dimmed: #868073;
+
+  --background: #fdfcf9;
+  --foreground: #181613;
+  --muted: #f5f3f0;
+  --muted-foreground: #67625c;
+  --border: #e5e3de;
+  --input: #d4d1ca;
+  --primary: var(--color-brand-700);
+  --primary-foreground: #fdfcf9;
+  --popover: rgb(253 252 249 / 92%);
+  --popover-foreground: #181613;
+  --ui-bg-muted: #f8f7f4;
+  --ui-bg-accented: #ebe9e5;
+  --ui-border-muted: #f2f0ec;
+  --ui-border-accented: #d4d1ca;
+  --ui-text: #433f3a;
+  --ui-text-toned: #56524d;
+  --ui-text-dimmed: #6d6861;
+  --vh-scrollbar: #d4d1ca;
+  --vh-scrollbar-hover: #a29e96;
+  --vh-selection: color-mix(in oklab, var(--color-brand-500) 22%, transparent);
+}
+
+:root.dark {
+  --background: var(--gpu-banner);
+  --foreground: var(--gpu-paper);
+  --muted: rgb(246 245 240 / 5%);
+  --muted-foreground: var(--gpu-muted);
+  --border: rgb(246 245 240 / 10%);
+  --input: rgb(246 245 240 / 16%);
+  --primary: var(--gpu-orange);
+  --primary-foreground: var(--gpu-tile);
+  --popover: rgb(26 25 23 / 92%);
+  --popover-foreground: var(--gpu-paper);
+  --ui-bg-muted: #151513;
+  --ui-bg-accented: rgb(246 245 240 / 8%);
+  --ui-border-muted: rgb(246 245 240 / 5%);
+  --ui-border-accented: rgb(246 245 240 / 16%);
+  --ui-text: #dad7d0;
+  --ui-text-toned: #c8c4bc;
+  --ui-text-dimmed: #8f8a80;
+  --vh-scrollbar: rgb(246 245 240 / 12%);
+  --vh-scrollbar-hover: rgb(246 245 240 / 22%);
+  --vh-selection: color-mix(in oklab, var(--color-brand-500) 30%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light):not(.dark) {
+    --background: var(--gpu-banner);
+    --foreground: var(--gpu-paper);
+    --muted: rgb(246 245 240 / 5%);
+    --muted-foreground: var(--gpu-muted);
+    --border: rgb(246 245 240 / 10%);
+    --input: rgb(246 245 240 / 16%);
+    --primary: var(--gpu-orange);
+    --primary-foreground: var(--gpu-tile);
+    --popover: rgb(26 25 23 / 92%);
+    --popover-foreground: var(--gpu-paper);
+    --ui-bg-muted: #151513;
+    --ui-bg-accented: rgb(246 245 240 / 8%);
+    --ui-border-muted: rgb(246 245 240 / 5%);
+    --ui-border-accented: rgb(246 245 240 / 16%);
+    --ui-text: #dad7d0;
+    --ui-text-toned: #c8c4bc;
+    --ui-text-dimmed: #8f8a80;
+    --vh-scrollbar: rgb(246 245 240 / 12%);
+    --vh-scrollbar-hover: rgb(246 245 240 / 22%);
+    --vh-selection: color-mix(in oklab, var(--color-brand-500) 30%, transparent);
+  }
+}
+
+/* Headings in Geist 600 with tight tracking. h3 stays in mono, as the docs design sets it. */
+.docs-content h2:not(.not-prose *) {
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+}
+
+.docs-content h4:not(.not-prose *) {
+  letter-spacing: -0.01em;
+}
+
+/* Ecosystem logos (scripts/ecosystem-page.ts): 20px, inline before the project name. Images are blocks by default. */
+img[src^='/ecosystem/'] {
+  display: inline-block;
+  margin: 0 0.375rem 0 0;
+  vertical-align: -0.25rem;
+  border-radius: 0.25rem;
+  /* A thin ring keeps a dark logo visible on the dark page and a light one on the light page. */
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+/* No rule above section headings: the docs theme draws one over every h2, and the space alone separates sections. */
+.docs-content :is(h2:not(.cl-heading > h2), .cl-heading:has(> h2)):not(.not-prose *) {
+  border-top: 0;
+  padding-top: 0;
+}

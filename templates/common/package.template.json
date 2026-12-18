@@ -1,0 +1,27 @@
+{
+  "name": "NEW_MODEL_NAME",
+  "version": "0.0.0",
+  "private": true,
+  "files": ["dist"],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs"
+    }
+  },
+  "scripts": {
+    "build": "gpu-engine build",
+    "typecheck": "tsc -p .",
+    "doctor": "gpu-engine doctor",
+    "loop": "gpu-engine loop",
+    "promote": "gpu-engine promote",
+    "verify": "gpu-engine promote --verify",
+    "parity": "gpu-engine parity"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "gpu-engine": "GPU_ENGINE_VERSION",
+    "typescript": "^6.0.3"
+  }
+}

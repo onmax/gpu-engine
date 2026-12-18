@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "target": "es2023",
+    "lib": ["es2023", "dom"],
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "types": ["node"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "paths": {
+      "gpu-engine": ["./src/index.ts"],
+      "gpu-engine/harness": ["./src/harness/index.ts"],
+      "gpu-engine/month-range": ["./models/month-range/src/index.ts"],
+      "unit-phrases": ["./examples/tag/src/index.ts"],
+      "command-lookup": ["./examples/retrieve/src/index.ts"]
+    }
+  },
+  "include": ["src", "test", "scripts", "templates", "examples", "models", "playground", "vite.config.ts"]
+}
