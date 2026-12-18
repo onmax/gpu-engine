@@ -967,6 +967,13 @@ A fourth run asks whether word pieces help, since a word tower gives a misspelle
 - The run name starts with `subwords-`. The index writes a text out the same way when the model of a run is named `document-search-subwords`, so the benchmark and the wider evaluation score these runs with no other change.
 - The recipe is the word tower's, unchanged, and is not tuned on the wider evaluation.
 
+Outcome of the document search experiments: the search the examples recommend is fuzzy BM25 over an incremental index, with no trained tower.
+
+- No tower of 400 KB beat BM25 on the 800 queries at 12 words or at 32. The best one, over words and trigrams with the larger model's guidance, tied BM25 at 12 words (187 right at rank 1 against 190) and lost at 32 (215 to 232 against 282).
+- A public sentence embedding model (all-MiniLM-L6-v2, 384 dimensions, read as a reference and not shipped) fused with BM25 gave 216 to 218 at 12 words, 298 to 304 at 32 and 402 to 406 at 120, against 190, 282 and 414. It helps on free questions and on descriptions without the heading's words. It does not help on typos or keywords, and on sections of 120 words it ties.
+- Its int8 weights are 23 MB. Embedding sections took 4 to 23 ms each on one CPU thread, from 12 to 120 words, with the machine busy, and a query about 3 ms. It runs in native code and was not timed in a browser.
+- A model is worth shipping only where free questions over short sections matter more than that download and an index time of seconds. Nothing in the examples depends on it.
+
 ### Examples and the playground runner
 
 `examples/<id>/` holds a small trained model the docs show and run: `<id>.model.ts`, `train.ts` (exports `title`, `options`, `rows(split, random)` and, for a `retrieve` head, `table`), `input.txt` with one input per line, the trained `weights.bin`, and `example.json`, which names those files and holds `trained`, the fingerprint of the model file the weights came from. `pnpm examples [id ...]` trains each example with `train`, prints the weights' Brotli bytes next to `budgets.brotliBytes`, checks them on the built package, and writes `weights.bin` and `example.json`. An example whose weights exceed `budgets.brotliBytes` writes nothing, and the command exits 1. The weights are committed: a few kilobytes each, so the docs build trains nothing. A test fails when a committed model file no longer matches its weights.
