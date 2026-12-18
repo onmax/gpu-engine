@@ -12,6 +12,17 @@ export function terms(text: string) {
   return text.toLowerCase().match(/[a-z]+/g) ?? []
 }
 
+/** Every word followed by the letter trigrams of the word between two edge marks. Shorter words stay whole. */
+export function subwords(text: string) {
+  return terms(text)
+    .flatMap((word) => {
+      if (word.length < 3) return [word]
+      const marked = `\u00f8${word}\u00f8`
+      return [word, ...Array.from({ length: marked.length - 2 }, (_, i) => marked.slice(i, i + 3))]
+    })
+    .join(' ')
+}
+
 function rank(scores: ArrayLike<number>) {
   return Array.from({ length: scores.length }, (_, i) => i).toSorted((a, b) => scores[b]! - scores[a]!)
 }
@@ -29,7 +40,9 @@ export function createIndex(texts: string[], bytes: Uint8Array) {
   const file = decode(bytes)
   const model = plan(file.definition)
   const weights = dequantize(file, model)
-  const vector = (text: string) => encodeTable(model, weights, [{ id: 'row', text }]).vectors
+  // A tower trained on subwords reads every text and query the same way.
+  const pieces = file.definition.name.endsWith('subwords') ? subwords : (text: string) => text
+  const vector = (text: string) => encodeTable(model, weights, [{ id: 'row', text: pieces(text) }]).vectors
   const size = model.outWidth
   let vectors = new Float32Array(texts.length * size)
   const postings = new Map<string, Map<number, number>>()

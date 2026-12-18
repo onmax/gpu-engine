@@ -959,6 +959,21 @@ A wider evaluation checks those towers on more queries than the 36 probes. `node
 - Two more methods use the tower only where BM25 is weak. `filled` keeps the BM25 ranking and appends the tower's order for the sections BM25 did not match, so the tower answers alone only when no query word matches. `gated` takes the fused ranking when the BM25 score of the first result is at most a cut, and the BM25 ranking otherwise. The cut for a set is the whole number from 0 to 16 with the most hits at 1 on the other sets, the lowest on a tie, or none when no cut beats BM25. Report the cut chosen for each set.
 - No recipe, run or seed is chosen on these sets. The cut of a set is the one exception, and it never sees that set.
 
+A fourth run asks whether word pieces help, since a word tower gives a misspelled or unseen word a bucket unrelated to the right one. `pretrain.ts --subwords` trains the same tower on texts where every word is followed by its letter trigrams.
+
+- A word of three letters or more is written between two edge marks and every run of three characters becomes one more token, so `login` adds `ølo`, `log`, `ogi`, `gin` and `inø`. A shorter word stays alone. The pieces are plain tokens, hashed into the same 8,192 buckets as the words, so the library and the weight bytes do not change.
+- The tower reads at most 192 tokens, which is about 25 words with their trigrams. A longer text is cut there.
+- Word dropout acts on the written tokens, so it leaves out words and trigrams independently.
+- The run name starts with `subwords-`. The index writes a text out the same way when the model of a run is named `document-search-subwords`, so the benchmark and the wider evaluation score these runs with no other change.
+- The recipe is the word tower's, unchanged, and is not tuned on the wider evaluation.
+
+Outcome of the document search experiments: the search the examples recommend is fuzzy BM25 over an incremental index, with no trained tower.
+
+- No tower of 400 KB beat BM25 on the 800 queries at 12 words or at 32. The best one, over words and trigrams with the larger model's guidance, tied BM25 at 12 words (187 right at rank 1 against 190) and lost at 32 (215 to 232 against 282).
+- A public sentence embedding model (all-MiniLM-L6-v2, 384 dimensions, read as a reference and not shipped) fused with BM25 gave 216 to 218 at 12 words, 298 to 304 at 32 and 402 to 406 at 120, against 190, 282 and 414. It helps on free questions and on descriptions without the heading's words. It does not help on typos or keywords, and on sections of 120 words it ties.
+- Its int8 weights are 23 MB. Embedding sections took 4 to 23 ms each on one CPU thread, from 12 to 120 words, with the machine busy, and a query about 3 ms. It runs in native code and was not timed in a browser.
+- A model is worth shipping only where free questions over short sections matter more than that download and an index time of seconds. Nothing in the examples depends on it.
+
 ### Examples and the playground runner
 
 `examples/<id>/` holds a small trained model the docs show and run: `<id>.model.ts`, `train.ts` (exports `title`, `options`, `rows(split, random)` and, for a `retrieve` head, `table`), `input.txt` with one input per line, the trained `weights.bin`, and `example.json`, which names those files and holds `trained`, the fingerprint of the model file the weights came from. `pnpm examples [id ...]` trains each example with `train`, prints the weights' Brotli bytes next to `budgets.brotliBytes`, checks them on the built package, and writes `weights.bin` and `example.json`. An example whose weights exceed `budgets.brotliBytes` writes nothing, and the command exits 1. The weights are committed: a few kilobytes each, so the docs build trains nothing. A test fails when a committed model file no longer matches its weights.
