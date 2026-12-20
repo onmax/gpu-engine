@@ -213,13 +213,22 @@ function retrieveGoldProblem(
 }
 
 /**
- * Why a decoded row does not fit the head, or `undefined` when it does. `ids` are a retrieve head's table ids. The data
+ * Checks decoded rows against one head, reusing its label set. `ids` are a retrieve head's table ids. The data
  * step checks train and dev with it, and `promote` the test rows it reads.
  */
-export function goldProblem(
+export function goldChecker(
+  model: ModelDefinition,
+  ids: ReadonlySet<string> | undefined,
+): (example: Example) => 'invalid' | 'unknown' | undefined {
+  const known = new Set<string>('labels' in model.head ? model.head.labels : [])
+  return (example) => goldProblem(model, example, ids, known)
+}
+
+function goldProblem(
   model: ModelDefinition,
   example: Example,
   ids: ReadonlySet<string> | undefined,
+  known: ReadonlySet<string>,
 ): 'invalid' | 'unknown' | undefined {
   const { head } = model
   const { gold } = example
@@ -236,7 +245,6 @@ export function goldProblem(
     const values: readonly unknown[] = gold
     return values.length === head.outputs && values.every((value) => Number.isFinite(value)) ? undefined : 'invalid'
   }
-  const known = new Set<string>(head.labels)
   if (head.kind === 'pooled') {
     if (typeof gold !== 'string') return 'invalid'
     return known.has(gold) ? undefined : 'unknown'
@@ -376,6 +384,7 @@ export async function readTableRows(project: Project): Promise<readonly TableRow
 /** Reads and checks the rows of the train or dev set; a retrieve head's gold ids against the table's `ids`. */
 async function readSet(project: Project, kind: 'train' | 'dev', ids?: ReadonlySet<string>): Promise<ReadSet> {
   const pattern = setPattern(project, kind)
+  const checkGold = goldChecker(project.model, ids)
   const found: FingerprintMaps = { inputs: new Map(), groups: new Map(), vocabulary: new Map() }
   const files: Record<string, LockedFile> = {}
   const examples: Record<string, Example[]> = {}
@@ -389,7 +398,7 @@ async function readSet(project: Project, kind: 'train' | 'dev', ids?: ReadonlySe
     const unknown: number[] = []
     for (const { line, text } of rows) {
       const example = parseRow(text)
-      const problem = example === undefined ? 'invalid' : goldProblem(project.model, example, ids)
+      const problem = example === undefined ? 'invalid' : checkGold(example)
       if (problem === 'invalid' || example === undefined) {
         invalid.push(line)
         continue
