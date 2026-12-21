@@ -14,7 +14,10 @@ export type MonthRange = { readonly start?: YearMonth; readonly end?: YearMonth 
 type Span = readonly [start: number, end: number]
 
 const index = (at: YearMonth) => at.year * 12 + at.month - 1
-const yearMonth = (months: number): YearMonth => ({ year: Math.floor(months / 12), month: (months % 12) + 1 })
+const yearMonth = (months: number): YearMonth => ({
+  year: Math.floor(months / 12),
+  month: (((months % 12) + 12) % 12) + 1,
+})
 
 /** The span of an anchor whose year is known: a calendar period, or a part with its year. */
 function known(anchor: Anchor, now: number): Span | null {
