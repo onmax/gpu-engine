@@ -6,7 +6,7 @@ import { chmod, cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { main } from '../../src/cli/main.ts'
+import { cli } from './cli.ts'
 import { parseLock } from '../../src/harness/dataset.ts'
 import { parseReport } from '../../src/harness/report.ts'
 import { loadProject } from '../../src/harness/project.ts'
@@ -34,13 +34,6 @@ async function copyOf(source: string): Promise<string> {
   const dir = await tempDir('gpu-engine-seal-')
   await cp(source, dir, { recursive: true })
   return dir
-}
-
-async function cli(dir: string, ...argv: string[]) {
-  const out: string[] = []
-  const err: string[] = []
-  const code = await main(argv, { cwd: dir, print: (line) => out.push(line), printError: (line) => err.push(line) })
-  return { code, out: out.join('\n'), err: err.join('\n') }
 }
 
 /** Runs git in `dir` with a fixed author and no user or system config. */

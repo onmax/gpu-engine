@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
-import { main } from '../../src/cli/main.ts'
+import { cli } from './cli.ts'
 import { lockHashes, staleReason } from '../../src/harness/loop.ts'
 import type { Candidate } from '../../src/harness/loop.ts'
 
@@ -20,13 +20,6 @@ async function copyFixture(): Promise<string> {
   temps.push(dir)
   await cp(fixture, dir, { recursive: true })
   return dir
-}
-
-async function cli(dir: string, ...argv: string[]) {
-  const out: string[] = []
-  const err: string[] = []
-  const code = await main(argv, { cwd: dir, print: (line) => out.push(line), printError: (line) => err.push(line) })
-  return { code, out: out.join('\n'), err: err.join('\n') }
 }
 
 async function text(dir: string, file: string): Promise<string> {

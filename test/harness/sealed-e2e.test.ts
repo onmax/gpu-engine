@@ -4,7 +4,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { main } from '../../src/cli/main.ts'
+import { cli } from './cli.ts'
 import { parseReport, renderModelCard, reportText } from '../../src/harness/report.ts'
 import tagModel from '../fixtures/project-tag/tag.model.ts'
 
@@ -44,13 +44,6 @@ async function copyOf(source: string): Promise<string> {
   temps.push(dir)
   await cp(source, dir, { recursive: true })
   return dir
-}
-
-async function cli(dir: string, ...argv: string[]) {
-  const out: string[] = []
-  const err: string[] = []
-  const code = await main(argv, { cwd: dir, print: (line) => out.push(line), printError: (line) => err.push(line) })
-  return { code, out: out.join('\n'), err: err.join('\n') }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

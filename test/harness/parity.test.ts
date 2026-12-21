@@ -6,7 +6,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
-import { main } from '../../src/cli/main.ts'
+import { cli } from './cli.ts'
 import { defineModel, sealed } from '../../src/define.ts'
 import { GpuEngineError } from '../../src/errors.ts'
 import {
@@ -43,13 +43,6 @@ async function tempDir(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'gpu-engine-parity-'))
   temps.push(dir)
   return dir
-}
-
-async function cli(dir: string, ...argv: string[]) {
-  const out: string[] = []
-  const err: string[] = []
-  const code = await main(argv, { cwd: dir, print: (line) => out.push(line), printError: (line) => err.push(line) })
-  return { code, out: out.join('\n'), err: err.join('\n') }
 }
 
 /** The adapter, or undefined to skip. GPU_ENGINE_GPU=1 makes a missing adapter fail the file. */

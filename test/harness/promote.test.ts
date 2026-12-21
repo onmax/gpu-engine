@@ -4,7 +4,7 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
-import { main } from '../../src/cli/main.ts'
+import { cli } from './cli.ts'
 import { SCAN_MIN_LENGTH, testInputScanner } from '../../src/harness/promote.ts'
 import { parseReport, renderModelCard, renderResults } from '../../src/harness/report.ts'
 import { inputText, normalize } from '../../src/harness/sealed.ts'
@@ -26,13 +26,6 @@ async function copyOf(source = fixture): Promise<string> {
   const dir = await tempDir()
   await cp(source, dir, { recursive: true })
   return dir
-}
-
-async function cli(dir: string, ...argv: string[]) {
-  const out: string[] = []
-  const err: string[] = []
-  const code = await main(argv, { cwd: dir, print: (line) => out.push(line), printError: (line) => err.push(line) })
-  return { code, out: out.join('\n'), err: err.join('\n') }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
