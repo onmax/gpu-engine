@@ -13,7 +13,7 @@ import { object, readJson, record } from './json.ts'
 export const TEST_FOLDER = 'data/test'
 
 /** The real path of `path`: symbolic links in its deepest existing ancestor resolved, the rest appended. */
-async function canonical(path: string): Promise<string> {
+export async function canonical(path: string): Promise<string> {
   let existing = path
   const rest: string[] = []
   for (;;) {
@@ -28,7 +28,7 @@ async function canonical(path: string): Promise<string> {
   }
 }
 
-function isInside(child: string, parent: string): boolean {
+export function isInside(child: string, parent: string): boolean {
   const rel = relative(parent, child)
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
 }

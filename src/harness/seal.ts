@@ -4,16 +4,16 @@
 
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { diagnostic, engineError, formatDiagnostic } from '../errors.ts'
 import type { CommandContext, Diagnostic, Project, SealLevel } from '../types.ts'
 import { LOCK_FILE, lockText, parseLock, runDataStep, setPattern } from './dataset.ts'
 import type { DataLock, LockedFile } from './dataset.ts'
 import { GATE_FILE, gateText, readGateFile } from './gate.ts'
-import { readDataFile, writeDataFile } from './io.ts'
+import { canonical, isInside, readDataFile, writeDataFile } from './io.ts'
 import { SCAN_REPAIRED, WORKFLOW_PATHS } from './outputs.ts'
 import { KEY_BYTES, listTestFiles, removePlaintext, SEALED_SUFFIX, sealTestFiles } from './sealed.ts'
 
@@ -37,27 +37,6 @@ async function exists(path: string): Promise<boolean> {
     if (isMissingFile(error)) return false
     throw error
   }
-}
-
-/** The real path of `path`: symbolic links in its deepest existing ancestor resolved, the rest appended. */
-async function canonical(path: string): Promise<string> {
-  let existing = path
-  const rest: string[] = []
-  for (;;) {
-    try {
-      return join(await realpath(existing), ...rest)
-    } catch {
-      const parent = dirname(existing)
-      if (parent === existing) return path
-      rest.unshift(basename(existing))
-      existing = parent
-    }
-  }
-}
-
-function isInside(child: string, parent: string): boolean {
-  const rel = relative(parent, child)
-  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
 }
 
 /** The git working tree that holds `dir`, or `undefined` outside one. */
