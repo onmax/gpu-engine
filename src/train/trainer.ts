@@ -102,7 +102,9 @@ export function prepareExamples(
   examples: readonly Example[],
   table?: PreparedTable,
 ): PreparedExample[] {
-  const { head, input } = modelPlan.definition
+  const { head: original, input } = modelPlan.definition
+  // Share one immutable label order across this batch of examples.
+  const head = original.kind === 'tag' ? { ...original, labels: Object.freeze([...original.labels]) } : original
   const headOp = headTrainOpFor(head)
   return examples.map((example) => {
     const { rows, count } = featurize(input, example.input)

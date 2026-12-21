@@ -12,7 +12,7 @@ function labelIndex(labels: readonly string[]): ReadonlyMap<string, number> {
   let index = labelIndexCache.get(labels)
   if (index === undefined) {
     index = new Map(labels.map((label, position) => [label, position]))
-    labelIndexCache.set(labels, index)
+    if (Object.isFrozen(labels)) labelIndexCache.set(labels, index)
   }
   return index
 }

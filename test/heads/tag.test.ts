@@ -30,6 +30,14 @@ describe('tag decode', () => {
 const tokens = (count: number, total = count) => ({ count, tokens: total })
 
 describe('tag gold encoding', () => {
+  it('uses the current order when labels are reused across heads', () => {
+    const labels = ['a', 'b']
+    const encode = () => tagTrain.encodeGold({ kind: 'tag', labels }, ['a'], tokens(1))[0]
+    expect(encode()).toBe(0)
+    labels.reverse()
+    expect(encode()).toBe(1)
+  })
+
   it('maps every label to its index in the head', () => {
     expect([...tagTrain.encodeGold(head, ['to', 'none', 'amount'], tokens(3))]).toEqual([2, 3, 0])
   })
