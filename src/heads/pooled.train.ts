@@ -45,6 +45,8 @@ export function poolLinearInit(op: OpPlan, w: Float32Array, random: Random): voi
   w.fill(0, bias, bias + outWidth)
 }
 
+let dPooledScratch = new Float64Array(0)
+
 /** Adds the linear step's gradients into `grads` and returns the input gradient through the pool. */
 export function poolLinearBackward(
   op: OpPlan,
@@ -59,14 +61,29 @@ export function poolLinearBackward(
   const { weight, bias } = pooledTensors(op)
   const vector = cached(cache, 'pooled')
   const argmax = cached(cache, 'argmax')
-  const dPooled = new Float64Array(width)
+  if (dPooledScratch.length < width) dPooledScratch = new Float64Array(width)
+  const dPooled = dPooledScratch
+  dPooled.fill(0, 0, width)
+  const widthLimit = width - 3
   for (let o = 0; o < outWidth; o++) {
-    const d = dy[o] ?? 0
-    grads[bias + o] = (grads[bias + o] ?? 0) + d
+    const d = dy[o]!
+    if (d === 0) continue
+    grads[bias + o] = grads[bias + o]! + d
     const wRow = weight + o * width
-    for (let j = 0; j < width; j++) {
-      grads[wRow + j] = (grads[wRow + j] ?? 0) + d * (vector[j] ?? 0)
-      dPooled[j] = (dPooled[j] ?? 0) + (w[wRow + j] ?? 0) * d
+    let j = 0
+    for (; j < widthLimit; j += 4) {
+      grads[wRow + j] = grads[wRow + j]! + d * vector[j]!
+      dPooled[j] = dPooled[j]! + w[wRow + j]! * d
+      grads[wRow + j + 1] = grads[wRow + j + 1]! + d * vector[j + 1]!
+      dPooled[j + 1] = dPooled[j + 1]! + w[wRow + j + 1]! * d
+      grads[wRow + j + 2] = grads[wRow + j + 2]! + d * vector[j + 2]!
+      dPooled[j + 2] = dPooled[j + 2]! + w[wRow + j + 2]! * d
+      grads[wRow + j + 3] = grads[wRow + j + 3]! + d * vector[j + 3]!
+      dPooled[j + 3] = dPooled[j + 3]! + w[wRow + j + 3]! * d
+    }
+    for (; j < width; j++) {
+      grads[wRow + j] = grads[wRow + j]! + d * vector[j]!
+      dPooled[j] = dPooled[j]! + w[wRow + j]! * d
     }
   }
   return poolBackward(dPooled, argmax, n, inWidth)

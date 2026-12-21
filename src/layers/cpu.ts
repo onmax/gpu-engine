@@ -136,16 +136,52 @@ export const denseForward: ForwardOp<DenseLayer>['forward'] = (op, w, x, n, cach
   const bias = biasTensor.offset
   const needed = n * outWidth
   const y = cache === undefined && out !== undefined && out.length >= needed ? out : new Float32Array(needed)
-  const isRelu = activation === 'relu'
-  const isTanh = activation === 'tanh'
+  const act = activation === 'relu' ? 1 : activation === 'tanh' ? 2 : 0
+  const outLimit = outWidth - 3
+  const stride2 = inWidth * 2
+  const stride3 = inWidth * 3
   for (let t = 0; t < n; t++) {
     const xRow = t * inWidth
     const yRow = t * outWidth
-    for (let o = 0; o < outWidth; o++) {
+    let o = 0
+    for (; o < outLimit; o += 4) {
+      const wRow0 = weight + o * inWidth
+      const wRow1 = wRow0 + inWidth
+      const wRow2 = wRow0 + stride2
+      const wRow3 = wRow0 + stride3
+      let z0 = w[bias + o]!
+      let z1 = w[bias + o + 1]!
+      let z2 = w[bias + o + 2]!
+      let z3 = w[bias + o + 3]!
+      for (let i = 0; i < inWidth; i++) {
+        const xv = x[xRow + i]!
+        z0 += w[wRow0 + i]! * xv
+        z1 += w[wRow1 + i]! * xv
+        z2 += w[wRow2 + i]! * xv
+        z3 += w[wRow3 + i]! * xv
+      }
+      if (act === 1) {
+        y[yRow + o] = z0 > 0 ? z0 : 0
+        y[yRow + o + 1] = z1 > 0 ? z1 : 0
+        y[yRow + o + 2] = z2 > 0 ? z2 : 0
+        y[yRow + o + 3] = z3 > 0 ? z3 : 0
+      } else if (act === 2) {
+        y[yRow + o] = Math.tanh(z0)
+        y[yRow + o + 1] = Math.tanh(z1)
+        y[yRow + o + 2] = Math.tanh(z2)
+        y[yRow + o + 3] = Math.tanh(z3)
+      } else {
+        y[yRow + o] = z0
+        y[yRow + o + 1] = z1
+        y[yRow + o + 2] = z2
+        y[yRow + o + 3] = z3
+      }
+    }
+    for (; o < outWidth; o++) {
       const wRow = weight + o * inWidth
       let z = w[bias + o]!
       for (let i = 0; i < inWidth; i++) z += w[wRow + i]! * x[xRow + i]!
-      y[yRow + o] = isRelu ? (z > 0 ? z : 0) : isTanh ? Math.tanh(z) : z
+      y[yRow + o] = act === 1 ? (z > 0 ? z : 0) : act === 2 ? Math.tanh(z) : z
     }
   }
   if (cache) {
