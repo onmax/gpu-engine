@@ -32,6 +32,17 @@ describe('evaluate', () => {
     })
   })
 
+  it('keeps __proto__ as a set and baseline name in training and evaluation', async () => {
+    const { project, modelPlan, weights } = await zeroModel()
+    const evaluation = { ...project.evaluation, baselines: { ['__proto__']: () => ['number', 'number'] } }
+    const custom = { ...project, evaluation }
+    const sets = { ['__proto__']: examples.slice(1) }
+    expect(modelScores(custom, modelPlan, weights, sets)).toEqual({ ['__proto__']: 1 })
+    expect(evaluate(custom, weights, sets)).toEqual({
+      ['__proto__']: { examples: 1, model: 1, baselines: { ['__proto__']: 1 }, oracle: 1 },
+    })
+  })
+
   it('compares against `expect` when a row has one, the oracle included', async () => {
     const { project, weights } = await zeroModel()
     const table = evaluate(project, weights, { main: [{ input: '7', gold: ['number'], expect: ['other'] }] })

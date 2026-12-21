@@ -325,7 +325,7 @@ export async function readSealed(
   }
   const { plain, sealed } = await listTestFiles(project, project.evaluation.sets.test.path)
   const files = sealed.length > 0 ? sealed : plain
-  const sets: Record<string, Example[]> = {}
+  const sets: Record<string, Example[]> = Object.create(null)
   let decoded = 0
   let outcome: ReadsRow['outcome'] = 'failed'
   try {
