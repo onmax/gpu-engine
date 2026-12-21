@@ -113,7 +113,7 @@ async function programOn(fail: Failures) {
       () => 'ok',
       (error: unknown) => (error instanceof Error ? error.message : String(error)),
     )
-  return { ...fake, run }
+  return { ...fake, run, program }
 }
 
 const failures: readonly [keyof Failures, string][] = [
@@ -127,13 +127,18 @@ const failures: readonly [keyof Failures, string][] = [
 ]
 
 describe('a program run', () => {
-  it('frees its readback buffer and pops its scopes after a run that succeeds', async () => {
-    const { run, buffers, scopes, counts } = await programOn({})
+  it('reuses one readback across successful runs and frees it on destruction', async () => {
+    const { run, buffers, scopes, counts, program } = await programOn({})
     const before = { ...counts }
     expect(await run()).toBe('ok')
-    expect(buffers.filter((buffer) => buffer.label === 'readback').map((buffer) => buffer.destroyed)).toEqual([true])
     expect(scopes).toEqual([])
     expect({ pushes: counts.pushes - before.pushes, pops: counts.pops - before.pops }).toEqual({ pushes: 3, pops: 3 })
+    expect(await run()).toBe('ok')
+    const readbacks = buffers.filter((buffer) => buffer.label === 'readback')
+    expect(readbacks).toHaveLength(1)
+    expect(readbacks[0]?.destroyed).toBe(false)
+    await program.destroy()
+    expect(readbacks[0]?.destroyed).toBe(true)
   })
 
   it.each(failures)(
