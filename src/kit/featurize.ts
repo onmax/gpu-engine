@@ -204,10 +204,11 @@ function declaredFlags(layout: RowLayout): ReadonlySet<string> {
 }
 
 function checkFlags(flags: Flags, layout: RowLayout, tokens: number): void {
-  const entries = Object.entries(flags)
-  if (entries.length === 0) return
+  const names = Object.getOwnPropertyNames(flags)
+  if (names.length === 0) return
   const declared = declaredFlags(layout)
-  for (const [name, values] of entries) {
+  for (const name of names) {
+    const values = flags[name]
     if (!declared.has(name)) throw inputError(`flags has '${name}', which the definition does not declare`)
     if (
       !Array.isArray(values) ||
