@@ -2,7 +2,6 @@
 // Owner: H6. SPEC.md section 6 (Inspect). Opens no data file but the retrieve table and takes no digest, so the test
 // set is never touched.
 
-import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { engineError, formatDiagnostic } from '../errors.ts'
 import { featurize, rowLayout } from '../kit/featurize.ts'
@@ -21,6 +20,7 @@ import type {
   Token,
 } from '../types.ts'
 import { readTableRows } from './dataset.ts'
+import { readOptional } from './io.ts'
 import { CANDIDATE_WEIGHTS } from './loop.ts'
 import { loadProject } from './project.ts'
 import { weightsPath } from './report.ts'
@@ -31,19 +31,6 @@ interface WeightsSource {
   readonly promoted: boolean
   /** Why this file runs, when it is not simply the promoted file. */
   readonly note?: string
-}
-
-function isMissingFile(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
-}
-
-async function readOptional(path: string): Promise<Uint8Array | undefined> {
-  try {
-    return await readFile(path)
-  } catch (error) {
-    if (isMissingFile(error)) return undefined
-    throw error
-  }
 }
 
 /** The definition hash a weights file carries, or `undefined` when the file does not decode. */

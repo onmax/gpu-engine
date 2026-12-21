@@ -2,8 +2,7 @@
 // Reads the promoted weights, the dev sets and, for a retrieve head, the table. Never the test set: dev files go
 // through io.ts, which refuses the test folder, and no digest is taken.
 
-import { createHash } from 'node:crypto'
-import { readFile, writeFile } from 'node:fs/promises'
+import { writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -29,7 +28,7 @@ import type {
 } from '../types.ts'
 import { setPattern } from './dataset.ts'
 import { evalInput, scoringTable } from './evaluate.ts'
-import { listSetFiles, readExamples } from './io.ts'
+import { listSetFiles, readExamples, readOptional, sha256 } from './io.ts'
 import { loadProject } from './project.ts'
 import {
   MODEL_CARD_FILE,
@@ -334,23 +333,6 @@ async function compareLoaded(
     )
   }
   return { fixtures: total, trainerCpuDiffers, maxDifference, decodeDiffers, diagnostics }
-}
-
-function sha256(bytes: Uint8Array): string {
-  return createHash('sha256').update(bytes).digest('hex')
-}
-
-function isMissingFile(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
-}
-
-async function readOptional(path: string): Promise<Uint8Array | undefined> {
-  try {
-    return await readFile(path)
-  } catch (error) {
-    if (isMissingFile(error)) return undefined
-    throw error
-  }
 }
 
 async function readReport(dir: string): Promise<Report> {

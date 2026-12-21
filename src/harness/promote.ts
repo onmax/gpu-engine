@@ -2,7 +2,6 @@
 // Owner: H4 (`--seal`: H5). SPEC.md section 6 (Promote, Report, Verify) and sections 7 and 8.
 
 import { execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -36,7 +35,7 @@ import {
 import type { DataLock, LockKind } from './dataset.ts'
 import { evaluate } from './evaluate.ts'
 import { brotliSize, formatGateLine, GATE_FILE, gateLines, gatePasses, gateText, readGateFile } from './gate.ts'
-import { listSetFiles, readDataFile, readExamples } from './io.ts'
+import { headCommit, isMissingFile, listSetFiles, readDataFile, readExamples, readOptionalText, sha256 } from './io.ts'
 import { formatTable, lockHashes, readCandidate, staleReason } from './loop.ts'
 import { loadProject } from './project.ts'
 import {
@@ -72,35 +71,9 @@ export { SCAN_MIN_LENGTH, testInputScanner } from './sealed.ts'
 
 const run = promisify(execFile)
 
-async function headCommit(dir: string): Promise<string> {
-  try {
-    const { stdout } = await run('git', ['rev-parse', 'HEAD'], { cwd: dir })
-    return stdout.trim()
-  } catch {
-    return 'none'
-  }
-}
-
-function sha256(bytes: Uint8Array): string {
-  return createHash('sha256').update(bytes).digest('hex')
-}
-
-function isMissingFile(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
-}
-
-async function readOptional(path: string): Promise<string | undefined> {
-  try {
-    return await readFile(path, 'utf8')
-  } catch (error) {
-    if (isMissingFile(error)) return undefined
-    throw error
-  }
-}
-
 /** The number of `examples` rows (counted test reads) in `reads.jsonl`. */
 export async function countTestReads(project: Pick<Project, 'dir'>): Promise<number> {
-  const text = (await readOptional(join(project.dir, READS_FILE))) ?? ''
+  const text = (await readOptionalText(join(project.dir, READS_FILE))) ?? ''
   let reads = 0
   for (const line of text.split('\n')) {
     if (line.trim() === '') continue
@@ -219,7 +192,7 @@ function spread(devBySeed: Readonly<Record<string, number>>): number {
 
 /** `parity.json` when it was measured on these weights, else `null`. */
 async function readParity(project: Pick<Project, 'dir'>, weights: string): Promise<ParityFile | null> {
-  const text = await readOptional(join(project.dir, PARITY_FILE))
+  const text = await readOptionalText(join(project.dir, PARITY_FILE))
   const parity = text === undefined ? null : parseParity(text)
   return parity !== null && parity.weights === weights ? parity : null
 }
@@ -431,7 +404,7 @@ function outputs(
 // `promote --verify`: the CI gate. Reads no test data; the data checks take a digest like every other command.
 
 async function readReport(project: Pick<Project, 'dir'>): Promise<Report> {
-  const text = await readOptional(join(project.dir, REPORT_FILE))
+  const text = await readOptionalText(join(project.dir, REPORT_FILE))
   if (text === undefined) {
     throw engineError('VERIFY_REPORT_INVALID', `${REPORT_FILE} does not exist; nothing was promoted`, {
       file: REPORT_FILE,
@@ -641,7 +614,7 @@ async function verify(ctx: CommandContext, project: Project): Promise<number> {
   }
   const stale: string[] = []
   for (const [path, content] of expected) {
-    if ((await readOptional(join(project.dir, path))) === content) continue
+    if ((await readOptionalText(join(project.dir, path))) === content) continue
     stale.push(path)
     failures.push(diagnostic('VERIFY_FILE_STALE', `${path} is not what ${REPORT_FILE} regenerates`, { file: path }))
   }
@@ -674,7 +647,7 @@ async function committedLock(dir: string): Promise<DataLock | undefined> {
   } catch {
     // Outside git, or nothing committed yet: the working tree's lock.
   }
-  const text = await readOptional(join(dir, LOCK_FILE))
+  const text = await readOptionalText(join(dir, LOCK_FILE))
   return text === undefined ? undefined : parseLock(text)
 }
 

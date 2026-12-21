@@ -6,6 +6,7 @@ import { brotliCompressSync, constants } from 'node:zlib'
 import * as v from 'valibot'
 import { engineError } from '../errors.ts'
 import type { Budgets, GateFile, GateLine, Project, ScoreTable } from '../types.ts'
+import { isMissingFile } from './io.ts'
 import { finite, object, readJson, record } from './json.ts'
 
 export const GATE_FILE = 'gate.json'
@@ -148,10 +149,6 @@ function invalidReason(field: string | undefined): string {
 export function parseGateFile(text: string): GateFile {
   const result = readJson(gateFileSchema, text)
   return result.ok ? result.value : invalid(invalidReason(result.field))
-}
-
-function isMissingFile(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
 }
 
 /** The package's `gate.json`, or level 2 with nothing promoted when the file does not exist. */

@@ -2,8 +2,11 @@
 // The guard (sealed.ts) claims the one handle that opens test files when it loads; a second claim throws, so no other
 // module can open the test folder through this file (SPEC.md section 7, Reads and digests).
 
+import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { glob, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { promisify } from 'node:util'
 import * as v from 'valibot'
 import { engineError } from '../errors.ts'
 import type { Example, Project } from '../types.ts'
@@ -11,6 +14,48 @@ import { object, readJson, record } from './json.ts'
 
 /** The sealed folder, relative to the package. Only the guard opens files inside it. */
 export const TEST_FOLDER = 'data/test'
+
+const runGit = promisify(execFile)
+
+/** Lowercase hex SHA-256 of `data`. */
+export function sha256(data: Uint8Array | string): string {
+  return createHash('sha256').update(data).digest('hex')
+}
+
+/** True when a filesystem error is `ENOENT`. */
+export function isMissingFile(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
+}
+
+/** Reads a non-data harness file (report, weights, parity), returning `undefined` when missing. */
+export async function readOptional(path: string): Promise<Uint8Array | undefined> {
+  try {
+    return await readFile(path)
+  } catch (error) {
+    if (isMissingFile(error)) return undefined
+    throw error
+  }
+}
+
+/** Reads a non-data harness text file (report, lock, log), returning `undefined` when missing. */
+export async function readOptionalText(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, 'utf8')
+  } catch (error) {
+    if (isMissingFile(error)) return undefined
+    throw error
+  }
+}
+
+/** Git `HEAD` commit hash for `dir`, or `'none'` outside a git repository. */
+export async function headCommit(dir: string): Promise<string> {
+  try {
+    const { stdout } = await runGit('git', ['rev-parse', 'HEAD'], { cwd: dir })
+    return stdout.trim()
+  } catch {
+    return 'none'
+  }
+}
 
 /** The real path of `path`: symbolic links in its deepest existing ancestor resolved, the rest appended. */
 export async function canonical(path: string): Promise<string> {

@@ -4,6 +4,7 @@ import { open, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { engineError } from '../errors.ts'
 import type { Project, TriesRow } from '../types.ts'
+import { isMissingFile } from './io.ts'
 
 export const TRIES_FILE = 'tries.jsonl'
 
@@ -92,10 +93,6 @@ export async function appendTry(project: Pick<Project, 'dir'>, row: TriesRow): P
   } finally {
     await handle.close()
   }
-}
-
-function isMissingFile(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
 }
 
 /** One parsed line of `tries.jsonl`: its 1-based line number and row. */
