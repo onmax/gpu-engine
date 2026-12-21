@@ -108,6 +108,7 @@ const expected: readonly (readonly [text: string, range: string])[] = [
   ['00/2026', 'null'],
   ['next 1.5 years', 'null'],
   ['last 2,5 years', 'null'],
+  ['last 1.23456 years', 'null'],
   ['last 90 days', 'null'],
   ['last two weeks', 'null'],
   ['2 bears', 'null'],
@@ -140,5 +141,10 @@ describe('gpu-engine/month-range', () => {
     const [error, result] = await model.run(text)
     if (error) throw new Error(`${error.code}: ${error.message}`)
     expect(show(resolve(result, now))).toBe(range)
+  })
+
+  it('counts back past year 0 without a month 0', () => {
+    const result = { past: 24325, future: null, parts: [], open: null, ytd: false, all: false }
+    expect(show(resolve(result, now))).toBe('start -1-12, end 2026-12')
   })
 })

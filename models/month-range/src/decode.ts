@@ -147,8 +147,8 @@ function uncountable(tokens: ReturnType<typeof tokenize>): boolean {
     if (SHORT_UNIT.test(token.text)) return numberOf(count.text) !== null
     const point = tokens[at - 2]
     const whole = tokens[at - 3]
-    // A longer number after the point is a year, as in "01.2026 m".
-    if (!COUNT_UNIT.test(token.text) || !/^\d{1,3}$/u.test(count.text)) return false
+    // Four digits after the point are a year, as in "01.2026 m".
+    if (!COUNT_UNIT.test(token.text) || !/^(?:\d{1,3}|\d{5,})$/u.test(count.text)) return false
     if (point?.text !== '.' && point?.text !== ',') return false
     return point.end === count.start && whole?.end === point.start && DIGITS.test(whole.text)
   })
