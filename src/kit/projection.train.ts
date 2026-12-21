@@ -8,8 +8,8 @@ function cached(cache: OpCache, kind: string, name: string) {
   return value
 }
 
-// Each synchronous pass clears this scratch row as it writes out the gradients.
-let rowSum = new Float64Array(0)
+// Shared scratch buffer for pre-activation gradients so the accumulation loops stay monomorphic on Float64Array.
+let dzScratch = new Float64Array(0)
 
 export const projectionTrain: TrainOp<DenseLayer | TagHead> = {
   // He uniform for relu, Glorot for the other activations and tag logits. Biases start at zero.
@@ -26,48 +26,96 @@ export const projectionTrain: TrainOp<DenseLayer | TagHead> = {
     const { inWidth, outWidth, spec } = op
     const { weight, bias } = projectionTensors(op)
     const x = cached(cache, spec.kind, 'x')
+    const total = n * outWidth
 
     // Tag logits already have the gradient before activation. Dense recovers it from the stored output.
-    let dz: Float32Array | Float64Array = dy
+    if (dzScratch.length < total) dzScratch = new Float64Array(total)
+    const dz = dzScratch
     if (spec.kind === 'dense') {
       const { activation } = spec
       const y = cached(cache, spec.kind, 'y')
-      dz = new Float64Array(n * outWidth)
-      for (let k = 0; k < n * outWidth; k++) {
-        const out = y[k] ?? 0
-        const slope = activation === 'relu' ? (out > 0 ? 1 : 0) : activation === 'tanh' ? 1 - out * out : 1
-        dz[k] = (dy[k] ?? 0) * slope
+      if (activation === 'relu') {
+        for (let k = 0; k < total; k++) dz[k] = y[k]! > 0 ? dy[k]! : 0
+      } else if (activation === 'tanh') {
+        for (let k = 0; k < total; k++) {
+          const out = y[k]!
+          dz[k] = dy[k]! * (1 - out * out)
+        }
+      } else {
+        for (let k = 0; k < total; k++) dz[k] = dy[k]!
       }
+    } else {
+      for (let k = 0; k < total; k++) dz[k] = dy[k]!
     }
 
-    // Read x and w one row at a time. Sum in doubles, rounding only when writing to grads or dx.
-    if (rowSum.length < inWidth) rowSum = new Float64Array(inWidth)
-    const row = rowSum
+    // Keep 4 double-precision accumulators in registers across t (for dW) and o (for dx), rounding only on store.
+    const inLimit = inWidth - 3
     for (let o = 0; o < outWidth; o++) {
       let biasSum = 0
-      for (let t = 0; t < n; t++) {
-        const d = dz[t * outWidth + o] ?? 0
-        biasSum += d
-        for (let i = 0; i < inWidth; i++) row[i] = row[i]! + d * (x[t * inWidth + i] ?? 0)
-      }
-      grads[bias + o] = (grads[bias + o] ?? 0) + biasSum
+      for (let t = 0; t < n; t++) biasSum += dz[t * outWidth + o]!
+      grads[bias + o] = grads[bias + o]! + biasSum
       const wRow = weight + o * inWidth
-      for (let i = 0; i < inWidth; i++) {
-        grads[wRow + i] = (grads[wRow + i] ?? 0) + row[i]!
-        row[i] = 0
+      let i = 0
+      for (; i < inLimit; i += 4) {
+        let s0 = 0
+        let s1 = 0
+        let s2 = 0
+        let s3 = 0
+        for (let t = 0; t < n; t++) {
+          const d = dz[t * outWidth + o]!
+          if (d === 0) continue
+          const xAt = t * inWidth + i
+          s0 += d * x[xAt]!
+          s1 += d * x[xAt + 1]!
+          s2 += d * x[xAt + 2]!
+          s3 += d * x[xAt + 3]!
+        }
+        grads[wRow + i] = grads[wRow + i]! + s0
+        grads[wRow + i + 1] = grads[wRow + i + 1]! + s1
+        grads[wRow + i + 2] = grads[wRow + i + 2]! + s2
+        grads[wRow + i + 3] = grads[wRow + i + 3]! + s3
+      }
+      for (; i < inWidth; i++) {
+        let s = 0
+        for (let t = 0; t < n; t++) {
+          const d = dz[t * outWidth + o]!
+          if (d !== 0) s += d * x[t * inWidth + i]!
+        }
+        grads[wRow + i] = grads[wRow + i]! + s
       }
     }
 
     const dx = new Float32Array(n * inWidth)
     for (let t = 0; t < n; t++) {
-      for (let o = 0; o < outWidth; o++) {
-        const d = dz[t * outWidth + o] ?? 0
-        const wRow = weight + o * inWidth
-        for (let i = 0; i < inWidth; i++) row[i] = row[i]! + (w[wRow + i] ?? 0) * d
+      const dzRow = t * outWidth
+      const xRow = t * inWidth
+      let i = 0
+      for (; i < inLimit; i += 4) {
+        let s0 = 0
+        let s1 = 0
+        let s2 = 0
+        let s3 = 0
+        for (let o = 0; o < outWidth; o++) {
+          const d = dz[dzRow + o]!
+          if (d === 0) continue
+          const wAt = weight + o * inWidth + i
+          s0 += w[wAt]! * d
+          s1 += w[wAt + 1]! * d
+          s2 += w[wAt + 2]! * d
+          s3 += w[wAt + 3]! * d
+        }
+        dx[xRow + i] = s0
+        dx[xRow + i + 1] = s1
+        dx[xRow + i + 2] = s2
+        dx[xRow + i + 3] = s3
       }
-      for (let i = 0; i < inWidth; i++) {
-        dx[t * inWidth + i] = row[i]!
-        row[i] = 0
+      for (; i < inWidth; i++) {
+        let s = 0
+        for (let o = 0; o < outWidth; o++) {
+          const d = dz[dzRow + o]!
+          if (d !== 0) s += w[weight + o * inWidth + i]! * d
+        }
+        dx[xRow + i] = s
       }
     }
     return dx
