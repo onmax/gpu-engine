@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
-import { main } from '../../src/cli/main.ts'
+import { cli } from './cli.ts'
 import { runDataStep } from '../../src/harness/dataset.ts'
 import { loadProject } from '../../src/harness/project.ts'
 import { renderPackage, scaffold } from '../../src/harness/scaffold.ts'
@@ -25,13 +25,6 @@ async function tempDir(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'gpu-engine-new-'))
   temps.push(dir)
   return dir
-}
-
-async function cli(cwd: string, ...argv: string[]) {
-  const out: string[] = []
-  const err: string[] = []
-  const code = await main(argv, { cwd, print: (line) => out.push(line), printError: (line) => err.push(line) })
-  return { code, out: out.join('\n'), err: err.join('\n') }
 }
 
 function context(dir: string): CommandContext {

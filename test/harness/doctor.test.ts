@@ -3,36 +3,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { DIAGNOSTICS_DOC, renderDiagnostics } from '../../scripts/diagnostics.ts'
-import { main } from '../../src/cli/main.ts'
+import { cli } from './cli.ts'
 import { diagnostics } from '../../src/errors.ts'
 import type { DiagnosticCode } from '../../src/errors.ts'
 import { parseRows } from '../../src/harness/io.ts'
 import { inputText } from '../../src/harness/sealed.ts'
 
-/**
- * Every call of a function the user's eval file supplies (metric, decode, baselines, generators), with its path in the
- * definition and its arguments as JSON. The loaded project is rebuilt with each function wrapped.
- */
-const { calls, instrument } = vi.hoisted(() => {
-  const recorded: { path: string; args: string }[] = []
-  const wrap = (value: unknown, path: string): unknown => {
-    if (typeof value === 'function') {
-      return (...args: unknown[]) => {
-        recorded.push({ path, args: JSON.stringify(args) })
-        return Reflect.apply(value, undefined, args)
-      }
-    }
-    if (Array.isArray(value)) return value.map((item, index) => wrap(item, `${path}.${index}`))
-    if (typeof value !== 'object' || value === null) return value
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, wrap(item, `${path}.${key}`)]))
-  }
-  return {
-    calls: recorded,
-    instrument: <P extends { evaluation: unknown }>(project: P): P => ({
-      ...project,
-      evaluation: wrap(project.evaluation, 'eval'),
-    }),
-  }
+const { calls, instrument } = await vi.hoisted(async () => {
+  const { traceCallbacks } = await import('./trace-callbacks.ts')
+  return traceCallbacks()
 })
 
 vi.mock('../../src/harness/project.ts', async (importOriginal) => {
@@ -53,13 +32,6 @@ async function copyOf(source: string): Promise<string> {
   const dir = await tempDir()
   await cp(source, dir, { recursive: true })
   return dir
-}
-
-async function cli(dir: string, ...argv: string[]) {
-  const out: string[] = []
-  const err: string[] = []
-  const code = await main(argv, { cwd: dir, print: (line) => out.push(line), printError: (line) => err.push(line) })
-  return { code, out: out.join('\n'), err: err.join('\n') }
 }
 
 async function edit(path: string, from: string, to: string): Promise<void> {
