@@ -146,6 +146,13 @@ describe('featurize', () => {
     ])
   })
 
+  it('validates non-enumerable flag lists before reading them', () => {
+    const flags = Object.defineProperty({}, 'unit', { value: [true] })
+    expect(byToken({ text: 'one', flags })[0]?.[4]).toBe(77)
+    const error = thrown(() => featurize(input, { text: 'one two', flags }))
+    expect(error.message).toBe("RUN_INPUT_INVALID: flag 'unit' has 1 entries, expected 2 booleans, one per token")
+  })
+
   it('counts flags per token before truncation', () => {
     const narrow = f.tokens({ ...input, max: 2 })
     const unit = [false, true, true, true]
