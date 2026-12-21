@@ -387,7 +387,7 @@ async function readSet(project: Project, kind: 'train' | 'dev', ids?: ReadonlySe
   const checkGold = goldChecker(project.model, ids)
   const found: FingerprintMaps = { inputs: new Map(), groups: new Map(), vocabulary: new Map() }
   const files: Record<string, LockedFile> = {}
-  const examples: Record<string, Example[]> = {}
+  const examples: Record<string, Example[]> = Object.create(null)
   const diagnostics: Diagnostic[] = []
   for (const file of await listSetFiles(project, pattern)) {
     const bytes = await readDataBytes(project, file)

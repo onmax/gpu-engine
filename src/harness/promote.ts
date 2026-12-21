@@ -171,7 +171,7 @@ async function scoreTestSets(
   sets: Readonly<Record<string, readonly Example[]>>,
   mute: OutputMute,
 ): Promise<ScoreTable> {
-  const table: Record<string, ScoreTable[string]> = {}
+  const table: Record<string, ScoreTable[string]> = Object.create(null)
   for (const [set, examples] of Object.entries(sets)) {
     const before = mute.attempts()
     const errorsBefore = mute.errors()
@@ -442,7 +442,7 @@ async function readReport(project: Pick<Project, 'dir'>): Promise<Report> {
 
 /** The dev examples per named set, decoded through io.ts the way the data step decodes them. */
 async function readDevSets(project: Project): Promise<Record<string, Example[]>> {
-  const sets: Record<string, Example[]> = {}
+  const sets: Record<string, Example[]> = Object.create(null)
   for (const file of await listSetFiles(project, setPattern(project, 'dev'))) {
     sets[basename(file, extname(file))] = await readExamples(project, file)
   }

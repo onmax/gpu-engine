@@ -138,7 +138,7 @@ function scoreWith(context: Scorer, set: string, examples: readonly Example[]): 
   return examples.map((example, index) => {
     const expected = reference(context, example)
     const predicted = context.predict(example.input)
-    const byBaseline: Record<string, number> = {}
+    const byBaseline: Record<string, number> = Object.create(null)
     for (const [name, baseline] of Object.entries(baselines)) {
       byBaseline[name] = checked(metric(baseline(context.input(example.input)), expected), name, set, index)
     }
@@ -193,7 +193,7 @@ export function modelScores(
 ): Record<string, number> {
   const context = scorer(project, modelPlan, weights)
   const { metric } = context.evaluation
-  const scores: Record<string, number> = {}
+  const scores: Record<string, number> = Object.create(null)
   for (const [set, examples] of Object.entries(sets)) {
     const each = examples.map((example, index) => {
       const predicted = context.predict(example.input)
@@ -216,9 +216,9 @@ export function evaluate(
   sets: Readonly<Record<string, readonly Example[]>>,
 ): ScoreTable {
   const modelPlan = planOf(project.model)
-  const table: Record<string, ScoreTable[string]> = {}
+  const table: Record<string, ScoreTable[string]> = Object.create(null)
   for (const [set, scores] of scoreSets(project, modelPlan, weights, sets)) {
-    const baselines: Record<string, number> = {}
+    const baselines: Record<string, number> = Object.create(null)
     for (const name of Object.keys(project.evaluation.baselines)) {
       baselines[name] = mean(scores.map((score) => score.baselines[name] ?? 0))
     }

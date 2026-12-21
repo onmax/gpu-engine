@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
@@ -209,6 +209,25 @@ describe('gpu-engine promote', () => {
 
     expect(await readFile(join(promoted, 'MODEL_CARD.md'), 'utf8')).toBe(renderModelCard(report, null, tagModel))
     expect(await readFile(join(promoted, 'RESULTS.md'), 'utf8')).toBe(renderResults(report))
+  })
+
+  it('scores and verifies dev and test files named __proto__.jsonl', async () => {
+    const dir = await canaryProject()
+    for (const split of ['dev', 'test']) {
+      const folder = join(dir, 'data', split)
+      await rename(join(folder, 'main.jsonl'), join(folder, '__proto__.jsonl'))
+    }
+    const lock = await readJson(join(dir, 'data.lock.json'))
+    delete lock.dev
+    await writeFile(join(dir, 'data.lock.json'), JSON.stringify(lock))
+    const loop = await cli(dir, 'loop')
+    expect(loop.code, loop.err).toBe(0)
+    const result = await cli(dir, 'promote')
+    expect(result.code, result.err).toBe(0)
+    const report = parseReport(await readFile(join(dir, 'report.json'), 'utf8'))
+    expect(Object.keys(report.dev)).toEqual(['__proto__'])
+    expect(Object.keys(report.test)).toEqual(['__proto__'])
+    expect((await cli(dir, 'promote', '--verify')).code).toBe(0)
   })
 
   it('DATA_TEST_READ: counts its one read in reads.jsonl', async () => {
