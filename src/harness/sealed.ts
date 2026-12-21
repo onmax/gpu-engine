@@ -1,14 +1,12 @@
 // The test-set guard: digests for any command, counted reads for `promote`, and the level 1 scan. Owner: H1
 // (level 3 sealing and decrypt path: H5). SPEC.md sections 7 (Reads and digests, Level 3) and 8.
 
-import { execFile } from 'node:child_process'
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { appendFile, readdir, readFile } from 'node:fs/promises'
 import { basename, extname, join, relative, sep } from 'node:path'
-import { promisify } from 'node:util'
 import { diagnostic, engineError } from '../errors.ts'
 import type { CommandContext, Diagnostic, Example, ModelInput, Project, ReadsRow } from '../types.ts'
-import { claimTestFiles, listSetFiles, parseRow, parseRows, rowLines, writeDataFile } from './io.ts'
+import { claimTestFiles, headCommit, listSetFiles, parseRow, parseRows, rowLines, sha256, writeDataFile } from './io.ts'
 
 const testFiles = claimTestFiles()
 const decoder = new TextDecoder()
@@ -38,7 +36,7 @@ export function normalize(text: string): string {
 
 /** The first 16 hex characters of the SHA-256 of `normalize(text)`. */
 export function fingerprint(text: string): string {
-  return createHash('sha256').update(normalize(text)).digest('hex').slice(0, 16)
+  return sha256(normalize(text)).slice(0, 16)
 }
 
 /** The text of a model input. */
@@ -97,21 +95,6 @@ export function testInputScanner(sets: Readonly<Record<string, readonly Example[
     let found = 0
     for (const input of inputs) if (haystacks.some((haystack) => haystack.includes(input))) found++
     return found
-  }
-}
-
-function sha256(bytes: Uint8Array): string {
-  return createHash('sha256').update(bytes).digest('hex')
-}
-
-const run = promisify(execFile)
-
-async function headCommit(dir: string): Promise<string> {
-  try {
-    const { stdout } = await run('git', ['rev-parse', 'HEAD'], { cwd: dir })
-    return stdout.trim()
-  } catch {
-    return 'none'
   }
 }
 

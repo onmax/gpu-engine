@@ -89,9 +89,6 @@ export const runtimeDiagnostics: Readonly<Record<LoadCode | EvalCode, Diagnostic
 /** A code only reported by `defineModel` budgets, `defineEval` and head gold checks. */
 export type EvalCode = keyof typeof evalDiagnostics
 
-/** A code that code reachable from `src/index.ts` may report. */
-export type RuntimeCode = keyof typeof runtimeDiagnostics
-
 /** Builds a `GpuEngineError` for define/eval/gold codes that `loadModel` never throws. */
 export function evalError(code: EvalCode, message: string, location: DiagnosticLocation = {}): GpuEngineError {
   const { why, fix } = evalDiagnostics[code]

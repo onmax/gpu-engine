@@ -2,7 +2,6 @@
 // Owner: H3. The test set is only digested by the data step; nothing here reads it.
 
 import { execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -26,6 +25,7 @@ import { LOCK_KINDS, REGENERATE_KINDS, regenerateData, runDataStep, SET_KINDS } 
 import type { DataLock, LockKind, RegenerateKind, SetExamples } from './dataset.ts'
 import { evaluate, meanScore, modelScores, scoreSets } from './evaluate.ts'
 import { brotliSize, formatGateLine, gateLines, gatePasses, readGateFile } from './gate.ts'
+import { isMissingFile, sha256 } from './io.ts'
 import { finite, nonNegativeInteger, object, readJson, record, safeSeed, sha256Hex } from './json.ts'
 import { writeAtomically } from './outputs.ts'
 import { loadProject } from './project.ts'
@@ -87,7 +87,7 @@ async function gitState(dir: string): Promise<{ readonly commit: string; readonl
 /** The data hashes a candidate records: every file of every set in the lock, and the table when it has one. */
 export function lockHashes(lock: DataLock): Candidate['data'] {
   const entry = (kind: LockKind) =>
-    Object.fromEntries(Object.entries(lock[kind]?.files ?? {}).map(([file, { sha256 }]) => [file, sha256]))
+    Object.fromEntries(Object.entries(lock[kind]?.files ?? {}).map(([file, { sha256: hash }]) => [file, hash]))
   const sets = { train: entry('train'), dev: entry('dev'), test: entry('test') }
   return lock.table === undefined ? sets : { ...sets, table: entry('table') }
 }
@@ -134,14 +134,6 @@ const candidateSchema: v.GenericSchema<unknown, Candidate> = object({
   macsPerToken: nonNegativeInteger,
 })
 
-function isMissingFile(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
-}
-
-function weightsHash(bytes: Uint8Array): string {
-  return createHash('sha256').update(bytes).digest('hex')
-}
-
 /**
  * The candidate's metadata and weights, `PROMOTE_CANDIDATE_MISSING`, or `PROJECT_STATE_INVALID` for a broken or old
  * `candidate.json` or one that records other weights. The weights are read first: `writeCandidate` removes
@@ -163,7 +155,7 @@ export async function readCandidate(
       })
     }
     const { weights } = parsed.value
-    const actual = weightsHash(bytes)
+    const actual = sha256(bytes)
     if (weights !== undefined && weights !== actual) {
       throw engineError(
         'PROJECT_STATE_INVALID',
@@ -375,7 +367,7 @@ export async function runLoop(ctx: CommandContext): Promise<number> {
     commit,
     dirty,
     definition: modelPlan.hash,
-    weights: weightsHash(bytes),
+    weights: sha256(bytes),
     data,
     seeds: options.seeds,
     seed: result.seed,

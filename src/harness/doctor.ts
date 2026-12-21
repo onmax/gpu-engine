@@ -2,8 +2,7 @@
 // Owner: H6. SPEC.md section 6 (Doctor). Writes no data and no lock, runs no generator, and calls no function the
 // package supplies; the test set is only digested by the data checks.
 
-import { createHash } from 'node:crypto'
-import { readFile, stat } from 'node:fs/promises'
+import { stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { diagnostic, formatDiagnostic, GpuEngineError } from '../errors.ts'
 import { plan as planOf } from '../kit/plan.ts'
@@ -11,7 +10,7 @@ import type { CommandContext, Diagnostic, GateFile, Project, Report, SetKind } f
 import { checkData, LOCK_FILE, parseLock, SET_KINDS, setPattern } from './dataset.ts'
 import type { DataLock } from './dataset.ts'
 import { brotliSize, GATE_FILE, readGateFile } from './gate.ts'
-import { hasAnyFile, readDataFile } from './io.ts'
+import { hasAnyFile, isMissingFile, readDataFile, readOptional, readOptionalText, sha256 } from './io.ts'
 import { loadProject } from './project.ts'
 import { countTestReads, dataAgainstReport } from './promote.ts'
 import {
@@ -37,28 +36,6 @@ const READS_FILE = 'reads.jsonl'
 export interface DoctorResult {
   readonly findings: Diagnostic[]
   readonly lines: string[]
-}
-
-function sha256(bytes: Uint8Array): string {
-  return createHash('sha256').update(bytes).digest('hex')
-}
-
-function isMissingFile(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
-}
-
-async function readOptional(path: string): Promise<Uint8Array | undefined> {
-  try {
-    return await readFile(path)
-  } catch (error) {
-    if (isMissingFile(error)) return undefined
-    throw error
-  }
-}
-
-async function readOptionalText(path: string): Promise<string | undefined> {
-  const bytes = await readOptional(path)
-  return bytes === undefined ? undefined : new TextDecoder().decode(bytes)
 }
 
 async function isFolder(path: string): Promise<boolean> {

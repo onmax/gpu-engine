@@ -4,7 +4,6 @@
 // A retrieve head's table (`eval.table`) is an input, not a split: it is read, checked and hashed in the lock under
 // `table`, and train and dev gold ids are checked against it (RH1).
 
-import { createHash } from 'node:crypto'
 import { basename, dirname, extname } from 'node:path'
 import * as v from 'valibot'
 import { diagnostic, GpuEngineError } from '../errors.ts'
@@ -21,7 +20,17 @@ import type {
   SetKind,
   TableRow,
 } from '../types.ts'
-import { hasAnyFile, listSetFiles, parseRow, readDataBytes, readDataFile, rowLines, writeDataFile } from './io.ts'
+import {
+  hasAnyFile,
+  isMissingFile,
+  listSetFiles,
+  parseRow,
+  readDataBytes,
+  readDataFile,
+  rowLines,
+  sha256,
+  writeDataFile,
+} from './io.ts'
 import { nonNegativeInteger, object, readJson, record, sha256Hex, strictObject } from './json.ts'
 import { digestSealed, fingerprint, inputText } from './sealed.ts'
 import type { SealedDigest } from './sealed.ts'
@@ -187,10 +196,6 @@ export async function regenerateData(project: Project, kinds: readonly Regenerat
     await writeDataFile(project, LOCK_FILE, lockText(kept), 'replace')
   }
   return written
-}
-
-function sha256(bytes: Uint8Array): string {
-  return createHash('sha256').update(bytes).digest('hex')
 }
 
 function plural(count: number, noun: string, verb?: readonly [string, string]): string {
@@ -606,10 +611,6 @@ export function lockText(lock: DataLock): string {
         : { files, fingerprints: { inputs: prints.inputs, groups: prints.groups, vocabulary: prints.vocabulary } }
   }
   return `${JSON.stringify(ordered, null, 2)}\n`
-}
-
-function isMissingFile(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
 }
 
 async function readLock(project: Project): Promise<{ readonly lock: DataLock; readonly problem?: Diagnostic }> {

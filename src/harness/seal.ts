@@ -13,7 +13,7 @@ import type { CommandContext, Diagnostic, Project, SealLevel } from '../types.ts
 import { LOCK_FILE, lockText, parseLock, runDataStep, setPattern } from './dataset.ts'
 import type { DataLock, LockedFile } from './dataset.ts'
 import { GATE_FILE, gateText, readGateFile } from './gate.ts'
-import { canonical, isInside, readDataFile, writeDataFile } from './io.ts'
+import { canonical, isInside, isMissingFile, readDataFile, writeDataFile } from './io.ts'
 import { SCAN_REPAIRED, WORKFLOW_PATHS } from './outputs.ts'
 import { KEY_BYTES, listTestFiles, removePlaintext, SEALED_SUFFIX, sealTestFiles } from './sealed.ts'
 
@@ -24,10 +24,6 @@ export const PROMOTE_WORKFLOW = '.github/workflows/promote.yml'
 export const KEY_VARIABLE = 'GPU_ENGINE_TEST_KEY'
 
 const run = promisify(execFile)
-
-function isMissingFile(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
-}
 
 async function exists(path: string): Promise<boolean> {
   try {
