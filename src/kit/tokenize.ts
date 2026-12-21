@@ -31,6 +31,57 @@ function classOf(char: string): number {
   return CLASS_OTHER
 }
 
+/** Calls `onToken(start, end, ascii)` for up to `max` tokens without allocating Token objects or substrings. */
+export function scanTokenSpans(
+  text: string,
+  max: number,
+  onToken: (start: number, end: number, ascii: boolean) => void,
+): number {
+  if (max <= 0) return 0
+  const length = text.length
+  let current = NONE
+  let start = 0
+  let ascii = true
+  let count = 0
+  let i = 0
+  while (i < length) {
+    const code = text.charCodeAt(i)
+    let kind: number
+    let units = 1
+    if (code < 0x80) {
+      kind = ASCII_CLASS[code]!
+    } else {
+      if (code >= 0xd800 && code <= 0xdbff && i + 1 < length) {
+        const low = text.charCodeAt(i + 1)
+        if (low >= 0xdc00 && low <= 0xdfff) units = 2
+      }
+      kind = classOf(text.slice(i, i + units))
+    }
+    const joins = current !== NONE && (kind === CLASS_MARK || (kind === current && kind !== CLASS_OTHER))
+    if (joins) {
+      if (code >= 0x80) ascii = false
+    } else {
+      if (current !== NONE) {
+        onToken(start, i, ascii)
+        if (++count === max) return count
+      }
+      if (kind === CLASS_SPACE) {
+        current = NONE
+      } else {
+        current = kind === CLASS_MARK ? CLASS_LETTER : kind
+        start = i
+        ascii = code < 0x80
+      }
+    }
+    i += units
+  }
+  if (current !== NONE) {
+    onToken(start, length, ascii)
+    count++
+  }
+  return count
+}
+
 /** Splits text into runs of letters and marks, runs of digits, and each other non-space character. */
 export function tokenize(text: string): Token[] {
   const tokens: Token[] = []

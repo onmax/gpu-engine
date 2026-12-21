@@ -20,8 +20,13 @@ export function fnv1aBytes(bytes: Uint8Array, basis: number): number {
 
 /** FNV-1a 32-bit over the lowercased ASCII bytes of `text`, starting from `basis`. */
 export function fnv1aAsciiLower(text: string, basis: number): number {
+  return fnv1aAsciiLowerRange(text, 0, text.length, basis)
+}
+
+/** FNV-1a 32-bit over the lowercased ASCII bytes of `text[start..end)`, starting from `basis`. */
+export function fnv1aAsciiLowerRange(text: string, start: number, end: number, basis: number): number {
   let hash = basis >>> 0
-  for (let i = 0; i < text.length; i++) {
+  for (let i = start; i < end; i++) {
     let code = text.charCodeAt(i)
     if (code >= 65 && code <= 90) code += 32
     hash = Math.imul(hash ^ code, PRIME)
