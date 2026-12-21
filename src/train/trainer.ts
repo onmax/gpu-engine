@@ -13,6 +13,7 @@ import { checkTrain } from '../define.ts'
 import { engineError } from '../errors.ts'
 import { featurize, tokenCount } from '../kit/featurize.ts'
 import { forward } from '../kit/forward.ts'
+import { createForwardScratch } from '../kit/forward.ts'
 import type { EncodedGold, HeadTrainOp, OpCache, TrainOp } from '../kit/ops.ts'
 import { kindOf, plan } from '../kit/plan.ts'
 import { quantizeInto } from '../kit/quant.ts'
@@ -32,7 +33,7 @@ import type {
   TrainOptions,
   TrainResult,
 } from '../types.ts'
-import { adamStep, createAdam, scheduledRate } from './adam.ts'
+import { adamStepChecked, createAdam, scheduledRate } from './adam.ts'
 
 /** Examples per split for one training run, and the table a retrieve head scores against. */
 export interface TrainData {
@@ -154,7 +155,10 @@ export function lossAndGradients(
 }
 
 function scaled(values: Float32Array, scale: number): Float32Array {
-  return scale === 1 ? values : values.map((value) => value * scale)
+  if (scale !== 1) {
+    for (let i = 0; i < values.length; i++) values[i] = values[i]! * scale
+  }
+  return values
 }
 
 /** Every op's `backward` from the head back to `embed`, over the caches one forward pass filled. */
@@ -239,18 +243,23 @@ export function meanLoss(
 ): number {
   const { head } = modelPlan.definition
   const headOp = headTrainOpFor(head)
+  const scratch = createForwardScratch(modelPlan)
+  const outWidth = modelPlan.outWidth
   let vectors: Float32Array | undefined
   if (table !== undefined) {
-    vectors = new Float32Array(table.rows.length * modelPlan.outWidth)
-    for (const [r, row] of table.rows.entries()) {
-      vectors.set(forward(modelPlan, weights, row.rows, row.n), r * modelPlan.outWidth)
+    vectors = new Float32Array(table.rows.length * outWidth)
+    for (let r = 0; r < table.rows.length; r++) {
+      const row = table.rows[r]!
+      const encoded = forward(modelPlan, weights, row.rows, row.n, undefined, undefined, scratch)
+      vectors.set(encoded.subarray(0, outWidth), r * outWidth)
     }
   }
   let total = 0
-  for (const example of examples) {
-    let logits = forward(modelPlan, weights, example.rows, example.n)
+  for (let i = 0; i < examples.length; i++) {
+    const example = examples[i]!
+    let logits = forward(modelPlan, weights, example.rows, example.n, undefined, undefined, scratch)
     if (table !== undefined && vectors !== undefined) {
-      logits = scoreRows(logits, vectors, table.rows.length, modelPlan.outWidth)
+      logits = scoreRows(logits, vectors, table.rows.length, outWidth)
     }
     total += headOp.loss(head, logits, example.gold, example.n).loss
   }
@@ -284,7 +293,10 @@ function checkOptions(options: TrainOptions, data: TrainData, retrieve: boolean)
 }
 
 function allFinite(values: Float32Array): boolean {
-  return values.every((value) => Number.isFinite(value))
+  for (let i = 0; i < values.length; i++) {
+    if (!Number.isFinite(values[i]!)) return false
+  }
+  return true
 }
 
 interface RunContext {
@@ -355,9 +367,10 @@ async function runSeed(context: RunContext, seed: number, deadline: number): Pro
       }
       if (!Number.isFinite(loss)) divergedAt ??= step
       step++
-      adamStep(adam, master, grads, step, scheduledRate(options.learningRate, options.warmup, step, total))
       // Weights that stopped being finite never come back, so the seed stops here and keeps its earlier checkpoints.
-      if (!allFinite(master)) {
+      if (
+        !adamStepChecked(adam, master, grads, step, scheduledRate(options.learningRate, options.warmup, step, total))
+      ) {
         divergedAt ??= step - 1
         if (from + options.batch >= order.length) epoch++
         break training
