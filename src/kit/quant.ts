@@ -17,10 +17,12 @@ export const MAX_INT6_SCALE = 1.0976848951050486e37
 /** The scale of one tensor: its largest magnitude over 31, rounded to float32, at most `MAX_INT6_SCALE`. */
 export function int6Scale(values: Float32Array, offset: number, length: number): number {
   let largest = 0
-  for (let index = offset; index < offset + length; index++) {
-    const value = values[index] ?? 0
+  const end = offset + length
+  for (let index = offset; index < end; index++) {
+    const value = values[index]!
     if (!Number.isFinite(value)) throw new RangeError(`weight ${index} is ${value}, not a finite number`)
-    largest = Math.max(largest, Math.abs(value))
+    const abs = value < 0 ? -value : value
+    if (abs > largest) largest = abs
   }
   return Math.min(Math.fround(largest / INT6_LEVELS), MAX_INT6_SCALE)
 }
@@ -42,8 +44,20 @@ export function quantizeInto(modelPlan: ModelPlan, source: Float32Array, target:
   }
   for (const { offset, length } of planTensors(modelPlan)) {
     const scale = int6Scale(source, offset, length)
-    for (let index = offset; index < offset + length; index++) {
-      target[index] = int6Level(source[index] ?? 0, scale) * scale
+    const end = offset + length
+    if (scale === 0) {
+      target.fill(0, offset, end)
+      continue
+    }
+    for (let index = offset; index < end; index++) {
+      const value = source[index]!
+      if (value === 0) {
+        target[index] = 0
+        continue
+      }
+      const rounded = Math.round(value / scale)
+      const level = rounded < -INT6_LEVELS ? -INT6_LEVELS : rounded > INT6_LEVELS ? INT6_LEVELS : rounded
+      target[index] = level === 0 ? 0 : level * scale
     }
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { adamStep, createAdam, scheduledRate } from '../../src/train/adam.ts'
+import { adamStep, adamStepChecked, createAdam, scheduledRate } from '../../src/train/adam.ts'
 
 describe('learning rate schedule', () => {
   // 100 steps, warm-up 0.1: W = 10.
@@ -90,5 +90,15 @@ describe('Adam', () => {
         `step ${step}`,
       ).toBe(true)
     }
+  })
+
+  it('reports non-finite updated weights and skips untouched zero weights', () => {
+    const state = createAdam(2)
+    const weights = Float32Array.from([1, 2])
+    expect(adamStepChecked(state, weights, Float32Array.from([0.5, 0]), 1, 0.1)).toBe(true)
+    expect(weights[1]).toBe(2)
+    expect(state.m[1]).toBe(0)
+    expect(state.v[1]).toBe(0)
+    expect(adamStepChecked(state, weights, Float32Array.from([Number.NaN, 0]), 2, 0.1)).toBe(false)
   })
 })

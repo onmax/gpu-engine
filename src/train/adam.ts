@@ -32,6 +32,66 @@ export function scheduledRate(rate: number, warmup: number, step: number, total:
 }
 
 /**
+ * One bias-corrected Adam step that also reports whether every updated weight stayed finite.
+ * Callers whose weights started finite can use this to avoid a second full-array finiteness scan.
+ */
+export function adamStepChecked(
+  state: AdamState,
+  weights: Float32Array,
+  grads: Float32Array,
+  step: number,
+  rate: number,
+): boolean {
+  const { m, v } = state
+  const correction1 = 1 - ADAM_BETA1 ** step
+  const correction2 = 1 - ADAM_BETA2 ** step
+  const oneMinusBeta1 = 1 - ADAM_BETA1
+  const oneMinusBeta2 = 1 - ADAM_BETA2
+  const count = weights.length
+  let finite = true
+  const skipZero =
+    grads.length >= count &&
+    m.length >= count &&
+    v.length >= count &&
+    Number.isFinite(rate) &&
+    correction1 > 0 &&
+    correction2 > 0
+  if (skipZero) {
+    for (let index = 0; index < count; index++) {
+      const g = grads[index]!
+      const mPrev = m[index]!
+      const vPrev = v[index]!
+      if (g === 0 && mPrev === 0 && vPrev === 0) continue
+      const mi = ADAM_BETA1 * mPrev + oneMinusBeta1 * g
+      const vi = ADAM_BETA2 * vPrev + oneMinusBeta2 * g * g
+      m[index] = mi
+      const rounded = Math.fround(vi)
+      v[index] = Number.isFinite(rounded) ? rounded : vi
+      const next = Math.fround(
+        weights[index]! - (rate * (mi / correction1)) / (Math.sqrt(vi / correction2) + ADAM_EPSILON),
+      )
+      weights[index] = next
+      if (!Number.isFinite(next)) finite = false
+    }
+    return finite
+  }
+  for (let index = 0; index < count; index++) {
+    const g = grads[index] ?? 0
+    const mi = ADAM_BETA1 * (m[index] ?? 0) + oneMinusBeta1 * g
+    const vi = ADAM_BETA2 * (v[index] ?? 0) + oneMinusBeta2 * g * g
+    m[index] = mi
+    const rounded = Math.fround(vi)
+    v[index] = Number.isFinite(rounded) ? rounded : vi
+    const next = Math.fround(
+      (weights[index] ?? 0) - (rate * (mi / correction1)) / (Math.sqrt(vi / correction2) + ADAM_EPSILON),
+    )
+    weights[index] = next
+    if (!Number.isFinite(next)) finite = false
+  }
+  return finite
+}
+
+/**
  * One bias-corrected Adam step: moves every weight against its gradient at learning rate `rate`. `step` counts from 1.
  * Updates `state` in place.
  */
@@ -42,16 +102,5 @@ export function adamStep(
   step: number,
   rate: number,
 ): void {
-  const { m, v } = state
-  const correction1 = 1 - ADAM_BETA1 ** step
-  const correction2 = 1 - ADAM_BETA2 ** step
-  for (let index = 0; index < weights.length; index++) {
-    const g = grads[index] ?? 0
-    const mi = ADAM_BETA1 * (m[index] ?? 0) + (1 - ADAM_BETA1) * g
-    const vi = ADAM_BETA2 * (v[index] ?? 0) + (1 - ADAM_BETA2) * g * g
-    m[index] = mi
-    const rounded = Math.fround(vi)
-    v[index] = Number.isFinite(rounded) ? rounded : vi
-    weights[index] = (weights[index] ?? 0) - (rate * (mi / correction1)) / (Math.sqrt(vi / correction2) + ADAM_EPSILON)
-  }
+  adamStepChecked(state, weights, grads, step, rate)
 }
