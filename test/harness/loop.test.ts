@@ -3,7 +3,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { main } from '../../src/cli/main.ts'
+import { cli } from './cli.ts'
 import { readCandidate } from '../../src/harness/loop.ts'
 
 /**
@@ -54,13 +54,6 @@ async function copyFixture(child = ''): Promise<string> {
   temps.push(dir)
   await cp(fixture, dir, { recursive: true })
   return join(dir, child)
-}
-
-async function cli(dir: string, ...argv: string[]) {
-  const out: string[] = []
-  const err: string[] = []
-  const code = await main(argv, { cwd: dir, print: (line) => out.push(line), printError: (line) => err.push(line) })
-  return { code, out: out.join('\n'), err: err.join('\n') }
 }
 
 async function jsonLines(path: string): Promise<Record<string, unknown>[]> {
