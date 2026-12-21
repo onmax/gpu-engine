@@ -25,7 +25,7 @@ import type {
 } from '../types.ts'
 import {
   checkData,
-  goldProblem,
+  goldChecker,
   LOCK_FILE,
   LOCK_KINDS,
   parseLock,
@@ -136,13 +136,14 @@ const rows = (total: number) => `${total} ${total === 1 ? 'row' : 'rows'}`
  */
 function checkTestRows(project: Project, sets: Readonly<Record<string, readonly Example[]>>): Diagnostic[] {
   const ids = project.table === undefined ? undefined : new Set(project.table.map((row) => row.id))
+  const checkGold = goldChecker(project.model, ids)
   const outside =
     project.model.head.kind === 'retrieve'
       ? 'a gold id that names no row of the table'
       : 'a gold label outside the head'
   const found: Diagnostic[] = []
   for (const [set, examples] of Object.entries(sets)) {
-    const problems = examples.map((example) => goldProblem(project.model, example, ids))
+    const problems = examples.map(checkGold)
     const invalid = problems.filter((problem) => problem === 'invalid').length
     const unknown = problems.filter((problem) => problem === 'unknown').length
     if (invalid > 0) {
