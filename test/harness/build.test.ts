@@ -523,23 +523,40 @@ describe('bundle', () => {
   })
 })
 
+async function emitDeclarations(name: string, source: readonly string[]) {
+  const pkg = await tempDir()
+  await write(pkg, {
+    'package.json': JSON.stringify({ name, type: 'module', exports: { types: './dist/index.d.mts' } }),
+    'src/index.ts': `${source.join('\n')}\n`,
+  })
+  const text = declarations(join(pkg, 'src/index.ts'), pkg)
+  const appErrors = async (app: readonly string[]) => {
+    await write(pkg, { 'dist/index.d.mts': text })
+    return consumerErrors(pkg, name, `${app.join('\n')}\n`, ['es2023'])
+  }
+  return { text, appErrors }
+}
+
+async function modulePackage(files: Readonly<Record<string, string>>): Promise<string> {
+  const pkg = await tempDir()
+  await write(pkg, { 'package.json': '{ "type": "module" }\n', ...files })
+  return pkg
+}
+
+const declarationFailure = (pkg: string, entry = 'src/index.ts'): string | undefined =>
+  failureOf(() => declarations(join(pkg, entry), pkg))
+
 describe('declarations', () => {
   it('declares what a conditional type, a mapped type and a default expression name, so a strict app typechecks', async () => {
-    const pkg = await tempDir()
-    await write(pkg, {
-      'package.json': JSON.stringify({ name: 'shapes', type: 'module', exports: { types: './dist/index.d.mts' } }),
-      'src/index.ts': [
-        'interface Hidden { readonly size: number }',
-        'interface Yes { readonly yes: true }',
-        'interface No { readonly no: true }',
-        'export type Check<T> = T extends Hidden ? Yes : No',
-        'export type Sizes<T> = { readonly [K in keyof T]: Hidden }',
-        'const make = (): { readonly hidden: Hidden } => ({ hidden: { size: 1 } })',
-        'export default make()',
-        '',
-      ].join('\n'),
-    })
-    await write(pkg, { 'dist/index.d.mts': declarations(join(pkg, 'src/index.ts'), pkg) })
+    const { appErrors } = await emitDeclarations('shapes', [
+      'interface Hidden { readonly size: number }',
+      'interface Yes { readonly yes: true }',
+      'interface No { readonly no: true }',
+      'export type Check<T> = T extends Hidden ? Yes : No',
+      'export type Sizes<T> = { readonly [K in keyof T]: Hidden }',
+      'const make = (): { readonly hidden: Hidden } => ({ hidden: { size: 1 } })',
+      'export default make()',
+    ])
     const app = [
       "import shapes from 'shapes'",
       "import type { Check, Sizes } from 'shapes'",
@@ -547,30 +564,23 @@ describe('declarations', () => {
       'export const yes: Check<{ size: 2 }> = { yes: true }',
       'export const no: Check<string> = { no: true }',
       'export const sizes: Sizes<{ a: 1 }> = { a: { size: 3 } }',
-      '',
-    ].join('\n')
-    expect(await consumerErrors(pkg, 'shapes', app, ['es2023'])).toEqual([])
+    ]
+    expect(await appErrors(app)).toEqual([])
   })
 
   it('declares every overload of a method, an optional one as optional, generic and inherited ones too', async () => {
-    const pkg = await tempDir()
-    await write(pkg, {
-      'package.json': JSON.stringify({ name: 'methods', type: 'module', exports: { types: './dist/index.d.mts' } }),
-      'src/index.ts': [
-        'interface Base<T> { pick?(value: T): T; pick?(value: T[]): T }',
-        'export interface Labels extends Base<string> {',
-        '  run?(x: string): number',
-        '  run?(x: number): string',
-        '  map?<U>(fn: (label: string) => U): U[]',
-        '  size(): number',
-        '  size(scale: number): number',
-        '  readonly done?: () => void',
-        '}',
-        'export function labels(): Labels { return { size: () => 0 } }',
-        '',
-      ].join('\n'),
-    })
-    const text = declarations(join(pkg, 'src/index.ts'), pkg)
+    const { text, appErrors } = await emitDeclarations('methods', [
+      'interface Base<T> { pick?(value: T): T; pick?(value: T[]): T }',
+      'export interface Labels extends Base<string> {',
+      '  run?(x: string): number',
+      '  run?(x: number): string',
+      '  map?<U>(fn: (label: string) => U): U[]',
+      '  size(): number',
+      '  size(scale: number): number',
+      '  readonly done?: () => void',
+      '}',
+      'export function labels(): Labels { return { size: () => 0 } }',
+    ])
     expect(text).toContain(
       'interface Labels {\n' +
         '  run?(x: string): number;\n' +
@@ -583,7 +593,6 @@ describe('declarations', () => {
         '  pick?(value: string[]): string;\n' +
         '}',
     )
-    await write(pkg, { 'dist/index.d.mts': text })
     const app = [
       "import { labels } from 'methods'",
       "import type { Labels } from 'methods'",
@@ -593,59 +602,46 @@ describe('declarations', () => {
       'export const lengths: number[] | undefined = labels().map?.((label) => label.length)',
       'export const scaled: number = labels().size(2)',
       "export const picked: string | undefined = labels().pick?.(['a'])",
-      '',
-    ].join('\n')
-    expect(await consumerErrors(pkg, 'methods', app, ['es2023'])).toEqual([])
+    ]
+    expect(await appErrors(app)).toEqual([])
   })
 
   it('declares a type that only a generic default, a type predicate or a `this` parameter names', async () => {
-    const pkg = await tempDir()
-    await write(pkg, {
-      'package.json': JSON.stringify({ name: 'hidden', type: 'module', exports: { types: './dist/index.d.mts' } }),
-      'src/index.ts': [
-        "type Label = 'cat' | 'dog'",
-        'interface Cat { meow(): void }',
-        'interface Owner { name: string }',
-        'export interface Labels {',
-        '  run?<T = Label>(): T',
-        '  run?(value: number): string',
-        '  isCat(value: unknown): value is Cat',
-        '  rename(this: Owner, name: string): void',
-        '}',
-        'export function labels(): Labels { return { isCat: (value): value is Cat => value === null, rename() {} } }',
-        '',
-      ].join('\n'),
-    })
-    await write(pkg, { 'dist/index.d.mts': declarations(join(pkg, 'src/index.ts'), pkg) })
+    const { appErrors } = await emitDeclarations('hidden', [
+      "type Label = 'cat' | 'dog'",
+      'interface Cat { meow(): void }',
+      'interface Owner { name: string }',
+      'export interface Labels {',
+      '  run?<T = Label>(): T',
+      '  run?(value: number): string',
+      '  isCat(value: unknown): value is Cat',
+      '  rename(this: Owner, name: string): void',
+      '}',
+      'export function labels(): Labels { return { isCat: (value): value is Cat => value === null, rename() {} } }',
+    ])
     const app = [
       "import { labels } from 'hidden'",
       "export const label: 'cat' | 'dog' | undefined = labels().run?.()",
       'export const cat: boolean = labels().isCat(1)',
-      '',
-    ].join('\n')
-    expect(await consumerErrors(pkg, 'hidden', app, ['es2023'])).toEqual([])
+    ]
+    expect(await appErrors(app)).toEqual([])
   })
 
   it('declares an anonymous default export beside a named `_default` export', async () => {
-    const pkg = await tempDir()
-    await write(pkg, {
-      'package.json': JSON.stringify({ name: 'both', type: 'module', exports: { types: './dist/index.d.mts' } }),
-      'src/index.ts': "export const _default = 'named'\nexport default { size: 1 }\n",
-    })
-    await write(pkg, { 'dist/index.d.mts': declarations(join(pkg, 'src/index.ts'), pkg) })
+    const { appErrors } = await emitDeclarations('both', [
+      "export const _default = 'named'",
+      'export default { size: 1 }',
+    ])
     const app = [
       "import both, { _default } from 'both'",
       'export const size: number = both.size',
       "export const named: 'named' = _default",
-      '',
-    ].join('\n')
-    expect(await consumerErrors(pkg, 'both', app, ['es2023'])).toEqual([])
+    ]
+    expect(await appErrors(app)).toEqual([])
   })
 
   it('BUILD_SOURCE_UNSUPPORTED for an anonymous default export re-exported under another name', async () => {
-    const pkg = await tempDir()
-    await write(pkg, {
-      'package.json': '{ "type": "module" }\n',
+    const pkg = await modulePackage({
       'src/model.ts': 'export default { size: 1 }\n',
       'src/index.ts': "export { default as prediction } from './model.ts'\n",
       'src/imported.ts': "import model from './model.ts'\nexport { model as prediction }\n",
@@ -653,67 +649,57 @@ describe('declarations', () => {
     const message =
       'BUILD_SOURCE_UNSUPPORTED: src/index.ts exports `prediction`, an anonymous default export under another name, ' +
       'which the declarations cannot name; give the default a name where it is declared'
-    expect(failureOf(() => declarations(join(pkg, 'src/index.ts'), pkg))).toBe(message)
-    expect(failureOf(() => declarations(join(pkg, 'src/imported.ts'), pkg))).toBe(message.replace('index', 'imported'))
+    expect(declarationFailure(pkg)).toBe(message)
+    expect(declarationFailure(pkg, 'src/imported.ts')).toBe(message.replace('index', 'imported'))
   })
 
   it("BUILD_TYPES_FAILED for an error the package's own tsc reports from declaration emit", async () => {
-    const pkg = await tempDir()
     const compilerOptions = {
       module: 'esnext',
       moduleResolution: 'bundler',
       strict: true,
       types: [],
       declaration: true,
+      noEmit: true,
     }
-    await write(pkg, {
-      'package.json': '{ "type": "module" }\n',
-      'tsconfig.json': JSON.stringify({ compilerOptions: { ...compilerOptions, noEmit: true }, include: ['src'] }),
+    const pkg = await modulePackage({
+      'tsconfig.json': JSON.stringify({ compilerOptions, include: ['src'] }),
       'src/hidden.ts': 'interface Hidden { readonly size: number }\nexport const make = (): Hidden => ({ size: 1 })\n',
       'src/index.ts': "import { make } from './hidden'\nexport const made = make()\n",
     })
     expect(typeErrors(pkg)).toEqual([expect.stringMatching(/src\/index\.ts: TS4023 /u)])
-    expect(failureOf(() => declarations(join(pkg, 'src/index.ts'), pkg))).toMatch(
+    expect(declarationFailure(pkg)).toMatch(
       /^BUILD_TYPES_FAILED: 1 type error\(s\) in the package; the first: src\/index\.ts:2: TS4023 /u,
     )
   })
 
   it('BUILD_SOURCE_UNSUPPORTED when the written file would not typecheck, such as a key that is a local symbol', async () => {
-    const pkg = await tempDir()
-    await write(pkg, {
-      'package.json': '{ "type": "module" }\n',
+    const pkg = await modulePackage({
       'src/index.ts': "const key: unique symbol = Symbol('key')\nexport const box = { [key]: 1 }\n",
     })
-    expect(failureOf(() => declarations(join(pkg, 'src/index.ts'), pkg))).toBe(
+    expect(declarationFailure(pkg)).toBe(
       'BUILD_SOURCE_UNSUPPORTED: src/index.ts exports a type that dist/index.d.mts cannot declare, so the file would ' +
         "not typecheck (1 error(s); the first: dist/index.d.mts:4: TS2304 Cannot find name 'key'.)",
     )
   })
 
   it('keeps every key: a well-known symbol as that symbol, declared or inherited, and a string as that string', async () => {
-    const pkg = await tempDir()
-    await write(pkg, {
-      'package.json': JSON.stringify({ name: 'keys', type: 'module', exports: { types: './dist/index.d.mts' } }),
-      'src/index.ts': [
-        'interface Tagged { readonly [Symbol.toStringTag]: string }',
-        'export interface Labels extends Tagged {',
-        '  [Symbol.iterator](): Iterator<string>',
-        '  [Symbol.asyncIterator](): AsyncIterator<string>',
-        "  readonly '__@iterator@8': number",
-        "  '[Symbol.iterator]': 'text'",
-        '}',
-        "export function labels(): Labels { throw new Error('declarations only') }",
-        '',
-      ].join('\n'),
-    })
-    const text = declarations(join(pkg, 'src/index.ts'), pkg)
+    const { text, appErrors } = await emitDeclarations('keys', [
+      'interface Tagged { readonly [Symbol.toStringTag]: string }',
+      'export interface Labels extends Tagged {',
+      '  [Symbol.iterator](): Iterator<string>',
+      '  [Symbol.asyncIterator](): AsyncIterator<string>',
+      "  readonly '__@iterator@8': number",
+      "  '[Symbol.iterator]': 'text'",
+      '}',
+      "export function labels(): Labels { throw new Error('declarations only') }",
+    ])
     expect(text).toContain('  [Symbol.iterator](): Iterator<string, any, any>;\n')
     expect(text).toContain('  [Symbol.asyncIterator](): AsyncIterator<string, any, any>;\n')
     expect(text).toContain('  readonly [Symbol.toStringTag]: string;\n')
     expect(text).toContain('  readonly "__@iterator@8": number;\n')
     expect(text).toContain('  "[Symbol.iterator]": \'text\';\n')
     expect(text).not.toMatch(/"__@(?!iterator@8")/u)
-    await write(pkg, { 'dist/index.d.mts': text })
     const app = [
       "import { labels } from 'keys'",
       'export const values: string[] = [...labels()]',
@@ -721,39 +707,30 @@ describe('declarations', () => {
       'export const tag: string = labels()[Symbol.toStringTag]',
       "export const lookalike: number = labels()['__@iterator@8']",
       "export const bracketed: 'text' = labels()['[Symbol.iterator]']",
-      '',
-    ].join('\n')
-    expect(await consumerErrors(pkg, 'keys', app, ['es2023'])).toEqual([])
+    ]
+    expect(await appErrors(app)).toEqual([])
   })
 
   it('BUILD_SOURCE_UNSUPPORTED for an interface member keyed by a symbol the package does not export', async () => {
-    const pkg = await tempDir()
-    await write(pkg, {
-      'package.json': '{ "type": "module" }\n',
+    const pkg = await modulePackage({
       'src/index.ts': "const key: unique symbol = Symbol('key')\nexport interface Box { [key]: number }\n",
     })
-    const shadowed = await tempDir()
-    await write(shadowed, {
-      'package.json': '{ "type": "module" }\n',
+    const shadowed = await modulePackage({
       'src/symbols.ts': "export const iterator: unique symbol = Symbol('iterator')\n",
       'src/index.ts': "import * as Symbol from './symbols.ts'\nexport interface Box { [Symbol.iterator]: number }\n",
     })
     const message =
       'BUILD_SOURCE_UNSUPPORTED: src/index.ts exports `Box`, which has a member keyed by the symbol `key` ' +
       'that dist/index.d.mts cannot name; key it by a string or a well-known symbol such as `Symbol.iterator`'
-    expect(failureOf(() => declarations(join(pkg, 'src/index.ts'), pkg))).toBe(message)
-    expect(failureOf(() => declarations(join(shadowed, 'src/index.ts'), shadowed))).toBe(
-      message.replace('`key`', '`iterator`'),
-    )
+    expect(declarationFailure(pkg)).toBe(message)
+    expect(declarationFailure(shadowed)).toBe(message.replace('`key`', '`iterator`'))
     // A namespace named `global` that a module exports is not `declare global`.
     await write(shadowed, {
       'src/symbols.ts': 'export declare namespace global { const iterator: unique symbol }\n',
       'src/index.ts':
         "import { global as Symbol } from './symbols.ts'\nexport interface Box { [Symbol.iterator]: number }\n",
     })
-    expect(failureOf(() => declarations(join(shadowed, 'src/index.ts'), shadowed))).toBe(
-      message.replace('`key`', '`iterator`'),
-    )
+    expect(declarationFailure(shadowed)).toBe(message.replace('`key`', '`iterator`'))
   })
 })
 
