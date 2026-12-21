@@ -218,6 +218,22 @@ describe('featurize', () => {
     expect(featurize(input, text)).toEqual(featurize(input, text))
     expect(featurize(input, text).count).toBe(tokenize(text).length)
   })
+
+  it('matches unbuffered featurize when reusing a max-sized buffer across ASCII, Unicode, and truncated text', () => {
+    const narrow = f.tokens({ max: 6, rows: [f.shape(), f.hash({ buckets: 64, k: 3 }), f.flag({ name: 'u' })] })
+    const buffer = new Int32Array(narrow.max * 6).fill(99)
+    for (const sample of [
+      'Hello NASA 2026! iPhone? +extra tokens ignored beyond max limit',
+      `café CAFÉ Cafe${ACUTE} 東京 a${ACUTE}b 12345 trailing words`,
+      '   ',
+    ]) {
+      const unbuffered = featurize(narrow, sample)
+      const buffered = featurize(narrow, sample, buffer)
+      expect(buffered.count).toBe(unbuffered.count)
+      expect(buffered.slots).toBe(unbuffered.slots)
+      expect(buffered.rows.subarray(0, buffered.count * buffered.slots)).toEqual(unbuffered.rows)
+    }
+  })
 })
 
 describe('shape row', () => {

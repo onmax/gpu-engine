@@ -2,8 +2,8 @@
 
 import { engineError } from '../load-errors.ts'
 import type { FeatureBlock, FeatureRow, FeatureRows, ModelInput, RowLayout, Token, TokensInput } from '../types.ts'
-import { fnv1aAsciiLower, fnv1aBytes, fnvBasis } from './hash.ts'
-import { tokenize } from './tokenize.ts'
+import { fnv1aAsciiLower, fnv1aAsciiLowerRange, fnv1aBytes, fnvBasis } from './hash.ts'
+import { scanTokenSpans, tokenize } from './tokenize.ts'
 
 /** Character class rows of a shape block, in SPEC.md section 5 order. */
 export const SHAPE_CLASS = {
@@ -285,6 +285,94 @@ function writeToken(
   }
 }
 
+function shapeClassAsciiRange(text: string, start: number, end: number): number {
+  if (start >= end) return SHAPE_CLASS.other
+  const firstCode = text.charCodeAt(start)
+  if (firstCode >= 48 && firstCode <= 57) return SHAPE_CLASS.digits
+  if (!((firstCode >= 65 && firstCode <= 90) || (firstCode >= 97 && firstCode <= 122))) {
+    return ASCII_PUNCT[firstCode] === 1 ? SHAPE_CLASS.punctuation : SHAPE_CLASS.other
+  }
+  let upper = 0
+  let lower = 0
+  let firstCasedIsUpper = false
+  for (let i = start; i < end; i++) {
+    const code = text.charCodeAt(i)
+    const cased = code >= 65 && code <= 90 ? 1 : code >= 97 && code <= 122 ? -1 : 0
+    if (cased === 0) continue
+    if (upper === 0 && lower === 0) firstCasedIsUpper = cased > 0
+    if (cased > 0) upper++
+    else lower++
+  }
+  if (upper === 0 && lower === 0) return SHAPE_CLASS.caseless
+  if (upper === 0) return SHAPE_CLASS.lower
+  if (lower === 0) return SHAPE_CLASS.upper
+  return firstCasedIsUpper && upper === 1 ? SHAPE_CLASS.title : SHAPE_CLASS.mixed
+}
+
+function lengthBucketCount(length: number): number {
+  if (length <= 2) return Math.max(length - 1, 0)
+  if (length <= 4) return 2
+  return length <= 7 ? 3 : 4
+}
+
+function writeHashRowsAsciiRange(
+  rows: Int32Array,
+  at: number,
+  block: FeatureBlock,
+  text: string,
+  start: number,
+  end: number,
+  buckets: number,
+): void {
+  const base = block.row
+  for (let j = 0; j < block.slots; j++) {
+    let row = fnv1aAsciiLowerRange(text, start, end, fnvBasis(j)) % buckets
+    for (;;) {
+      const candidate = base + row
+      let taken = false
+      for (let prev = 0; prev < j; prev++) {
+        if (rows[at + prev] === candidate) {
+          taken = true
+          break
+        }
+      }
+      if (!taken) {
+        rows[at + j] = candidate
+        break
+      }
+      row = (row + 1) % buckets
+    }
+  }
+}
+
+function writeTokenSpan(
+  rows: Int32Array,
+  at: number,
+  layout: RowLayout,
+  text: string,
+  start: number,
+  end: number,
+  ascii: boolean,
+): void {
+  if (!ascii) {
+    const slice = text.slice(start, end)
+    writeToken(rows, at, layout, { text: slice, start, end }, undefined, 0)
+    return
+  }
+  const { blocks } = layout
+  for (let b = 0; b < blocks.length; b++) {
+    const block = blocks[b]!
+    const slot = at + block.slot
+    const { feature } = block
+    if (feature.kind === 'shape') {
+      rows[slot] = block.row + shapeClassAsciiRange(text, start, end)
+      rows[slot + 1] = block.row + SHAPE_CLASSES + lengthBucketCount(end - start)
+    } else if (feature.kind === 'hash') {
+      writeHashRowsAsciiRange(rows, slot, block, text, start, end, feature.buckets)
+    }
+  }
+}
+
 /** Feature rows for at most `input.max` tokens, `-1` in empty slots. Reuses `buffer` when provided and large enough. */
 export function featurize(input: TokensInput, value: ModelInput, buffer?: Int32Array): FeatureRows {
   const layout = rowLayout(input)
@@ -295,10 +383,19 @@ export function featurize(input: TokensInput, value: ModelInput, buffer?: Int32A
   } else {
     ;({ text, flags } = readInput(value))
   }
+  const { slots } = layout
+  if (flags === undefined && buffer !== undefined && buffer.length >= input.max * slots) {
+    let at = 0
+    const count = scanTokenSpans(text, input.max, (start, end, ascii) => {
+      buffer.fill(-1, at, at + slots)
+      writeTokenSpan(buffer, at, layout, text, start, end, ascii)
+      at += slots
+    })
+    return { count, slots, rows: buffer }
+  }
   const tokens = tokenize(text)
   if (flags !== undefined) checkFlags(flags, layout, tokens.length)
   const count = Math.min(tokens.length, input.max)
-  const { slots } = layout
   const needed = count * slots
   const rows =
     buffer !== undefined && buffer.length >= needed ? buffer.fill(-1, 0, needed) : new Int32Array(needed).fill(-1)

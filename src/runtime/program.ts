@@ -124,7 +124,9 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
   const scratchA = buffer('scratch a', scratchLength, STORAGE | COPY_SRC)
   const scratchB = buffer('scratch b', scratchLength, STORAGE | COPY_SRC)
   const temp = buffer('temp', scratchLength, STORAGE)
-  const all = [weightBuffer, params, input, scratchA, scratchB, temp]
+  const readback = buffer('readback', scratchLength, MAP_READ | COPY_DST)
+  const paramsData = new Uint32Array(1)
+  const all = [weightBuffer, params, input, scratchA, scratchB, temp, readback]
   const free = () => {
     for (const item of all) item.destroy()
   }
@@ -172,37 +174,32 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
       throw new Error(`output of ${outputLength} floats exceeds the scratch buffer of ${scratchLength}`)
     }
     let submitted = false
-    let staging: GPUBuffer | undefined
+    const { work, error } = scopedGpuWork(device, () => {
+      paramsData[0] = n
+      device.queue.writeBuffer(params, 0, paramsData)
+      if (data.length > 0) device.queue.writeBuffer(input, 0, data.buffer, data.byteOffset, data.byteLength)
+      const encoder = device.createCommandEncoder()
+      const compute = encoder.beginComputePass()
+      for (const step of steps) {
+        const [x, y, z] = step.pass.dispatch(n)
+        if (x * y * z === 0) continue
+        compute.setPipeline(step.pipeline)
+        compute.setBindGroup(0, step.bindGroup)
+        compute.dispatchWorkgroups(x, y, z)
+      }
+      compute.end()
+      if (outputLength > 0) encoder.copyBufferToBuffer(output, 0, readback, 0, outputLength * 4)
+      device.queue.submit([encoder.finish()])
+      submitted = true
+      return readback.mapAsync(MAP_MODE_READ)
+    })
+    const [scopeError, mapped] = await Promise.all([error, work])
     try {
-      const { work, error } = scopedGpuWork(device, () => {
-        device.queue.writeBuffer(params, 0, new Uint32Array([n]))
-        if (data.length > 0) device.queue.writeBuffer(input, 0, data.buffer, data.byteOffset, data.byteLength)
-        const readback = buffer('readback', outputLength, MAP_READ | COPY_DST)
-        staging = readback
-        const encoder = device.createCommandEncoder()
-        const compute = encoder.beginComputePass()
-        for (const step of steps) {
-          const [x, y, z] = step.pass.dispatch(n)
-          if (x * y * z === 0) continue
-          compute.setPipeline(step.pipeline)
-          compute.setBindGroup(0, step.bindGroup)
-          compute.dispatchWorkgroups(x, y, z)
-        }
-        compute.end()
-        if (outputLength > 0) encoder.copyBufferToBuffer(output, 0, readback, 0, outputLength * 4)
-        device.queue.submit([encoder.finish()])
-        submitted = true
-        return readback.mapAsync(MAP_MODE_READ).then(() => readback)
-      })
-      const scopeError = await error
       if (submitted && scopeError) throw new Error(`run failed ${scopeError}`)
-      const mapped = await work
       if (mapped.status === 'rejected') throw mapped.reason
-      const result = new Float32Array(mapped.value.getMappedRange().slice(0, outputLength * 4))
-      mapped.value.unmap()
-      return result
+      return new Float32Array(readback.getMappedRange(0, outputLength * 4).slice(0))
     } finally {
-      staging?.destroy()
+      if (mapped.status === 'fulfilled') readback.unmap()
     }
   }
 

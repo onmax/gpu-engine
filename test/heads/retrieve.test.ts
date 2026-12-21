@@ -240,4 +240,29 @@ describe('training a retrieve head', () => {
     expect(devLoss).toBeGreaterThan(0)
     expect(devLoss).toBeLessThan(Math.log(20))
   }, 30_000)
+
+  it('ranks Float32Array scores via radix sort identically to stable comparator sort including ties, zeros, infinities, and NaN', () => {
+    const count = 200
+    const rowIds = Array.from({ length: count }, (_, i) => `row-${i}`)
+    const scores = new Float32Array(count)
+    for (let i = 0; i < count; i++) {
+      scores[i] = Math.sin(i * 17.3) * 100
+    }
+    scores[3] = 0
+    scores[7] = -0
+    scores[11] = 0
+    scores[19] = Number.POSITIVE_INFINITY
+    scores[23] = Number.NEGATIVE_INFINITY
+    scores[31] = 42.5
+    scores[32] = 42.5
+    scores[45] = -12.25
+    scores[46] = -12.25
+    const expected = rowIds.map((id, i) => ({ id, score: scores[i]! })).toSorted((a, b) => b.score - a.score)
+    expect(rankRows(rowIds, scores)).toEqual(expected)
+
+    const withNan = scores.slice()
+    withNan[10] = Number.NaN
+    const expectedNan = rowIds.map((id, i) => ({ id, score: withNan[i]! })).toSorted((a, b) => b.score - a.score)
+    expect(rankRows(rowIds, withNan)).toEqual(expectedNan)
+  })
 })

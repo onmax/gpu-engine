@@ -55,6 +55,7 @@ interface Ready {
   /** Reusable buffers for synchronous CPU runs; never returned directly to callers. */
   readonly rowsBuf: Int32Array
   readonly cpuScratch: ForwardScratch
+  readonly scoreBuf?: Float32Array
   readonly labelSet?: ReadonlySet<string>
   /** A retrieve model's table, encoded at load. */
   readonly table?: EncodedTable
@@ -358,6 +359,7 @@ async function load(weights: unknown, options: Partial<LoadOptions> | undefined)
       runner,
       rowsBuf: new Int32Array(modelPlan.maxTokens * modelPlan.slots),
       cpuScratch: createForwardScratch(modelPlan),
+      ...(table === undefined ? {} : { scoreBuf: new Float32Array(table.rows) }),
       ...(labelSet === undefined ? {} : { labelSet }),
       ...(table === undefined ? {} : { table }),
     }
@@ -431,18 +433,21 @@ function matchesHead(output: unknown, head: Head, labelSet: ReadonlySet<string> 
     return true
   }
   if (head.kind === 'retrieve') {
-    return (
-      Array.isArray(output) &&
-      output.every(
-        (match: unknown) =>
-          typeof match === 'object' &&
-          match !== null &&
-          'id' in match &&
-          typeof match.id === 'string' &&
-          'score' in match &&
-          typeof match.score === 'number',
-      )
-    )
+    if (!Array.isArray(output)) return false
+    for (let i = 0; i < output.length; i++) {
+      const match: unknown = output[i]
+      if (
+        typeof match !== 'object' ||
+        match === null ||
+        !('id' in match) ||
+        typeof match.id !== 'string' ||
+        !('score' in match) ||
+        typeof match.score !== 'number'
+      ) {
+        return false
+      }
+    }
+    return true
   }
   if (labelSet !== undefined) return typeof output === 'string' && labelSet.has(output)
   return Array.isArray(output) && output.every((value) => typeof value === 'number')
@@ -489,7 +494,7 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
           count = rows.count
           const out = runCpu(state.plan, state.weights, rows, state.cpuScratch)
           const { table } = state
-          logits = table === undefined ? out : scoreRows(out, table.vectors, table.rows, table.size)
+          logits = table === undefined ? out : scoreRows(out, table.vectors, table.rows, table.size, state.scoreBuf)
           logitsLength = outputLogitCount(state.plan, count, table)
         } catch (caught) {
           return [toRunError(caught), undefined]

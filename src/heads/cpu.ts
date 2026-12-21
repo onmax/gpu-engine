@@ -215,17 +215,18 @@ export function tableIds(ids: readonly string[] | undefined): readonly string[] 
 
 /**
  * The score step, forward: one dot product per table row, `query` [size] against `table` [rows, size]. Sums
- * accumulate in doubles and each score is stored as float32, as every op does.
+ * accumulate in doubles and each score is stored as float32, as every op does. Reuses `out` when large enough.
  */
 export function scoreRows(
   query: ArrayLike<number>,
   table: ArrayLike<number>,
   rows: number,
   size: number,
+  out?: Float32Array,
 ): Float32Array {
   if (query.length < size) throw new RangeError(`expected a query of ${size} values, got ${query.length}`)
   if (table.length < rows * size) throw new RangeError(`expected ${rows * size} table values, got ${table.length}`)
-  const scores = new Float32Array(rows)
+  const scores = out !== undefined && out.length >= rows ? out : new Float32Array(rows)
   const rowLimit = rows - 3
   const stride2 = size * 2
   const stride3 = size * 3
@@ -260,11 +261,128 @@ export function scoreRows(
   return scores
 }
 
+const RADIX_THRESHOLD = 64
+const RADIX_11 = 1 << 11
+const RADIX_10 = 1 << 10
+const radixC0 = new Uint32Array(RADIX_11)
+const radixC1 = new Uint32Array(RADIX_11)
+const radixC2 = new Uint32Array(RADIX_10)
+let radixKeys = new Uint32Array(0)
+let radixIdxA = new Uint32Array(0)
+let radixIdxB = new Uint32Array(0)
+
+function prefixSums(counts: Uint32Array, total: number): boolean {
+  let sum = 0
+  for (let i = 0; i < counts.length; i++) {
+    const c = counts[i]!
+    if (c === total) return true
+    counts[i] = sum
+    sum += c
+  }
+  return false
+}
+
+function rankFloat32Radix(ids: readonly string[], scores: Float32Array): RetrieveMatch[] | undefined {
+  const n = ids.length
+  if (radixKeys.length < n) {
+    radixKeys = new Uint32Array(n)
+    radixIdxA = new Uint32Array(n)
+    radixIdxB = new Uint32Array(n)
+  }
+  const bits = new Uint32Array(scores.buffer, scores.byteOffset, n)
+  const keys = radixKeys
+  radixC0.fill(0)
+  radixC1.fill(0)
+  radixC2.fill(0)
+  for (let i = 0; i < n; i++) {
+    const b = bits[i]!
+    if ((b & 0x7fffffff) > 0x7f800000) return undefined
+    // Map IEEE-754 float32 bits to unsigned descending order, normalizing -0 to +0 so ties match JS subtraction.
+    const key = (b & 0x80000000) !== 0 ? (b === 0x80000000 ? 0x7fffffff : b) : (b ^ 0x7fffffff) >>> 0
+    keys[i] = key
+    radixC0[key & 0x7ff] = radixC0[key & 0x7ff]! + 1
+    radixC1[(key >>> 11) & 0x7ff] = radixC1[(key >>> 11) & 0x7ff]! + 1
+    radixC2[key >>> 22] = radixC2[key >>> 22]! + 1
+  }
+  let src = radixIdxA
+  let dst = radixIdxB
+  let initialized = false
+  if (!prefixSums(radixC0, n)) {
+    for (let i = 0; i < n; i++) {
+      const b = keys[i]! & 0x7ff
+      const pos = radixC0[b]!
+      radixC0[b] = pos + 1
+      src[pos] = i
+    }
+    initialized = true
+  }
+  if (!prefixSums(radixC1, n)) {
+    if (initialized) {
+      for (let i = 0; i < n; i++) {
+        const idx = src[i]!
+        const b = (keys[idx]! >>> 11) & 0x7ff
+        const pos = radixC1[b]!
+        radixC1[b] = pos + 1
+        dst[pos] = idx
+      }
+      const swap = src
+      src = dst
+      dst = swap
+    } else {
+      for (let i = 0; i < n; i++) {
+        const b = (keys[i]! >>> 11) & 0x7ff
+        const pos = radixC1[b]!
+        radixC1[b] = pos + 1
+        src[pos] = i
+      }
+      initialized = true
+    }
+  }
+  if (!prefixSums(radixC2, n)) {
+    if (initialized) {
+      for (let i = 0; i < n; i++) {
+        const idx = src[i]!
+        const b = keys[idx]! >>> 22
+        const pos = radixC2[b]!
+        radixC2[b] = pos + 1
+        dst[pos] = idx
+      }
+      src = dst
+    } else {
+      for (let i = 0; i < n; i++) {
+        const b = keys[i]! >>> 22
+        const pos = radixC2[b]!
+        radixC2[b] = pos + 1
+        src[pos] = i
+      }
+      initialized = true
+    }
+  }
+  const out: RetrieveMatch[] = []
+  if (initialized) {
+    for (let i = 0; i < n; i++) {
+      const idx = src[i]!
+      out.push({ id: ids[idx]!, score: scores[idx]! })
+    }
+  } else {
+    for (let i = 0; i < n; i++) out.push({ id: ids[i]!, score: scores[i]! })
+  }
+  return out
+}
+
 /** Every row as `{ id, score }`, the highest score first, table order on a tie. */
 export function rankRows(ids: readonly string[], scores: ArrayLike<number>): RetrieveMatch[] {
-  if (scores.length !== ids.length) throw new RangeError(`expected ${ids.length} scores, got ${scores.length}`)
-  // `toSorted` is stable, so rows with equal scores keep table order.
-  return ids.map((id, index) => ({ id, score: scores[index] ?? 0 })).toSorted((a, b) => b.score - a.score)
+  const n = ids.length
+  if (scores.length !== n) throw new RangeError(`expected ${n} scores, got ${scores.length}`)
+  if (n >= RADIX_THRESHOLD && scores instanceof Float32Array) {
+    const ranked = rankFloat32Radix(ids, scores)
+    if (ranked !== undefined) return ranked
+  }
+  const out: RetrieveMatch[] = []
+  for (let i = 0; i < n; i++) out.push({ id: ids[i]!, score: scores[i] ?? 0 })
+  // Array.prototype.sort is stable in ES2019+, so rows with equal scores keep table order.
+  out.sort((a, b) => b.score - a.score)
+  return out
 }
 
 export const retrieveDecode: HeadForwardOp<RetrieveHead>['decode'] = (_head, logits, _n, ids) =>
