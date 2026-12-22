@@ -56,7 +56,7 @@ export type ParitySubject = Pick<Project, 'model' | 'evaluation'> & Partial<Pick
  * comparison requests its own adapter from `gpu`, which may not be this one, and names it in `ParityComparison`.
  */
 export interface WebGpuEntry {
-  readonly gpu: GPU
+  readonly gpu: GpuEntryPoint
   readonly adapter: string
 }
 
@@ -143,15 +143,15 @@ const instances = new Map<string, GPU>()
  * A fresh adapter from `gpu`, and an entry point that hands out that one adapter once and `null` after, so the WGSL
  * side runs on the adapter parity names and never asks one adapter for a second device. It keeps `gpu` referenced.
  */
-async function freshAdapter(gpu: GPU): Promise<{ readonly name: string; readonly entry: GpuEntryPoint }> {
-  let adapter: GPUAdapter | null
+async function freshAdapter(gpu: GpuEntryPoint): Promise<{ readonly name: string; readonly entry: GpuEntryPoint }> {
+  let adapter: object | null
   try {
     adapter = await gpu.requestAdapter()
   } catch (error) {
     throw engineError('PARITY_ADAPTER_MISSING', `requestAdapter failed (${messageOf(error)}): ${installFix}`)
   }
   if (adapter === null) throw engineError('PARITY_ADAPTER_MISSING', `WebGPU found no adapter: ${installFix}`)
-  let unused: GPUAdapter | null = adapter
+  let unused: object | null = adapter
   const entry = {
     gpu,
     async requestAdapter() {

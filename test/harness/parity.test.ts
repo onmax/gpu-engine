@@ -73,7 +73,7 @@ function relabelled(names: readonly (string | null)[]): GPU {
     const real = await gpu().gpu.requestAdapter()
     const name = names[calls++ % names.length] ?? null
     if (real === null || name === null) return real
-    return { info: { vendor: name }, requestDevice: () => real.requestDevice() }
+    return { info: { vendor: name }, requestDevice: () => Reflect.apply(Reflect.get(real, 'requestDevice'), real, []) }
   }
   return Reflect.apply(Object, undefined, [{ requestAdapter }])
 }
