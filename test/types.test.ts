@@ -2,7 +2,7 @@
 // and 11): a fresh `vp pack` writes them, and `tsc` compiles one app against them with `skipLibCheck: false`.
 
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -53,20 +53,32 @@ export async function first(weights: Uint8Array): Promise<RunResult<ModelOutput<
 }
 `
 
-function compile(lib: readonly string[]): { status: number | null; output: string } {
-  const name = `tsconfig.${lib.join('-')}.json`
+/** A Node script that uses the harness entry, as the docs do for `plan`, `train` and the command runners. */
+const script = `import { plan, runParity } from 'gpu-engine/harness'
+import type { CanonicalDefinition, CommandContext, ModelPlan } from 'gpu-engine/harness'
+
+export const sized = (definition: CanonicalDefinition): ModelPlan => plan(definition)
+export const parity = (ctx: CommandContext): Promise<number> => runParity(ctx)
+`
+
+function compile(
+  lib: readonly string[],
+  file = 'app.ts',
+  types: readonly string[] = [],
+): { status: number | null; output: string } {
+  const name = `tsconfig.${file}.${lib.join('-')}.json`
   const config = {
     compilerOptions: {
       target: 'es2023',
       lib,
-      types: [],
+      types,
       module: 'nodenext',
       moduleResolution: 'nodenext',
       strict: true,
       skipLibCheck: false,
       noEmit: true,
     },
-    files: ['app.ts'],
+    files: [file],
   }
   writeFileSync(join(work, name), JSON.stringify(config))
   const result = spawnSync(join(repo, 'node_modules/.bin/tsc'), ['-p', name], { cwd: work, encoding: 'utf8' })
@@ -87,6 +99,11 @@ beforeAll(() => {
   )
   writeFileSync(join(work, 'package.json'), JSON.stringify({ name: 'app', private: true, type: 'module' }))
   writeFileSync(join(work, 'app.ts'), app)
+  writeFileSync(join(work, 'script.ts'), script)
+  // The harness declarations import valibot and name Node types, as an installed consumer resolves them.
+  mkdirSync(join(work, 'node_modules/@types'))
+  symlinkSync(join(repo, 'node_modules/valibot'), join(work, 'node_modules/valibot'))
+  symlinkSync(join(repo, 'node_modules/@types/node'), join(work, 'node_modules/@types/node'))
 }, 120_000)
 
 afterAll(() => {
@@ -102,6 +119,12 @@ describe('the public declarations', () => {
 
   it('typecheck in a strict app with DOM libs', () => {
     const { status, output } = compile(['es2023', 'dom'])
+    expect(output).toBe('')
+    expect(status).toBe(0)
+  }, 60_000)
+
+  it('typecheck the harness entry in a strict Node script: Node types, no WebGPU or DOM type', () => {
+    const { status, output } = compile(['es2023'], 'script.ts', ['node'])
     expect(output).toBe('')
     expect(status).toBe(0)
   }, 60_000)

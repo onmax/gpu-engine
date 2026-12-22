@@ -104,7 +104,7 @@ function infoName(info: Partial<GPUAdapterInfo> | undefined | null): string {
 }
 
 /** The name of an adapter, from `adapter.info`. */
-export function adapterName(adapter: GPUAdapter): string {
+export function adapterName(adapter: { readonly info?: Partial<GPUAdapterInfo> | null }): string {
   return infoName(adapter.info)
 }
 
