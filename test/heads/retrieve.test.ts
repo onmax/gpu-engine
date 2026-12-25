@@ -328,4 +328,17 @@ describe('training a retrieve head', () => {
     const expectedNan = rowIds.map((id, i) => ({ id, score: withNan[i]! })).toSorted((a, b) => b.score - a.score)
     expect(rankRows(rowIds, withNan)).toEqual(expectedNan)
   })
+
+  it('fills every entry of the ranking, on both sides of the radix sort threshold and when all rows tie', () => {
+    for (const rows of [1, 63, 64, 65, 5000]) {
+      const rowIds = Array.from({ length: rows }, (_, row) => `row-${row}`)
+      for (const scores of [new Float32Array(rows).fill(2), Float32Array.from(rowIds, (_, row) => (row * 7) % 13)]) {
+        const expected = rowIds
+          .map((id, row) => ({ id, score: scores[row] ?? 0 }))
+          .toSorted((a, b) => b.score - a.score)
+        // Strict equality tells an entry that was never written from one that is there.
+        expect(rankRows(rowIds, scores)).toStrictEqual(expected)
+      }
+    }
+  })
 })

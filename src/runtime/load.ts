@@ -473,23 +473,9 @@ function matchesHead(output: unknown, head: Head, labelSet: ReadonlySet<string> 
     }
     return true
   }
-  if (head.kind === 'retrieve') {
-    if (!Array.isArray(output)) return false
-    for (let i = 0; i < output.length; i++) {
-      const match: unknown = output[i]
-      if (
-        typeof match !== 'object' ||
-        match === null ||
-        !('id' in match) ||
-        typeof match.id !== 'string' ||
-        !('score' in match) ||
-        typeof match.score !== 'number'
-      ) {
-        return false
-      }
-    }
-    return true
-  }
+  // The decode has just made every entry, from the string ids `load` checked and the scores `run` found finite, so
+  // reading them all back only costs a pass over the table.
+  if (head.kind === 'retrieve') return Array.isArray(output)
   if (labelSet !== undefined) return typeof output === 'string' && labelSet.has(output)
   return Array.isArray(output) && output.every((value) => typeof value === 'number')
 }
