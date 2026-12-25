@@ -509,7 +509,24 @@ export interface AvailabilityOptions {
   readonly device?: GpuDevice
 }
 
+/** Options of one `run` on a retrieve model. */
+export interface RunOptions {
+  /**
+   * How many entries of the ranking to return, from the best: a positive integer. Above the row count it returns every
+   * row. Every row is still scored. Anything else is `RUN_INPUT_INVALID`, and so is a limit on another head.
+   */
+  readonly limit?: number | undefined
+}
+
 export interface Model<D extends ModelDefinition = ModelDefinition, Id extends string = string> {
+  /**
+   * With `limit`, the first entries of the ranking `run(input)` returns. Only for a retrieve head, or a model whose
+   * definition is not known.
+   */
+  run(
+    input: ModelInput,
+    options?: [Extract<D['head'], RetrieveHead>] extends [never] ? never : RunOptions,
+  ): Promise<RunResult<ModelOutput<D, Id>>>
   /** Runs may overlap: each gets the result it gets alone. On WebGPU they are submitted in call order. */
   run(input: ModelInput): Promise<RunResult<ModelOutput<D, Id>>>
   inspect(): Inspection

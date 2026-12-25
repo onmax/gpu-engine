@@ -101,6 +101,9 @@ describe.skipIf(!rig)(`retrieve WGSL on ${rig?.adapter ?? 'no adapter'}`, () => 
         largest = Math.max(largest, maxDifference(gpuRaw.logits, cpuRaw.logits))
         const [, cpuRanking] = await cpu.run(input)
         const [, gpuRanking] = await webgpu.run(input)
+        for (const limit of [1, 10, 99, 101]) {
+          expect(await webgpu.run(input, { limit })).toEqual([undefined, gpuRanking?.slice(0, limit)])
+        }
         // Rows whose scores differ by less than the tolerance may swap; the top score must match.
         expect(gpuRanking?.[0]?.score).toBeCloseTo(cpuRanking?.[0]?.score ?? Number.NaN, 3)
         const gpuOrder = gpuRanking?.map((match) => cpuRaw.logits[table.findIndex((row) => row.id === match.id)] ?? 0)

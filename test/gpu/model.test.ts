@@ -14,7 +14,7 @@ import { AUTO_WEBGPU_MIN_MACS, chooseBackend } from '../../src/runtime/auto.ts'
 import { thresholdFor } from '../../src/runtime/adapter.ts'
 import { loadModel, runLogits } from '../../src/runtime/load.ts'
 import { MAX_RUNS_IN_FLIGHT } from '../../src/runtime/program.ts'
-import { createWebGpuBackend } from '../../src/runtime/webgpu.ts'
+import { createWebGpuBackend, createWebGpuBackendOn } from '../../src/runtime/webgpu.ts'
 import type { DenseLayer, Model, ModelInput } from '../../src/types.ts'
 import { testRandom } from '../helpers/gradcheck.ts'
 import { gpuRig } from '../helpers/gpu-rig.ts'
@@ -307,6 +307,19 @@ describe.skipIf(!rig)(`whole tag model on WebGPU, ${rig?.adapter ?? 'no adapter'
       expect(data).toBeUndefined()
       expect(lostError).toMatchObject({ code: 'RUN_GPU_FAILED', message: expect.stringContaining('was lost') })
     }
+  })
+
+  it('settles with RUN_GPU_FAILED when the device is lost while the pipelines compile', async () => {
+    const adapter = await gpu.requestAdapter()
+    if (!adapter) throw new Error('no adapter')
+    const device = await adapter.requestDevice()
+    const loading = createWebGpuBackendOn(device, modelPlan, weights)
+    device.destroy()
+    await device.lost
+    // A compile that settles before the loss is known still opens a backend, and then its first run fails.
+    const [loadError, backend] = await loading
+    const [error] = loadError ? [loadError] : await backend.run(featurize(modelPlan.definition.input, 'one two'))
+    expect(error).toMatchObject({ code: 'RUN_GPU_FAILED' })
   })
 
   it("runs on the caller's device with the CPU result, and leaves it open after destroy", async () => {

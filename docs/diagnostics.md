@@ -136,9 +136,9 @@ Fix: Retry with `backend: 'cpu'`, and run `gpu-engine parity` to check the WGSL 
 
 ### RUN_INPUT_INVALID
 
-Why: The input is not a string or a `{ text, flags }` object, or a flag list does not have one entry per token.
+Why: The input is not a string or a `{ text, flags }` object, a flag list does not have one entry per token, or `limit` is not a positive integer or was passed to a model without a `retrieve` head.
 
-Fix: Pass a string, or `{ text, flags }` where each flag array has one boolean per token of `text`.
+Fix: Pass a string, or `{ text, flags }` where each flag array has one boolean per token of `text`. Pass `limit` as a positive integer, and only to a `retrieve` model.
 
 ### RUN_OUTPUT_NONFINITE
 

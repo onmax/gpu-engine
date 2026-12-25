@@ -5,6 +5,7 @@
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vite-plus/test'
+import type { WgslPass } from '../../src/kit/ops.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { createProgram, MAX_RUNS_IN_FLIGHT, type Program, type ProgramOptions } from '../../src/runtime/program.ts'
 import type { EncodedTable } from '../../src/runtime/table.ts'
@@ -59,7 +60,7 @@ function fakeDevice(fail: Failures, holdMaps = false) {
     createPipelineLayout: () => ({}),
     createBindGroup: () => ({}),
     createShaderModule: () => ({ getCompilationInfo: () => Promise.resolve({ messages: [] }) }),
-    createComputePipeline: () => ({}),
+    createComputePipelineAsync: () => Promise.resolve({}),
     pushErrorScope: (filter: string) => {
       counts.pushes += 1
       scopes.push(filter)
@@ -165,6 +166,89 @@ const failures: readonly [keyof Failures, string][] = [
   ['pop', 'run failed while popping the validation scope: pop failed'],
   ['map', 'map failed'],
 ]
+
+type Outcome = () => Promise<object>
+
+/** Compiles one pass per entry on the fake device; `pipelines` settles each pass's pipeline by its label. */
+function compile(pipelines: Record<string, Outcome>, wgslErrors: readonly string[] = []) {
+  const fake = fakeDevice({})
+  const device = {
+    ...fake.device,
+    createShaderModule: ({ label }: { label: string }) => {
+      if (label === 'throws') throw new Error('module refused')
+      const messages = wgslErrors.includes(label)
+        ? [{ type: 'error', lineNum: 1, linePos: 2, message: 'bad WGSL' }]
+        : []
+      return { getCompilationInfo: () => Promise.resolve({ messages }) }
+    },
+    createComputePipelineAsync: ({ label }: { label: string }) => pipelines[label]?.(),
+  }
+  const passes: WgslPass[] = Object.keys(pipelines).map((label) => ({ label, code: '', dispatch: () => [1, 1, 1] }))
+  const options: ProgramOptions = {
+    weights: new Float32Array(4),
+    ops: [passes],
+    inputLength: 4,
+    scratchLength: 4,
+    maxOutputLength: 4,
+  }
+  const program: Promise<Program> = Reflect.apply(createProgram, undefined, [device, options])
+  return { ...fake, program }
+}
+
+const compiled: Outcome = () => Promise.resolve({})
+const refused =
+  (message: string, reason: string, delay = 0): Outcome =>
+  async () => {
+    await new Promise((resolve) => setTimeout(resolve, delay))
+    throw Object.assign(new Error(message), { reason })
+  }
+
+describe('a program compile', () => {
+  it('pops every scope before it awaits the pipelines', async () => {
+    let compiling = true
+    const slow = new Promise<object>((resolve) => setTimeout(() => resolve({}), 5)).finally(() => (compiling = false))
+    const { program, scopes, counts } = compile({ first: compiled, slow: () => slow })
+    expect(scopes).toEqual([])
+    expect(counts).toMatchObject({ pushes: 2, pops: 2 })
+    expect(compiling).toBe(true)
+    await (await program).destroy()
+    expect(compiling).toBe(false)
+  })
+
+  it('reports the first failing pass in plan order, whichever fails first, and frees every buffer', async () => {
+    const { program, buffers } = compile({
+      good: compiled,
+      slow: refused('slow failure', 'validation', 20),
+      fast: refused('fast failure', 'internal'),
+    })
+    await expect(program).rejects.toThrow("pipeline 'slow' failed validation: slow failure")
+    expect(buffers).toHaveLength(6)
+    expect(buffers.every((buffer) => buffer.destroyed)).toBe(true)
+  })
+
+  it('names an internal pipeline failure and one without a reason', async () => {
+    await expect(compile({ pass: refused('driver bug', 'internal') }).program).rejects.toThrow(
+      "pipeline 'pass' failed internal: driver bug",
+    )
+    await expect(compile({ pass: () => Promise.reject(new TypeError('not a layout')) }).program).rejects.toThrow(
+      "pipeline 'pass' failed: not a layout",
+    )
+  })
+
+  it('reports the WGSL error of a pass whose pipeline also fails', async () => {
+    const { program } = compile({ pass: refused('invalid module', 'validation') }, ['pass'])
+    await expect(program).rejects.toThrow("WGSL compile failed in 'pass': 1:2 bad WGSL")
+  })
+
+  it('frees the buffers and pops its scopes when a module throws while other pipelines still compile', async () => {
+    const { program, buffers, scopes } = compile({ failing: refused('late', 'validation'), throws: compiled })
+    await expect(program).rejects.toThrow('module refused')
+    expect(scopes).toEqual([])
+    expect(buffers.every((buffer) => buffer.destroyed)).toBe(true)
+    // The pass that fails after the load has settled must not become an unhandled rejection.
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  })
+})
 
 describe('a program run', () => {
   it('reuses one readback across successful runs and frees it on destruction', async () => {
