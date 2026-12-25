@@ -46,6 +46,7 @@ export type {
   RetrieveHead,
   RetrieveMatch,
   RunError,
+  RunOptions,
   RunResult,
   SealedSet,
   SetKind,

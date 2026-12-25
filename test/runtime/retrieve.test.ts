@@ -4,9 +4,10 @@ import { loadModel } from '../../src/index.ts'
 import { featurize } from '../../src/kit/featurize.ts'
 import { forward } from '../../src/kit/forward.ts'
 import { plan } from '../../src/kit/plan.ts'
+import { encode, toWeightsFile } from '../../src/kit/weights.ts'
 import { runLogits } from '../../src/runtime/load.ts'
 import { encodeTable } from '../../src/runtime/table.ts'
-import type { Model, TableRow } from '../../src/types.ts'
+import type { Model, ModelDefinition, RunResult, TableRow } from '../../src/types.ts'
 import { retrieveModel } from '../helpers/retrieve-task.ts'
 import { seededWeights, tagModel } from './model.ts'
 
@@ -24,6 +25,129 @@ async function loadUnchecked(file: Uint8Array, options: unknown): Promise<Model>
   const model: Model = await Reflect.apply(loadModel, undefined, [file, options])
   return model
 }
+
+/** `run` with a second argument the types forbid. */
+async function runUnchecked(model: Model, input: string, options: unknown): Promise<RunResult<unknown>> {
+  const result: RunResult<unknown> = await Reflect.apply(Reflect.get(model, 'run'), undefined, [input, options])
+  return result
+}
+
+describe('run with a limit', () => {
+  const words = ['open', 'save', 'file', 'dark', 'mode', 'tab', 'zoom', 'print']
+  const many: TableRow[] = Array.from({ length: 1500 }, (_, row) => ({
+    id: `row-${row}`,
+    // Texts repeat, so many rows tie.
+    text: `${words[row % 8]} ${words[(row >> 3) % 8]} ${words[(row >> 6) % 8]}`,
+  }))
+
+  it('returns the first entries of the ranking without a limit, and every row above the row count', async () => {
+    for (const rows of [table, many.slice(0, 100), many]) {
+      const model = await loadModel(bytes, { backend: 'cpu', definition: retrieveModel, table: rows })
+      for (const input of ['open my file', '', 'dark mode']) {
+        const [error, full] = await model.run(input)
+        if (error) throw new Error(error.code)
+        expect(full).toHaveLength(rows.length)
+        for (const limit of [1, 3, 10, rows.length - 1, rows.length, rows.length + 1]) {
+          expect(await model.run(input, { limit })).toEqual([undefined, full.slice(0, limit)])
+        }
+      }
+    }
+  })
+
+  it('gives 100 overlapping runs, each with its own limit, the result each gets alone', async () => {
+    const model = await loadModel(bytes, { backend: 'cpu', definition: retrieveModel, table: many })
+    const runs = Array.from({ length: 100 }, (_, k) => ({ input: `${words[k % 8]} ${words[k % 5]}`, limit: 1 + k * 7 }))
+    const together = await Promise.all(runs.map(({ input, limit }) => model.run(input, { limit })))
+    for (const [k, { input, limit }] of runs.entries()) {
+      expect(together[k]).toEqual([undefined, (await model.run(input))[1]?.slice(0, limit)])
+    }
+  })
+
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '3', null, true, 3n, [3]])(
+    'returns RUN_INPUT_INVALID for the limit %s and never throws',
+    async (limit) => {
+      const model = await loadModel(bytes, { backend: 'cpu', table })
+      const [error, data] = await runUnchecked(model, 'open', { limit })
+      expect(data).toBeUndefined()
+      expect(error?.code).toBe('RUN_INPUT_INVALID')
+      expect(error?.message).toMatch(/^limit is .+, expected a positive integer$/u)
+    },
+  )
+
+  it('returns the error of an options object whose limit cannot be read', async () => {
+    const model = await loadModel(bytes, { backend: 'cpu', table })
+    const options = {
+      get limit() {
+        throw new Error('unreadable')
+      },
+    }
+    expect((await runUnchecked(model, 'open', options))[0]?.code).toBe('RUN_FAILED')
+  })
+
+  it('ranks every row without a limit: an undefined one, no key, or the index `map` passes', async () => {
+    const model = await loadModel(bytes, { backend: 'cpu', definition: retrieveModel, table })
+    const full = await model.run('open')
+    for (const options of [undefined, {}, { limit: undefined }, null, 1]) {
+      expect(await runUnchecked(model, 'open', options)).toEqual(full)
+    }
+  })
+
+  it('returns RUN_INPUT_INVALID for a limit on a tag and a pooled head', async () => {
+    const pooled = seededWeights({ ...tagModel, head: { kind: 'pooled', labels: ['a', 'b'] } }, 2)
+    for (const [kind, file] of [
+      ['tag', seededWeights(tagModel, 2).bytes],
+      ['pooled', pooled.bytes],
+    ] as const) {
+      const model = await loadModel(file, { backend: 'cpu' })
+      const [error] = await model.run('3 kg', { limit: 1 })
+      expect(error?.code).toBe('RUN_INPUT_INVALID')
+      expect(error?.message).toContain(`a ${kind} head`)
+      expect((await model.run('3 kg', { limit: undefined }))[0]).toBeUndefined()
+    }
+  })
+
+  it('keeps the load error and RUN_MODEL_DESTROYED ahead of a bad limit', async () => {
+    const failed = await loadModel(bytes, { backend: 'cpu' })
+    expect((await failed.run('open', { limit: 0 }))[0]?.code).toBe('RUN_TABLE_MISSING')
+    const model = await loadModel(bytes, { backend: 'cpu', table })
+    await model.destroy()
+    expect((await model.run('open', { limit: 0 }))[0]?.code).toBe('RUN_MODEL_DESTROYED')
+  })
+
+  it('returns RUN_OUTPUT_NONFINITE when only a row the limit leaves out has a score that is not finite', async () => {
+    // One weight for each channel: 'low' rows score -Infinity, which would rank last.
+    const definition = {
+      name: 'overflow',
+      input: { kind: 'tokens', max: 4, rows: [{ kind: 'hash', buckets: 64, k: 1 }] },
+      net: [{ kind: 'embed', size: 1 }],
+      head: { kind: 'retrieve', size: 1 },
+      budgets: { brotliBytes: 5_000, macsPerToken: 100 },
+    } as const satisfies ModelDefinition
+    const overflow = plan(definition)
+    const values = new Float32Array(overflow.size)
+    const [embed, head] = overflow.ops
+    const row = (text: string) => featurize(definition.input, text).rows[0] ?? -1
+    expect(new Set(['query', 'high', 'low'].map(row)).size).toBe(3)
+    const at = embed?.tensors[0]?.offset ?? 0
+    values[at + row('query')] = 1e20
+    values[at + row('high')] = 1
+    values[at + row('low')] = -1e20
+    values[head?.tensors[0]?.offset ?? 0] = 1
+    const model = await loadModel(encode(toWeightsFile(overflow, values)), {
+      backend: 'cpu',
+      definition,
+      table: [
+        { id: 'high', text: 'high' },
+        { id: 'low', text: 'low' },
+      ],
+    })
+    const [, raw] = await runLogits(model, 'query')
+    expect([...(raw?.logits ?? [])].map(Number.isFinite)).toEqual([true, false])
+    const [error, data] = await model.run('query', { limit: 1 })
+    expect(data).toBeUndefined()
+    expect(error?.code).toBe('RUN_OUTPUT_NONFINITE')
+  })
+})
 
 describe('loadModel with a retrieve head', () => {
   it.each([

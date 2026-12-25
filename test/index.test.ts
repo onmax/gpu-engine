@@ -9,6 +9,7 @@ import type {
   RetrieveMatch,
   RunCode,
   RunError,
+  RunOptions,
   RunResult,
 } from '../src/index.ts'
 import {
@@ -217,6 +218,49 @@ describe('loadModel', () => {
     expectTypeOf<Awaited<ReturnType<Awaited<ReturnType<typeof loose>>['run']>>>().toEqualTypeOf<
       RunResult<RetrieveMatch[]>
     >()
+  })
+})
+
+const lookupModel = defineModel({ ...tagModel, name: 'lookup', head: { kind: 'retrieve', size: 8 } })
+const valuesModel = defineModel({ ...tagModel, name: 'values', head: { kind: 'pooled', outputs: 2 } })
+type Lookup = Model<typeof lookupModel, 'open'>
+
+/** Calls the types allow and forbid. Never run: only typechecked. */
+async function limitedCalls(lookup: Lookup, untyped: Model, options?: RunOptions) {
+  expectTypeOf(await lookup.run('x', { limit: 3 })).toEqualTypeOf<RunResult<RetrieveMatch<'open'>[]>>()
+  expectTypeOf(await lookup.run('x', options)).toEqualTypeOf<RunResult<RetrieveMatch<'open'>[]>>()
+  expectTypeOf(await untyped.run('x', { limit: 3 })).toEqualTypeOf(await untyped.run('x'))
+  // @ts-expect-error a limit is a number
+  await lookup.run('x', { limit: '3' })
+  // @ts-expect-error the options are an object
+  await lookup.run('x', 3)
+}
+
+async function forbiddenCalls(tag: Model<typeof tagModel>, values: Model<typeof valuesModel>) {
+  // @ts-expect-error a tag head has no ranking to limit
+  await tag.run('x', { limit: 3 })
+  // @ts-expect-error a pooled head has no ranking to limit
+  await values.run('x', { limit: 3 })
+}
+
+/** A caller that is generic over the definition, where the options type is not resolved yet. */
+async function runAny<D extends ModelDefinition>(model: Model<D>) {
+  const [error, output] = await model.run('x')
+  return error === undefined ? output : undefined
+}
+
+describe('Model.run with a limit', () => {
+  it('takes `{ limit }` on a retrieve model and on a model of no known definition, and on no other', () => {
+    expectTypeOf(limitedCalls).toBeFunction()
+    expectTypeOf(forbiddenCalls).toBeFunction()
+  })
+
+  it('keeps existing callers: generic code, a mock with one parameter, a run passed to `map`', () => {
+    expectTypeOf(runAny).toBeFunction()
+    const mock: Pick<Lookup, 'run'> = { run: async (_input: ModelInput) => [undefined, []] }
+    expectTypeOf(mock.run).toBeCallableWith('x')
+    expectTypeOf<Model<typeof tagModel>['run']>().toExtend<(input: string, index: number) => Promise<unknown>>()
+    expectTypeOf<Lookup['run']>().toExtend<(input: string, index: number) => Promise<unknown>>()
   })
 })
 

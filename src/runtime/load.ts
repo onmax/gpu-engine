@@ -4,7 +4,7 @@
 // tail op with the row vectors after the weights.
 
 import { diagnostic, engineError, GpuEngineError, isRunCode } from '../load-errors.ts'
-import { pooledDecode, retrieveDecode, scoreRows, tagDecode } from '../heads/cpu.ts'
+import { pooledDecode, retrieveDecode, scoreRows, tableIds, tagDecode, topRows } from '../heads/cpu.ts'
 import { featurize } from '../kit/featurize.ts'
 import { createForwardScratch, type ForwardScratch } from '../kit/forward.ts'
 import { definitionHash, kindOf, plan as planOf } from '../kit/plan.ts'
@@ -409,6 +409,7 @@ function decodeHead(
   logits: Float32Array,
   count: number,
   ids: readonly string[] | undefined,
+  limit: number | undefined,
 ): HeadOutput<Head> {
   switch (head.kind) {
     case 'tag':
@@ -416,7 +417,7 @@ function decodeHead(
     case 'pooled':
       return pooledDecode(head, logits, count)
     case 'retrieve':
-      return retrieveDecode(head, logits, count, ids)
+      return limit === undefined ? retrieveDecode(head, logits, count, ids) : topRows(tableIds(ids), logits, limit)
     default:
       throw new Error(`no decode for head kind '${kindOf(head)}'`)
   }
@@ -453,6 +454,26 @@ function matchesHead(output: unknown, head: Head, labelSet: ReadonlySet<string> 
   return Array.isArray(output) && output.every((value) => typeof value === 'number')
 }
 
+/**
+ * The `limit` of a run's second argument, `undefined` without one. A second argument that is not an object is the index
+ * of `inputs.map(model.run)`, which has always been ignored.
+ */
+function limitOf(options: unknown, head: Head): number | undefined {
+  if (typeof options !== 'object' || options === null || !('limit' in options)) return undefined
+  const { limit } = options
+  if (limit === undefined) return undefined
+  if (head.kind !== 'retrieve') {
+    throw engineError('RUN_INPUT_INVALID', `limit was passed to a ${head.kind} head, which has no ranking to limit`)
+  }
+  if (typeof limit !== 'number') {
+    throw engineError('RUN_INPUT_INVALID', `limit is ${describe(limit)}, expected a positive integer`)
+  }
+  if (!Number.isInteger(limit) || limit < 1) {
+    throw engineError('RUN_INPUT_INVALID', `limit is ${limit}, expected a positive integer`)
+  }
+  return limit
+}
+
 function firstNonFinite(values: Float32Array, length: number): number {
   for (let i = 0; i < length; i++) {
     if (!Number.isFinite(values[i])) return i
@@ -481,10 +502,16 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
   const isOutput = (output: HeadOutput<Head>): output is ModelOutput<D, Id> =>
     state.ok && matchesHead(output, state.plan.definition.head, state.labelSet)
   const model: Model<D, Id> = {
-    async run(input) {
+    async run(input: ModelInput, runOptions?: unknown) {
       if (destroyed.has(model)) return [destroyedError(), undefined]
       if (!state.ok) return [state.error, undefined]
       const { head } = state.plan.definition
+      let limit: number | undefined
+      try {
+        limit = limitOf(runOptions, head)
+      } catch (caught) {
+        return [toRunError(caught), undefined]
+      }
       let logits: Float32Array
       let count: number
       let logitsLength: number
@@ -518,7 +545,7 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
         ]
       }
       try {
-        const output = decodeHead(head, logits, count, state.table?.ids)
+        const output = decodeHead(head, logits, count, state.table?.ids, limit)
         if (isOutput(output)) return [undefined, output]
         return [diagnostic('RUN_FAILED', `the ${head.kind} head decoded to a value outside its labels`), undefined]
       } catch (caught) {

@@ -282,7 +282,8 @@ function prefixSums(counts: Uint32Array, total: number): boolean {
   return false
 }
 
-function rankFloat32Radix(ids: readonly string[], scores: Float32Array): RetrieveMatch[] | undefined {
+/** The first `limit` rows of the ranking, by a stable radix sort of all of them. `undefined` when a score is NaN. */
+function rankFloat32Radix(ids: readonly string[], scores: Float32Array, limit: number): RetrieveMatch[] | undefined {
   const n = ids.length
   if (radixKeys.length < n) {
     radixKeys = new Uint32Array(n)
@@ -360,12 +361,12 @@ function rankFloat32Radix(ids: readonly string[], scores: Float32Array): Retriev
   }
   const out: RetrieveMatch[] = []
   if (initialized) {
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < limit; i++) {
       const idx = src[i]!
       out.push({ id: ids[idx]!, score: scores[idx]! })
     }
   } else {
-    for (let i = 0; i < n; i++) out.push({ id: ids[i]!, score: scores[i]! })
+    for (let i = 0; i < limit; i++) out.push({ id: ids[i]!, score: scores[i]! })
   }
   return out
 }
@@ -375,7 +376,7 @@ export function rankRows(ids: readonly string[], scores: ArrayLike<number>): Ret
   const n = ids.length
   if (scores.length !== n) throw new RangeError(`expected ${n} scores, got ${scores.length}`)
   if (n >= RADIX_THRESHOLD && scores instanceof Float32Array) {
-    const ranked = rankFloat32Radix(ids, scores)
+    const ranked = rankFloat32Radix(ids, scores, n)
     if (ranked !== undefined) return ranked
   }
   const out: RetrieveMatch[] = []
@@ -383,6 +384,97 @@ export function rankRows(ids: readonly string[], scores: ArrayLike<number>): Ret
   // Array.prototype.sort is stable in ES2019+, so rows with equal scores keep table order.
   out.sort((a, b) => b.score - a.score)
   return out
+}
+
+/**
+ * The first `limit` rows of the ranking, by one pass over the scores. The heap keeps the best rows seen, the worst of
+ * them at the root, in arrays of `limit` numbers. `undefined` once more than `replacements` rows entered a full heap,
+ * as when the scores rise in table order and nearly every row does.
+ */
+function topRowsHeap(
+  ids: readonly string[],
+  scores: Float32Array,
+  limit: number,
+  replacements: number,
+): RetrieveMatch[] | undefined {
+  const rows = new Uint32Array(limit)
+  const values = new Float32Array(limit)
+  /** Puts a row in the heap of `size` at `at`, below every child that ranks lower: a lower score, or a later row. */
+  const sink = (at: number, row: number, value: number, size: number): void => {
+    let hole = at
+    for (;;) {
+      let child = hole * 2 + 1
+      if (child >= size) break
+      let low = values[child]!
+      const right = child + 1
+      if (right < size) {
+        const other = values[right]!
+        if (other < low || (other === low && rows[right]! > rows[child]!)) {
+          child = right
+          low = other
+        }
+      }
+      if (value < low || (value === low && row > rows[child]!)) break
+      rows[hole] = rows[child]!
+      values[hole] = low
+      hole = child
+    }
+    rows[hole] = row
+    values[hole] = value
+  }
+  for (let i = 0; i < limit; i++) {
+    rows[i] = i
+    values[i] = scores[i]!
+  }
+  for (let i = (limit >> 1) - 1; i >= 0; i--) sink(i, rows[i]!, values[i]!, limit)
+  let lowest = values[0]!
+  let left = replacements
+  for (let i = limit; i < scores.length; i++) {
+    const score = scores[i]!
+    // An equal score ranks below every kept row, since the row comes later in the table.
+    if (score > lowest) {
+      if (left-- === 0) return undefined
+      sink(0, i, score, limit)
+      lowest = values[0]!
+    }
+  }
+  // Take the worst row out until none is left: the ranking from its end to its start.
+  const order = new Uint32Array(limit)
+  for (let size = limit - 1; size >= 0; size--) {
+    order[size] = rows[0]!
+    sink(0, rows[size]!, values[size]!, size)
+  }
+  const out: RetrieveMatch[] = []
+  for (let i = 0; i < limit; i++) out.push({ id: ids[order[i]!]!, score: scores[order[i]!]! })
+  return out
+}
+
+// When the heap runs, measured against the full ranking on random, rising, falling and tied scores (Node 24, arm64).
+/** Up to this many table rows it beats the radix sort in any order, for a limit up to `SMALL_LIMIT` and half the rows. */
+const SMALL_TABLE = 1024
+const SMALL_LIMIT = 64
+/** On a larger table it runs when it keeps at most one row in this many, */
+const HEAP_SHARE = 64
+/** and gives way to the radix sort once one row in this many has replaced a kept one. */
+const HEAP_REPLACED = 12
+
+/**
+ * The first `limit` rows of `rankRows(ids, scores)`, every row when `limit` is above their count. It makes `limit`
+ * objects, except on a table too small for the radix sort. No score may be NaN: `run` returns `RUN_OUTPUT_NONFINITE`
+ * before this.
+ */
+export function topRows(ids: readonly string[], scores: Float32Array, limit: number): RetrieveMatch[] {
+  const n = ids.length
+  if (limit >= n) return rankRows(ids, scores)
+  if (scores.length !== n) throw new RangeError(`expected ${n} scores, got ${scores.length}`)
+  let top: RetrieveMatch[] | undefined
+  if (n <= SMALL_TABLE) {
+    if (limit <= SMALL_LIMIT && limit * 2 <= n) top = topRowsHeap(ids, scores, limit, n)
+  } else if (limit * HEAP_SHARE <= n) {
+    top = topRowsHeap(ids, scores, limit, Math.floor(n / HEAP_REPLACED))
+  }
+  if (top === undefined && n >= RADIX_THRESHOLD) top = rankFloat32Radix(ids, scores, limit)
+  return top ?? rankRows(ids, scores).slice(0, limit)
 }
 
 export const retrieveDecode: HeadForwardOp<RetrieveHead>['decode'] = (_head, logits, _n, ids) =>

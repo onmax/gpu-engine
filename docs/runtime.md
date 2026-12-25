@@ -39,6 +39,7 @@ A model that fails to load still resolves: every `run` returns the load error an
 - `input` is a string or `{ text, flags }`, where `flags` maps each declared `features.flag({ name })` to one boolean per token of `tokenize(text)`. An input of any other shape, an undeclared flag or a flag list of the wrong length is `RUN_INPUT_INVALID`.
 - Empty text runs and gives an empty result. Text longer than `input.max` tokens runs on its first `max` tokens; the tokens after them get no output.
 - `tag` head: one label per kept token. `pooled` head: the label (class form) or the numbers (values form). `retrieve` head: one `{ id, score }` per table row, the highest score first, table order on a tie.
+- `run(input, { limit: 10 })`, `retrieve` heads only, returns the first 10 entries of that same ranking, or every row when the table has fewer. Pass it when you read only the top few of a large table: the run still scores every row, but builds `limit` result objects instead of one per row. `limit` is a positive integer; any other value, or any `limit` on another head, is `RUN_INPUT_INVALID`. A non-finite score anywhere in the table is still `RUN_OUTPUT_NONFINITE`.
 - Runs may overlap: `Promise.all(inputs.map((input) => model.run(input)))` gives each input the result it gets alone. On WebGPU the runs share the model's buffers, so they go one at a time, in call order.
 - The decode step is yours: turn this output into your result in plain code. A model package's `src/decode.ts` holds it, and its `src/index.ts` wraps `loadModel` and the decode into `load({ backend, gpu?, device? })` with `run(text)`.
 
@@ -51,7 +52,7 @@ An error is a diagnostic: `{ code, message, why, fix }`. Its type is `RunError`,
 | `WEIGHTS_DEFINITION_MISMATCH` | The file does not match its own definition or the `definition` option       |
 | `RUN_BACKEND_UNAVAILABLE`     | No or an unknown `backend`, or `'webgpu'` without an entry point or adapter |
 | `RUN_GPU_FAILED`              | A device or pipeline failed at load, a validation error, a lost device      |
-| `RUN_INPUT_INVALID`           | The input or its flags have the wrong shape                                 |
+| `RUN_INPUT_INVALID`           | The input, its flags or `limit` is not valid for the model                  |
 | `RUN_TABLE_MISSING`           | A `retrieve` model without a valid `table`                                  |
 | `RUN_MODEL_DESTROYED`         | A `run` called after `destroy()`                                            |
 | `RUN_OUTPUT_NONFINITE`        | A logit or a retrieve score is not finite, so the head does not decode it   |
@@ -61,7 +62,7 @@ An error is a diagnostic: `{ code, message, why, fix }`. Its type is `RunError`,
 
 ## Types
 
-`gpu-engine` exports the types a model file, an eval file and an app use, by name: the definition and builder types, the eval types (`EvalDefinition`, `EvalInput`, `Example`, `TrainOptions`, ...) and the runtime types (`LoadOptions`, `Model`, `ModelInput`, `ModelOutput`, `RunResult`, `RunError`, `RunCode`, `Inspection`, `GpuEntryPoint`, `GpuDevice`, ...). The plan, weights file, training and harness file types (`ModelPlan`, `WeightsFile`, `Project`, `TriesRow`, `Report`, `ParityFile`, ...) come from `gpu-engine/harness`.
+`gpu-engine` exports the types a model file, an eval file and an app use, by name: the definition and builder types, the eval types (`EvalDefinition`, `EvalInput`, `Example`, `TrainOptions`, ...) and the runtime types (`LoadOptions`, `Model`, `ModelInput`, `ModelOutput`, `RunOptions`, `RunResult`, `RunError`, `RunCode`, `Inspection`, `GpuEntryPoint`, `GpuDevice`, ...). The plan, weights file, training and harness file types (`ModelPlan`, `WeightsFile`, `Project`, `TriesRow`, `Report`, `ParityFile`, ...) come from `gpu-engine/harness`.
 
 `GpuEntryPoint` is `{ requestAdapter(): Promise<object | null> }`, the one method the runtime calls on `navigator.gpu` or the `webgpu` package's `create([])`. `GpuDevice` is `{ queue: object; lost: Promise<object> }`, which every `GPUDevice` has. The declarations name no WebGPU or DOM type, so an app compiled with `lib: ["es2023"]`, no `@webgpu/types` and `skipLibCheck: false` typechecks against them.
 
