@@ -5,6 +5,7 @@ import { planOp, testRandom } from '../helpers/gradcheck.ts'
 import { gpuRig } from '../helpers/gpu-rig.ts'
 
 const rig = await gpuRig()
+const pass = (label: string, code: string) => ({ label, code, dispatch: () => [1, 1, 1] as const })
 
 describe.skipIf(!rig)('program', () => {
   it('rejects a WGSL compile error with the pass label', async () => {
@@ -12,6 +13,26 @@ describe.skipIf(!rig)('program', () => {
     await expect(
       createProgram(rig!.device, { weights: new Float32Array(4), ops: [passes], inputLength: 4, scratchLength: 4 }),
     ).rejects.toThrow(/broken pass/)
+  })
+
+  it('reports the first broken pass in plan order and leaves no error in the scope of the caller', async () => {
+    const { device } = rig!
+    const passes = [
+      pass('good', '@compute @workgroup_size(1) fn main() {}'),
+      pass('no entry point', '@compute @workgroup_size(1) fn other() {}'),
+      pass('broken syntax', 'fn main( {'),
+    ]
+    device.pushErrorScope('validation')
+    const program = createProgram(device, {
+      weights: new Float32Array(4),
+      ops: [passes],
+      inputLength: 4,
+      scratchLength: 4,
+    })
+    const callerError = device.popErrorScope()
+    await expect(program).rejects.toThrow(/^pipeline 'no entry point' failed validation: /)
+    expect(await callerError).toBeNull()
+    await expect(device.popErrorScope()).rejects.toThrow()
   })
 
   it('chains ops through the ping-pong buffers like the CPU chains forward passes', async () => {

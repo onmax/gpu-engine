@@ -447,8 +447,10 @@ function sharedDevice() {
     createShaderModule() {
       return { getCompilationInfo: () => Promise.resolve({ messages: [] }) }
     },
-    createComputePipeline() {
-      if (failures.pipeline) emit('internal', 'compiler failed')
+    // A pipeline that fails rejects with a GPUPipelineError and reaches no error scope.
+    createComputePipelineAsync() {
+      if (!failures.pipeline) return Promise.resolve({})
+      return Promise.reject(Object.assign(new Error('compiler failed'), { reason: 'internal' }))
     },
     createBuffer({ label }: { label: string }) {
       const invalid = label === 'readback' && failures.allocation
@@ -536,7 +538,7 @@ describe('shared WebGPU device lifecycle', () => {
     const model = await loadModel(bytes, { backend: 'webgpu', device })
     expect(await device.popErrorScope()).toBeNull()
     await expectRunError(model, 'RUN_GPU_FAILED')
-    expect(model.inspect().reason).toContain('compiler failed')
+    expect(model.inspect().reason).toMatch(/pipeline '.+' failed internal: compiler failed/)
     expect(destroyBuffer).toHaveBeenCalledTimes(6)
   })
 
