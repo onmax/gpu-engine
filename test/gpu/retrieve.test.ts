@@ -24,6 +24,9 @@ function maxDifference(a: ArrayLike<number>, b: ArrayLike<number>): number {
   return largest
 }
 
+/** Waits one macrotask. */
+const task = () => new Promise((resolve) => setTimeout(resolve, 0))
+
 /** A promise and the function that settles it. */
 function deferred<T>() {
   const settle: { with?: (value: T) => void } = {}
@@ -41,7 +44,12 @@ async function watchedDevice() {
   const adapter = await gpu.requestAdapter()
   if (!adapter) throw new Error('no adapter')
   const device = await adapter.requestDevice()
-  const watch: { live: number; broken: boolean; held?: Promise<void> } = { live: 0, broken: false }
+  const watch: { live: number; broken: boolean; held?: Promise<void>; shaders: number; checking: number } = {
+    live: 0,
+    broken: false,
+    shaders: 0,
+    checking: 0,
+  }
   const loss = deferred<GPUDeviceLostInfo>()
   const lose = () => {
     device.destroy()
@@ -65,12 +73,28 @@ async function watchedDevice() {
     }
     return buffer
   }
-  const createShaderModule = (descriptor: GPUShaderModuleDescriptor): GPUShaderModule =>
-    device.createShaderModule(watch.broken ? { ...descriptor, code: 'fn main( {' } : descriptor)
+  /** Counts a compile check in `checking` until it settles. */
+  const checked = async <T>(check: Promise<T>): Promise<T> => {
+    watch.checking += 1
+    try {
+      return await check
+    } finally {
+      watch.checking -= 1
+    }
+  }
+  const createShaderModule = (descriptor: GPUShaderModuleDescriptor): GPUShaderModule => {
+    const module = device.createShaderModule(watch.broken ? { ...descriptor, code: 'fn main( {' } : descriptor)
+    const info = module.getCompilationInfo.bind(module)
+    module.getCompilationInfo = () => checked(info())
+    watch.shaders += 1
+    return module
+  }
+  const popErrorScope = () => checked(device.popErrorScope())
   const proxy = new Proxy(device, {
     get(target, key) {
       if (key === 'createBuffer') return createBuffer
       if (key === 'createShaderModule') return createShaderModule
+      if (key === 'popErrorScope') return popErrorScope
       if (key === 'lost') return loss.promise
       const value: unknown = Reflect.get(target, key, target)
       return typeof value === 'function' ? value.bind(target) : value
@@ -278,10 +302,12 @@ describe.skipIf(!rig)(`retrieve WGSL on ${rig?.adapter ?? 'no adapter'}`, () => 
         const model = await loadModel(seededWeights(wide, 3).bytes, { backend: 'auto', device: proxy, table })
         const expected = await model.run('open file')
         watch.held = hold.promise
+        const { shaders } = watch
         const old = model.run('open '.repeat(1024))
         const replaced = model.replaceTable(shorter)
-        // Time for the new program to compile: from then on the replacement waits only for the held run.
-        await new Promise((resolve) => setTimeout(resolve, 300))
+        // Once every check of the new program has settled, and a task later, the replacement waits only for the held run.
+        while (watch.shaders === shaders || watch.checking > 0) await task()
+        await task()
         lose()
         await lost
         hold.resolve()
