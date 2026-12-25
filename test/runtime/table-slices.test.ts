@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { loadModel } from '../../src/index.ts'
 import { plan } from '../../src/kit/plan.ts'
-import { encodeTable, encodeTableInSlices } from '../../src/runtime/table.ts'
+import { driveJob, encodeRows, encodeTable } from '../../src/runtime/table.ts'
 import type { TableRow } from '../../src/types.ts'
 import { retrieveModel } from '../helpers/retrieve-task.ts'
 import { seededWeights } from './model.ts'
@@ -22,6 +22,9 @@ function tableOf(name: string, rows: number, shift = 0): TableRow[] {
     return { id: `row-${index}`, text: at % 13 === 0 ? name : `${text} ${name}` }
   })
 }
+
+const encodeInSlices = (table: readonly TableRow[]) =>
+  driveJob({ steps: encodeRows(modelPlan, weights, table), slices: 0 })
 
 /** A step that ends a slice at every reading of the clock. */
 const SLICE = 5
@@ -104,7 +107,7 @@ describe('the sliced table encode', () => {
     const whole = encodeTable(modelPlan, weights, table)
     const channels = countChannels()
     steppedClock(SLICE)
-    expect(await encodeTableInSlices(modelPlan, weights, table)).toEqual(whole)
+    expect(await encodeInSlices(table)).toEqual(whole)
     expect(channels.opened).toBeGreaterThan(5)
     expect(channels.closed).toBe(channels.opened)
   })
@@ -115,7 +118,7 @@ describe('the sliced table encode', () => {
     const whole = encodeTable(modelPlan, weights, table)
     for (const step of [0, 4.9 / 300]) {
       steppedClock(step)
-      expect(await encodeTableInSlices(modelPlan, weights, table)).toEqual(whole)
+      expect(await encodeInSlices(table)).toEqual(whole)
       vi.restoreAllMocks()
     }
     expect(channels.opened).toBe(0)
@@ -125,7 +128,7 @@ describe('the sliced table encode', () => {
     const channels = countChannels()
     steppedClock(SLICE)
     const table = Array.from({ length: 20 }, (_, index) => ({ id: `row-${index}`, text: 'word '.repeat(100) }))
-    await encodeTableInSlices(modelPlan, weights, table)
+    await encodeInSlices(table)
     expect(channels.opened).toBe(19)
   })
 
@@ -134,7 +137,7 @@ describe('the sliced table encode', () => {
     const whole = encodeTable(modelPlan, weights, table)
     steppedClock(SLICE)
     vi.stubGlobal(name, undefined)
-    expect(await encodeTableInSlices(modelPlan, weights, table)).toEqual(whole)
+    expect(await encodeInSlices(table)).toEqual(whole)
   })
 
   it('gives overlapping loads with other tables and weights the results they get alone', async () => {
@@ -203,13 +206,13 @@ describe('the sliced table encode', () => {
   it('keeps a Node process alive until the load ends, and no longer', () => {
     const src = fileURLToPath(new URL('../../src/runtime/table.ts', import.meta.url))
     const script = `
-      import { encodeTableInSlices } from ${JSON.stringify(src)}
+      import { driveJob, encodeRows } from ${JSON.stringify(src)}
       let now = 0
       performance.now = () => (now += 5)
       const definition = { input: { kind: 'tokens', max: 8, rows: [{ kind: 'shape' }] } }
       const table = Array.from({ length: 100 }, (_, index) => ({ id: 'r' + index, text: 'a b '.repeat(80) }))
       const plan = { definition, outWidth: 0, maxTokens: 8, slots: 2, size: 0, ops: [] }
-      const { rows } = await encodeTableInSlices(plan, new Float32Array(0), table)
+      const { rows } = await driveJob({ steps: encodeRows(plan, new Float32Array(0), table), slices: 0 })
       console.log(rows)
     `
     // Exit code 13 would mean the process ended before the load; a port left open would run into the timeout.

@@ -113,24 +113,8 @@ export interface SlicedJob<T> {
   readonly steps: Generator<undefined, T, undefined>
   /** Slices run so far, by any driver. */
   slices: number
-  /** Set once, by the slice that ends the work. */
-  outcome?: { readonly value: T } | { readonly error: unknown }
-}
-
-/** Runs the job until it ends or, on a runtime that can yield, until `SLICE_MS` have passed. Never throws. */
-function runSlice<T>(job: SlicedJob<T>, canYield: boolean): void {
-  job.slices++
-  try {
-    const sliceEnd = canYield ? performance.now() + SLICE_MS : 0
-    let step = job.steps.next()
-    while (step.done !== true) {
-      if (canYield && performance.now() >= sliceEnd) return
-      step = job.steps.next()
-    }
-    job.outcome = { value: step.value }
-  } catch (error) {
-    job.outcome = { error }
-  }
+  /** Set once, by the slice that ends the work: returns the value or throws the error. */
+  outcome?: () => T
 }
 
 /**
@@ -149,19 +133,23 @@ export async function driveJob<T>(job: SlicedJob<T>): Promise<T> {
     if (canYield && job.slices !== seen) {
       seen = job.slices
       await nextTask()
-    } else {
-      runSlice(job, canYield)
+      continue
+    }
+    job.slices++
+    try {
+      const sliceEnd = canYield ? performance.now() + SLICE_MS : 0
+      let step
+      do step = job.steps.next()
+      while (step.done !== true && !(canYield && performance.now() >= sliceEnd))
+      if (step.done === true) {
+        const { value } = step
+        job.outcome = () => value
+      }
+    } catch (error) {
+      job.outcome = () => {
+        throw error
+      }
     }
   }
-  if ('error' in job.outcome) throw job.outcome.error
-  return job.outcome.value
-}
-
-/** `encodeTable` for `loadModel`, with the same vectors, in slices. */
-export function encodeTableInSlices(
-  modelPlan: ModelPlan,
-  weights: Float32Array,
-  table: readonly TableRow[],
-): Promise<EncodedTable> {
-  return driveJob({ steps: encodeRows(modelPlan, weights, table), slices: 0 })
+  return job.outcome()
 }
