@@ -43,6 +43,8 @@ export interface Program {
    * it gets alone. At most `MAX_RUNS_IN_FLIGHT` are on the queue; later ones wait for a free place.
    */
   run(input: Int32Array | Float32Array, n: number, outputLength: number): Promise<Float32Array>
+  /** Resolves once the runs already called have finished or failed. The program stays usable. Never rejects. */
+  drain(): Promise<void>
   /** Frees the buffers once the runs already called have finished. The device stays usable. */
   destroy(): Promise<void>
 }
@@ -244,6 +246,9 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
 
   // One entry per run that has not settled, without its logits; `destroy` frees the buffers once all have.
   const pending = new Set<Promise<void>>()
+  const drain = async () => {
+    await Promise.all(pending)
+  }
   let destroyed: Promise<void> | undefined
   return {
     run(data, n, outputLength) {
@@ -254,8 +259,9 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
       pending.add(settled)
       return result
     },
+    drain,
     destroy() {
-      destroyed ??= Promise.all(pending).then(() => free())
+      destroyed ??= drain().then(free)
       return destroyed
     },
   }

@@ -1,7 +1,7 @@
 // loadModel, availability and the internal runLogits. Never reject, never throw (SPEC.md section 9).
 // Owner: R1. W1 owns the backend switch (`openBackend`, `autoAvailability`); RH1 adds the table: a retrieve model
-// encodes its table once at load, the CPU scores the rows after the forward pass, and WebGPU runs the score step as a
-// tail op with the row vectors after the weights.
+// encodes its table at load and the new texts of a later one in `replaceTable`, the CPU scores the rows after the
+// forward pass, and WebGPU runs the score step as a tail op with the row vectors after the weights.
 
 import { diagnostic, engineError, GpuEngineError, isRunCode } from '../load-errors.ts'
 import { pooledDecode, retrieveDecode, scoreRows, tagDecode } from '../heads/cpu.ts'
@@ -12,7 +12,7 @@ import { decodeWithPlan } from '../kit/weights.ts'
 import { infoName, thresholdFor } from './adapter.ts'
 import { AUTO_WEBGPU_HARDWARE_MIN_MACS, chooseBackend, type Threshold } from './auto.ts'
 import { runCpu } from './cpu.ts'
-import { checkTable, encodeTable, type EncodedTable } from './table.ts'
+import { checkTable, encodeTable, reencodeTable, type EncodedTable } from './table.ts'
 import type { WebGpuBackend, WebGpuTarget } from './webgpu.ts'
 import type {
   Availability,
@@ -31,17 +31,30 @@ import type {
   ModelPlan,
   RunError,
   RunResult,
+  TableRow,
 } from '../types.ts'
 
 /** Raw logits of one run, before the head decodes them, and the number of tokens they cover. */
 export interface RawLogits {
   readonly logits: Float32Array
   readonly count: number
+  /** The ids of the table a retrieve run scored against. */
+  readonly ids?: readonly string[]
+}
+
+/** A WebGPU backend and the table its score step holds, replaced as one value so a run never mixes two tables. */
+interface GpuServing {
+  readonly backend: WebGpuBackend
+  readonly table: EncodedTable | undefined
 }
 
 /** How a loaded model runs: on the CPU, or on a WebGPU device, where `auto` picks per run. */
 interface Runner {
-  readonly gpu?: WebGpuBackend
+  /**
+   * What a run started now answers from, pending while a `replaceTable` works, on either backend `auto` picks. Never
+   * rejects. Each run and replacement awaits the promise it finds here, so they go in call order.
+   */
+  gpu?: Promise<GpuServing>
   /** The adapter's threshold, on a model where `auto` picks per run. */
   readonly auto?: Threshold
   /** The backend of the latest run (before any run, of the load) and the rule that chose it. */
@@ -57,10 +70,10 @@ interface Ready {
   /** Reusable buffers for synchronous CPU runs; never returned directly to callers. */
   readonly rowsBuf: Int32Array
   readonly cpuScratch: ForwardScratch
-  readonly scoreBuf?: Float32Array
+  scoreBuf?: Float32Array
   readonly labelSet?: ReadonlySet<string>
-  /** A retrieve model's table, encoded at load. */
-  readonly table?: EncodedTable
+  /** The table a model without WebGPU scores against; with WebGPU it is in `runner.gpu`. */
+  table?: EncodedTable
 }
 
 interface Failed {
@@ -267,7 +280,7 @@ async function openBackend(
     return [
       undefined,
       {
-        gpu: opened.backend,
+        gpu: Promise.resolve({ backend: opened.backend, table }),
         chosen: { backend: 'webgpu', reason: `backend 'webgpu' was requested, running on ${opened.where}` },
       },
     ]
@@ -280,7 +293,7 @@ async function openBackend(
   return [
     undefined,
     {
-      gpu: opened.backend,
+      gpu: Promise.resolve({ backend: opened.backend, table }),
       auto: threshold,
       chosen: {
         backend: 'webgpu',
@@ -399,9 +412,9 @@ async function load(weights: unknown, options: Partial<LoadOptions> | undefined)
       runner,
       rowsBuf: new Int32Array(modelPlan.maxTokens * modelPlan.slots),
       cpuScratch: createForwardScratch(modelPlan),
-      ...(table === undefined ? {} : { scoreBuf: new Float32Array(table.rows) }),
+      ...(table === undefined || runner.gpu !== undefined ? {} : { scoreBuf: new Float32Array(table.rows) }),
       ...(labelSet === undefined ? {} : { labelSet }),
-      ...(table === undefined ? {} : { table }),
+      ...(table === undefined || runner.gpu !== undefined ? {} : { table }),
     }
   } catch (error) {
     return failed(toRunError(error))
@@ -430,17 +443,41 @@ async function logitsOf(state: LoadState, input: ModelInput): Promise<RunResult<
         ? chooseBackend(state.plan.macsPerToken, rows.count, runner.auto)
         : runner.chosen
     runner.chosen = choice
-    if (runner.gpu === undefined || choice.backend === 'cpu') {
-      const { table } = state
+    // Without WebGPU nothing is awaited: a `replaceTable` called after this run must not change the table it reads.
+    const serving = runner.gpu === undefined ? undefined : await runner.gpu
+    const table = serving === undefined ? state.table : serving.table
+    const ids = table === undefined ? {} : { ids: table.ids }
+    if (serving === undefined || choice.backend === 'cpu') {
       const out = runCpu(state.plan, state.weights, rows)
       const logits = table === undefined ? out : scoreRows(out, table.vectors, table.rows, table.size)
-      return [undefined, { logits, count: rows.count }]
+      return [undefined, { logits, count: rows.count, ...ids }]
     }
-    const [error, logits] = await runner.gpu.run(rows)
+    const [error, logits] = await serving.backend.run(rows)
     if (error) return [error, undefined]
-    return [undefined, { logits, count: rows.count }]
+    return [undefined, { logits, count: rows.count, ...ids }]
   } catch (error) {
     return [toRunError(error), undefined]
+  }
+}
+
+/** The serving value after one replacement: the new one, or the old one with the error. Never rejects. */
+async function swapOnGpu(
+  gpu: Promise<GpuServing>,
+  modelPlan: ModelPlan,
+  weights: Float32Array,
+  rows: readonly TableRow[],
+  cancelled: () => RunError | undefined,
+): Promise<{ readonly serving: GpuServing; readonly error?: RunError }> {
+  const old = await gpu
+  const stopped = cancelled()
+  if (stopped) return { serving: old, error: stopped }
+  try {
+    if (old.table === undefined) throw new Error('the model has no table to replace')
+    const table = reencodeTable(modelPlan, weights, rows, old.table)
+    const [error, backend] = await old.backend.replaceTable(table, cancelled)
+    return error ? { serving: old, error } : { serving: { backend, table } }
+  } catch (error) {
+    return { serving: old, error: toRunError(error) }
   }
 }
 
@@ -528,6 +565,7 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
       let logits: Float32Array
       let count: number
       let logitsLength: number
+      let ids: readonly string[] | undefined
       if (state.runner.gpu === undefined) {
         try {
           const rows = featurize(state.plan.definition.input, input, state.rowsBuf)
@@ -536,6 +574,7 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
           const { table } = state
           logits = table === undefined ? out : scoreRows(out, table.vectors, table.rows, table.size, state.scoreBuf)
           logitsLength = outputLogitCount(state.plan, count, table)
+          ids = table?.ids
         } catch (caught) {
           return [toRunError(caught), undefined]
         }
@@ -545,6 +584,7 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
         logits = raw.logits
         count = raw.count
         logitsLength = logits.length
+        ids = raw.ids
       }
       const bad = firstNonFinite(logits, logitsLength)
       if (bad !== -1) {
@@ -558,7 +598,7 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
         ]
       }
       try {
-        const output = decodeHead(head, logits, count, state.table?.ids)
+        const output = decodeHead(head, logits, count, ids)
         if (isOutput(output)) return [undefined, output]
         return [diagnostic('RUN_FAILED', `the ${head.kind} head decoded to a value outside its labels`), undefined]
       } catch (caught) {
@@ -568,11 +608,55 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
     inspect: () => inspectionOf(state),
     async destroy() {
       destroyed.add(model)
-      if (state.ok) await state.runner.gpu?.destroy()
+      if (!state.ok) return
+      // Waits for the runs and the replacement already called; the replacement sees `destroyed` and keeps the old table.
+      const serving = await state.runner.gpu
+      await serving?.backend.destroy()
     },
   }
   states.set(model, state)
   return model
+}
+
+/**
+ * Gives a loaded retrieve model the whole new table, encoding only the texts the current one does not hold. Runs called
+ * before it answer from the old table, runs called after it from the new one. On an error the old table stays:
+ * `RUN_TABLE_MISSING` for a bad table, `RUN_FAILED` for another head, `RUN_MODEL_DESTROYED` when `destroy()` is called
+ * before it is done. Never rejects. `Row` takes the model's ids without widening them, so the ranking's type stays true.
+ */
+export async function replaceTable<D extends ModelDefinition, Id extends string, Row extends Id>(
+  model: Model<D, Id>,
+  table: readonly TableRow<Row>[],
+): Promise<RunResult<undefined>> {
+  const state = states.get(model)
+  if (state === undefined) {
+    return [diagnostic('RUN_FAILED', 'replaceTable was given an object that loadModel did not return'), undefined]
+  }
+  if (destroyed.has(model)) return [destroyedError(), undefined]
+  if (!state.ok) return [state.error, undefined]
+  const { plan: modelPlan, weights, runner } = state
+  const { kind } = modelPlan.definition.head
+  if (kind !== 'retrieve') {
+    return [diagnostic('RUN_FAILED', `a ${kind} head has no table to replace, only a retrieve head does`), undefined]
+  }
+  try {
+    // Copies the rows now, so changing the array later has no effect.
+    const rows = checkTable(table)
+    if (runner.gpu === undefined) {
+      if (state.table === undefined) throw new Error('the model has no table to replace')
+      const next = reencodeTable(modelPlan, weights, rows, state.table)
+      state.scoreBuf = new Float32Array(next.rows)
+      state.table = next
+      return [undefined, undefined]
+    }
+    const cancelled = () => (destroyed.has(model) ? destroyedError() : undefined)
+    const swap = swapOnGpu(runner.gpu, modelPlan, weights, rows, cancelled)
+    runner.gpu = swap.then(({ serving }) => serving)
+    const { error } = await swap
+    return error === undefined ? [undefined, undefined] : [error, undefined]
+  } catch (error) {
+    return [toRunError(error), undefined]
+  }
 }
 
 /**
