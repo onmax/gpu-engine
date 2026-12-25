@@ -7,6 +7,7 @@
 // The forward direction runs t = 0 to n - 1, the backward direction t = n - 1 to 0.
 // y[t, d] is the forward state, y[t, size + d] the backward state.
 
+import { BATCH_PARAMS, tokenwise } from '../kit/batch.ts'
 import type { ForwardOp, WgslPass } from '../kit/ops.ts'
 import type { BiScanLayer, OpPlan } from '../types.ts'
 import { biScanForward } from './cpu.ts'
@@ -115,13 +116,11 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         return [Math.min(workgroups, MAX_WORKGROUPS), Math.ceil(workgroups / MAX_WORKGROUPS), 1]
       },
     }
-    const scan: WgslPass = {
-      label: `biScan ${op.index} scan`,
-      code: /* wgsl */ `
+    const scanModule = (batch: boolean) => /* wgsl */ `
 const OUT_WIDTH: u32 = ${outWidth}u;
 const SIZE: u32 = ${size}u;
 
-struct Params { n: u32 }
+${batch ? BATCH_PARAMS : 'struct Params { n: u32 }'}
 
 @group(0) @binding(1) var<uniform> params: Params;
 @group(0) @binding(3) var<storage, read_write> output: array<f32>;
@@ -129,26 +128,33 @@ struct Params { n: u32 }
 
 @compute @workgroup_size(${WORKGROUP})
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  let channel = id.x;
-  if (channel >= OUT_WIDTH) {
+  let channel = ${batch ? 'id.x % OUT_WIDTH' : 'id.x'};
+  if (${batch ? 'id.x >= params.count * OUT_WIDTH' : 'channel >= OUT_WIDTH'}) {
     return;
   }
-  let n = params.n;
+  let n = params.${batch ? 'length' : 'n'};
   var state = 0.0;
   for (var step = 0u; step < n; step++) {
     var t = step;
     if (channel >= SIZE) {
       t = n - 1u - step;
     }
-    let at = t * OUT_WIDTH + channel;
+    let at = ${batch ? '(id.x / OUT_WIDTH * n + t)' : 't'} * OUT_WIDTH + channel;
     let gate = output[at];
     state = gate * state + (1.0 - gate) * temp[at];
     output[at] = state;
   }
 }
-`,
+`
+    const scan: WgslPass = {
+      label: `biScan ${op.index} scan`,
+      code: scanModule(false),
       dispatch: () => [Math.ceil(outWidth / WORKGROUP), 1, 1],
+      batch: {
+        code: scanModule(true),
+        dispatch: (_n, count) => [Math.ceil((count * outWidth) / WORKGROUP), 1, 1],
+      },
     }
-    return [project, scan]
+    return [tokenwise(project), scan]
   },
 }

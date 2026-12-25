@@ -5,6 +5,8 @@
 // so importing this module works where `GPUBufferUsage` does not exist.
 
 import type { WgslPass } from '../kit/ops.ts'
+import { createBatcher, MAX_BATCHES_IN_FLIGHT, type Batcher, type BatchOptions, type Run } from './batch.ts'
+import { scopedGpuWork } from './gpu-work.ts'
 
 const MAP_READ = 0x0001
 const COPY_SRC = 0x0004
@@ -33,6 +35,8 @@ export interface ProgramOptions {
   readonly inputLength: number
   /** Floats each scratch buffer and the temp buffer hold: `maxTokens * maxWidth`. */
   readonly scratchLength: number
+  /** Lets overlapping runs share a submit, once every pass has a batch form. Absent, each run has its own. */
+  readonly batch?: BatchOptions
 }
 
 export interface Program {
@@ -40,7 +44,8 @@ export interface Program {
    * Uploads the input and the token count, runs every pass in one command encoder and reads back the first
    * `outputLength` floats of the last op's output. Rejects on a validation error, and after `destroy`. Runs may
    * overlap: they share the input, params and scratch buffers, are submitted in call order, and each gets the result
-   * it gets alone. At most `MAX_RUNS_IN_FLIGHT` are on the queue; later ones wait for a free place.
+   * it gets alone. At most `MAX_RUNS_IN_FLIGHT` are on the queue; later ones wait for a free place. With `batch`, short
+   * runs of one tick share a submit.
    */
   run(input: Int32Array | Float32Array, n: number, outputLength: number): Promise<Float32Array>
   /** Frees the buffers once the runs already called have finished. The device stays usable. */
@@ -50,28 +55,6 @@ export interface Program {
 /** Storage buffers must be non-empty and a multiple of 4 bytes; 16 also covers the uniform. */
 function byteSize(elements: number): number {
   return Math.max(16, Math.ceil((elements * 4) / 16) * 16)
-}
-
-/** Starts work and pops every scope synchronously. Work always settles to a result, even if the caller stops waiting. */
-export function scopedGpuWork<T>(device: GPUDevice, start: () => T | Promise<T>) {
-  const filters = ['out-of-memory', 'validation', 'internal'] as const
-  for (const filter of filters.toReversed()) device.pushErrorScope(filter)
-  const pending = new Promise<T>((resolve) => resolve(start()))
-  const work = pending.then<PromiseFulfilledResult<T>, PromiseRejectedResult>(
-    (value) => ({ status: 'fulfilled', value }),
-    (reason: unknown) => ({ status: 'rejected', reason }),
-  )
-  const error = Promise.allSettled(filters.map(() => device.popErrorScope())).then((scopes) => {
-    for (const [index, scope] of scopes.entries()) {
-      if (scope.status === 'rejected') {
-        const reason: unknown = scope.reason
-        return `while popping the ${filters[index]} scope: ${reason instanceof Error ? reason.message : String(reason)}`
-      }
-      if (scope.value) return `${filters[index]}: ${scope.value.message}`
-    }
-    return undefined
-  })
-  return { work, error }
 }
 
 /**
@@ -136,8 +119,10 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
   // Readback buffers no run is using. A run takes one or creates it, and gives it back once it is unmapped.
   const idle: GPUBuffer[] = []
   const all = [weightBuffer, params, input, scratchA, scratchB, temp]
+  const batcher = options.batch === undefined ? undefined : createBatcher(device, weightBuffer, ops, options.batch)
   const free = () => {
     for (const item of [...idle, ...all]) item.destroy()
+    batcher?.free()
   }
   if (weights.length > 0)
     device.queue.writeBuffer(weightBuffer, 0, weights.buffer, weights.byteOffset, weights.byteLength)
@@ -184,10 +169,6 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
    * its copy to the readback buffer happens before the next run overwrites the scratch buffers.
    */
   async function runOnce(data: Int32Array | Float32Array, n: number, outputLength: number): Promise<Float32Array> {
-    if (data.length > inputLength) throw new Error(`input has ${data.length} elements, the buffer holds ${inputLength}`)
-    if (outputLength > scratchLength) {
-      throw new Error(`output of ${outputLength} floats exceeds the scratch buffer of ${scratchLength}`)
-    }
     let readback: GPUBuffer | undefined
     let submitted = false
     try {
@@ -228,18 +209,60 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
   }
 
   let inFlight = 0
-  // Runs called while every place was taken, in call order. A run that settles hands its place to the first.
-  const waiting: (() => void)[] = []
-  async function runInTurn(data: Int32Array | Float32Array, n: number, outputLength: number): Promise<Float32Array> {
-    if (inFlight < MAX_RUNS_IN_FLIGHT) inFlight += 1
-    else await new Promise<void>((resolve) => waiting.push(resolve))
+  let batchesInFlight = 0
+  // Runs without a place on the queue, in call order.
+  const waiting: Run[] = []
+
+  async function startOne({ input: data, n, outputLength, resolve, reject }: Run): Promise<void> {
+    inFlight += 1
+    await runOnce(data, n, outputLength).then(resolve, reject)
+    inFlight -= 1
+    startWaiting()
+  }
+
+  async function startBatch(batch: Batcher, runs: readonly Run[]): Promise<void> {
+    inFlight += 1
+    batchesInFlight += 1
     try {
-      return await runOnce(data, n, outputLength)
-    } finally {
-      const next = waiting.shift()
-      if (next === undefined) inFlight -= 1
-      else next()
+      const outputs = await batch.submit(runs)
+      for (const [k, logits] of outputs.entries()) runs[k]?.resolve(logits)
+    } catch {
+      // The batcher is off now, so each of these goes alone and reports what it reports alone.
+      waiting.unshift(...runs)
     }
+    inFlight -= 1
+    batchesInFlight -= 1
+    if (batch.state === 'off' && batchesInFlight === 0) batch.free()
+    startWaiting()
+  }
+
+  /** Fills the free places from the runs that wait: one run each, or one batch each once the batch passes are ready. */
+  function startWaiting(): void {
+    while (waiting.length > 0 && inFlight < MAX_RUNS_IN_FLIGHT) {
+      const count = batcher?.state === 'ready' ? batcher.fit(waiting) : 1
+      if (batcher !== undefined && count > 1) {
+        if (batchesInFlight === MAX_BATCHES_IN_FLIGHT) return
+        void startBatch(batcher, waiting.splice(0, count))
+      } else {
+        const run = waiting.shift()
+        if (run !== undefined) void startOne(run)
+      }
+    }
+  }
+
+  // The first run of a tick starts at once. The runs after it in that tick wait for its end, to share a submit.
+  let gathering = false
+  function enqueue(run: Run): void {
+    waiting.push(run)
+    if (gathering && batcher?.state === 'ready') return
+    if (batcher?.state === 'idle' && inFlight > 0) void batcher.compile()
+    startWaiting()
+    if (batcher?.state !== 'ready' || gathering) return
+    gathering = true
+    queueMicrotask(() => {
+      gathering = false
+      startWaiting()
+    })
   }
 
   // One entry per run that has not settled, without its logits; `destroy` frees the buffers once all have.
@@ -248,7 +271,17 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
   return {
     run(data, n, outputLength) {
       if (destroyed !== undefined) return Promise.reject(new Error('the program was destroyed'))
-      const result = runInTurn(data, n, outputLength)
+      if (data.length > inputLength) {
+        return Promise.reject(new Error(`input has ${data.length} elements, the buffer holds ${inputLength}`))
+      }
+      if (outputLength > scratchLength) {
+        return Promise.reject(
+          new Error(`output of ${outputLength} floats exceeds the scratch buffer of ${scratchLength}`),
+        )
+      }
+      const result = new Promise<Float32Array>((resolve, reject) => {
+        enqueue({ input: data, n, outputLength, resolve, reject })
+      })
       const forget = () => void pending.delete(settled)
       const settled: Promise<void> = result.then(forget, forget)
       pending.add(settled)

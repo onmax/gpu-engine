@@ -16,7 +16,8 @@ import type { ForwardOp, WgslPass, WgslIo } from '../kit/ops.ts'
 import { kindOf } from '../kit/plan.ts'
 import type { FeatureRows, ModelPlan, OpSpec, RunError, RunResult } from '../types.ts'
 import { adapterName, infoName } from './adapter.ts'
-import { createProgram, scopedGpuWork, type Program } from './program.ts'
+import { scopedGpuWork } from './gpu-work.ts'
+import { createProgram, type Program } from './program.ts'
 import type { EncodedTable } from './table.ts'
 
 const defaultOps: OpRegistry = { layers: forwardOps, heads: headForwardOps }
@@ -129,6 +130,7 @@ async function compileModel(
       ops: passes,
       inputLength: plan.maxTokens * plan.slots,
       scratchLength: Math.max(plan.maxTokens * maxWidth, tail?.outputs ?? 0),
+      batch: { inputWidth: plan.slots, maxWidth },
     }),
   )
   const [work, error] = await Promise.all([scoped.work, scoped.error])

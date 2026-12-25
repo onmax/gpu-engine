@@ -3,6 +3,7 @@
 // y[t, o] = b[o] + sum over the token's slots s of table[rows[t, s], o], with table of shape [rows, size].
 // A slot of -1 is empty. A row outside the table counts as empty too, on the CPU and in WGSL alike.
 
+import { tokenwise } from '../kit/batch.ts'
 import type { ForwardOp, WgslPass } from '../kit/ops.ts'
 import type { EmbedLayer, OpPlan } from '../types.ts'
 import { embedForward } from './cpu.ts'
@@ -65,6 +66,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
       code,
       dispatch: (n) => [Math.ceil((n * size) / WORKGROUP), 1, 1],
     }
-    return [pass]
+    return [tokenwise(pass)]
   },
 }

@@ -194,6 +194,12 @@ describe.skipIf(!rig)(`whole tag model on WebGPU, ${rig?.adapter ?? 'no adapter'
         forwardOps.dense.wgsl(op, io).map((pass) => ({
           ...pass,
           dispatch: (n) => (n === brokenAt ? ([1 << 20, 1, 1] as const) : pass.dispatch(n)),
+          ...(pass.batch && {
+            batch: {
+              code: pass.batch.code,
+              dispatch: (n, count) => (n === brokenAt ? ([1 << 20, 1, 1] as const) : pass.batch!.dispatch(n, count)),
+            },
+          }),
         })),
     }
     const ops = { layers: { ...forwardOps, dense: sometimes }, heads: headForwardOps }
@@ -206,9 +212,14 @@ describe.skipIf(!rig)(`whole tag model on WebGPU, ${rig?.adapter ?? 'no adapter'
       ),
     )
     const [, healthy] = await createWebGpuBackend(gpu, modelPlan, weights)
-    const results = await Promise.all(inputs.map((rows) => backend.run(rows)))
+    // The first round compiles the batch passes; the second has broken batches, whose runs go again one by one.
+    const results = []
+    for (let round = 0; round < 2; round++) {
+      results.push(...(await Promise.all(inputs.map((rows) => backend.run(rows)))))
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    }
     for (const [k, [error, data]] of results.entries()) {
-      const rows = inputs[k]
+      const rows = inputs[k % inputs.length]
       if (rows === undefined || healthy === undefined) throw new Error('no input')
       if (rows.count === brokenAt) {
         expect(error).toMatchObject({ code: 'RUN_GPU_FAILED', message: expect.stringContaining('validation') })

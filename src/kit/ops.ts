@@ -51,6 +51,11 @@
 //   A module declares only the bindings it uses.
 // - `dispatch(n)` returns workgroup counts; invocations past the end return early. Softmax, argmax and decode
 //   stay on the CPU.
+// - `batch` is a pass's optional second form, for `count` runs of one length in one dispatch (src/kit/batch.ts). Its
+//   uniform is `struct Params { n: u32, count: u32, length: u32 }`: `n` tokens in all, `length` in each run. Run `b`
+//   owns tokens `b * length` to `(b + 1) * length - 1` of the input and output, and an op that writes one row per run
+//   (a pooled head) writes row `b`. `temp` holds `2 * maxWidth` floats per token. A pass whose invocations read one
+//   token each is its own batch form (`tokenwise`); any other must not read a token of another run.
 
 import type { Gold, Head, HeadOutput, Layer, OpPlan, OpSpec, Random } from '../types.ts'
 
@@ -73,6 +78,18 @@ export interface WgslPass {
   readonly code: string
   /** Workgroup counts for `n` tokens. */
   dispatch(n: number): readonly [x: number, y: number, z: number]
+  /**
+   * The same pass over `count` runs of `n` tokens each in one dispatch, with the values of each run bitwise equal to
+   * the run alone. A model batches overlapping runs only when every pass of every op has it.
+   */
+  readonly batch?: WgslBatch
+}
+
+/** A module like `WgslPass.code`, whose uniform and data layout are the batch ones above. */
+export interface WgslBatch {
+  readonly code: string
+  /** Workgroup counts for `count` runs of `n` tokens each. */
+  dispatch(n: number, count: number): readonly [x: number, y: number, z: number]
 }
 
 export interface ForwardOp<S extends OpSpec = OpSpec> {

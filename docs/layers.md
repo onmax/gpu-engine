@@ -25,6 +25,7 @@ Every layer and head follows the same contract:
 - The CPU forward pass sums in doubles and rounds each stored value to float32 once, so the trainer and the CPU runtime agree bitwise. The WGSL passes compute in float32 on the same dequantized weights. Each entry below gives the tolerance measured for that operation.
 - The backward pass is written by hand. It adds its gradients, never writes the weights, and is checked against central differences.
 - Each WGSL pass is a complete module with entry `main`, and widths, offsets and the token limit are inlined as constants. Its bindings are fixed, all in group 0, and a module declares only the ones it uses: 0 `weights: array<f32>` (read), 1 the uniform `params` with the token count `n: u32`, 2 `input: array<i32>` for `embed` rows or `array<f32>` for activations (read), 3 `output: array<f32>` (read-write), 4 `temp: array<f32>` (read-write), scratch that a later pass of the same op may read and that does not outlive the op.
+- Each pass also has a batch form, for overlapping runs of one length in one dispatch: the same arithmetic, with the uniform `n: u32, count: u32, length: u32` (all tokens, runs, tokens per run) and each run after the one before in every binding. Its values are bitwise those of the run alone.
 - Argmax and decode stay on the CPU.
 
 ## embed
