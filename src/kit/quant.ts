@@ -3,16 +3,13 @@
 // scores are bitwise the weights the runtime decodes.
 
 import { planTensors } from './plan.ts'
+import { MAX_INT6_SCALE } from './weights-read.ts'
 import type { ModelPlan } from '../types.ts'
+
+export { MAX_INT6_SCALE }
 
 /** The largest int6 level. Levels run from `-INT6_LEVELS` to `INT6_LEVELS`. */
 export const INT6_LEVELS = 31
-
-/**
- * The largest int6 scale: the largest float32 whose `float32(31 * scale)` is finite (bits `0x7d042107`). Only the
- * largest float32 as a tensor's largest magnitude rounds to a scale above it, one float32 step higher.
- */
-export const MAX_INT6_SCALE = 1.0976848951050486e37
 
 /** The largest magnitude of `values` from `from` up to, not including, `end`. Throws for a value that is not finite. */
 function largestMagnitude(values: Float32Array, from: number, end: number): number {

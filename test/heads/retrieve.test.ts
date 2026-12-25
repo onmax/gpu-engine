@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { GpuEngineError } from '../../src/errors.ts'
-import { goldRanking, rankRows, retrieve, topRows } from '../../src/heads/retrieve.ts'
+import { goldRanking } from '../../src/heads/retrieve.gold.ts'
+import { rankRows, retrieve, topRows } from '../../src/heads/retrieve.ts'
 import { retrieveTrain, sampleCandidates } from '../../src/heads/retrieve.train.ts'
 import { loadModel } from '../../src/index.ts'
 import { plan } from '../../src/kit/plan.ts'

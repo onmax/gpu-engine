@@ -470,6 +470,8 @@ class Bundler {
   readonly root: string
   /** The package folder of every installed package the bundle includes. */
   readonly packages = new Set<string>()
+  /** The real folder of every installed package whose `package.json` has `"sideEffects": false`. */
+  private readonly pure = new Set<string>()
 
   constructor(root: string) {
     this.root = root
@@ -504,10 +506,20 @@ class Bundler {
           this.unresolved(from, `${specifier} resolves to ${target}, which is not a file`)
         }
         // pnpm links a workspace package into each folder that uses it: the real path bundles it once.
-        this.packages.add(realpathSync(packageDir))
+        const realDir = realpathSync(packageDir)
+        this.packages.add(realDir)
+        if (field(manifest, 'sideEffects') === false) this.pure.add(realDir)
         return realpathSync(file)
       }
       if (dirname(dir) === dir) this.unresolved(from, `cannot find the package \`${name}\``)
+    }
+  }
+
+  /** Whether the nearest `package.json` above `file` is an installed package's that has `"sideEffects": false`. */
+  isPure(file: string): boolean {
+    for (let dir = dirname(file); ; dir = dirname(dir)) {
+      if (existsSync(join(dir, 'package.json'))) return this.pure.has(dir)
+      if (dirname(dir) === dir) return false
     }
   }
 
@@ -611,6 +623,7 @@ export interface Bundle {
  * Bundles `entry` and everything it imports into the text of one ES module with no imports. Each module is wrapped in
  * a function, in import order, and its imports become reads of the modules wrapped before it. Comments name each
  * module relative to `root`, the package folder. A module only a dynamic `import()` reaches runs on its first call.
+ * A module of a `"sideEffects": false` package is left out when nothing uses its exports.
  * Throws `BUILD_SOURCE_UNSUPPORTED` or `BUILD_IMPORT_UNRESOLVED`.
  */
 export function bundle(entry: string, root: string): Bundle {
@@ -667,13 +680,58 @@ export function bundle(entry: string, root: string): Bundle {
     return all
   }
 
-  const chunks = order.map((parsed, index) => {
-    const resolved = targets.get(parsed) ?? []
+  // The modules the bundle keeps, each with the exports that are read. The entry keeps all of its exports, and a kept
+  // module keeps every module it imports, except one of a `"sideEffects": false` package that nothing reads from.
+  const used = new Map<number, Set<string>>()
+  /** Whether a module has no code of its own, such as `gpu-engine`'s entry: it reads only what is read from it. */
+  const passes = (parsed: ParsedModule): boolean => parsed.body.trim() === ''
+  const targetOf = (parsed: ParsedModule, at: number): number => done.get(targets.get(parsed)?.[at] ?? '') ?? -1
+  const keep = (index: number): Set<string> => {
+    const known = used.get(index)
+    if (known !== undefined) return known
+    const read = new Set<string>()
+    used.set(index, read)
+    const parsed = order[index]
+    if (parsed === undefined) return read
+    for (const [at, record] of parsed.imports.entries()) {
+      const target = targetOf(parsed, at)
+      const file = order[target]?.file
+      if (record.dynamic !== undefined) use(target, '*')
+      else if (file !== undefined && !bundler.isPure(file)) keep(target)
+      if (!passes(parsed)) for (const { imported } of record.bindings) use(target, imported)
+    }
+    return read
+  }
+  const use = (index: number, name: string): void => {
+    const kept = keep(index)
+    if (name === '*') {
+      for (const each of exportNames(index).keys()) use(index, each)
+      return
+    }
+    if (kept.has(name)) return
+    kept.add(name)
+    const parsed = order[index]
+    if (parsed === undefined) return
+    const held = parsed.exports.get(name)
+    for (const [at, record] of parsed.imports.entries()) {
+      const target = targetOf(parsed, at)
+      if (record.star && held === undefined && exportNames(target).has(name)) use(target, name)
+      for (const item of record.bindings) if (item.local === held) use(target, item.imported)
+    }
+  }
+  use(entryIndex, '*')
+
+  const chunks = order.flatMap((parsed, index) => {
+    const kept = used.get(index)
+    if (kept === undefined) return []
+    const exported = [...exportNames(index)].filter(([name]) => kept.has(name))
+    const held = new Set(exported.map(([, local]) => local))
     const reads = parsed.imports.flatMap((record, at) => {
-      const source = reference(done.get(resolved[at] ?? '') ?? -1)
+      const source = reference(targetOf(parsed, at))
       if (record.dynamic !== undefined) return [`const ${record.dynamic} = () => ${source};`]
-      const whole = record.bindings.filter((item) => item.imported === '*')
-      const named = record.bindings.filter((item) => item.imported !== '*')
+      const bindings = passes(parsed) ? record.bindings.filter((item) => held.has(item.local)) : record.bindings
+      const whole = bindings.filter((item) => item.imported === '*')
+      const named = bindings.filter((item) => item.imported !== '*')
       const lines = whole.map((item) => `const ${item.local} = ${source};`)
       if (named.length > 0) {
         lines.push(`const { ${pairs(named.map((item) => [item.imported, item.local] as const))} } = ${source};`)
@@ -685,7 +743,7 @@ export function bundle(entry: string, root: string): Bundle {
       `const ${moduleName(index)} = ${index < eager ? '(' : `${LAZY}(`}() => {`,
       ...reads,
       parsed.body.trim(),
-      `return { ${pairs(exportNames(index))} };`,
+      `return { ${pairs(exported)} };`,
       index < eager ? '})();' : '});',
     ].join('\n')
   })
@@ -697,7 +755,7 @@ export function bundle(entry: string, root: string): Bundle {
   }
   if (named.length > 0) tail.push(`export const { ${named.join(', ')} } = ${moduleName(entryIndex)};`)
   if (exported.includes('default')) tail.push(`export default ${moduleName(entryIndex)}.default;`)
-  const lazy = eager < order.length ? [LAZY_HELPER] : []
+  const lazy = [...used.keys()].some((index) => index >= eager) ? [LAZY_HELPER] : []
   const text = [...lazy, ...chunks, ...tail, ''].join('\n')
   checkSyntax(text)
   const left = moduleImports(text)[0]
@@ -788,9 +846,57 @@ function quote(text: string): string {
   return /['\\\n\r\u2028\u2029]/u.test(text) ? JSON.stringify(text) : `'${text}'`
 }
 
+const ROW_START = '{ id: '
+const ROW_MIDDLE = ', text: '
+const ROW_END = ' }'
+
 /** One table row as `src/table.ts` holds it, the text the ship check looks for in the packed files. */
 export function tableRowText(row: TableRow): string {
-  return `{ id: ${quote(row.id)}, text: ${quote(row.text)} }`
+  return `${ROW_START}${quote(row.id)}${ROW_MIDDLE}${quote(row.text)}${ROW_END}`
+}
+
+/** Whether an odd number of backslashes comes before `at`, so the character there is escaped. False for -1. */
+function isEscaped(text: string, at: number): boolean {
+  let first = at
+  while (text[first - 1] === '\\') first--
+  return (at - first) % 2 === 1
+}
+
+/** Where the literal `quote` wrote at `start` ends, or -1 when none starts there or it does not end. */
+function literalEnd(text: string, start: number): number {
+  const mark = text[start]
+  if (mark !== "'" && mark !== '"') return -1
+  let last = text.indexOf(mark, start + 1)
+  // `quote` escapes in double quotes only: a single-quoted literal holds no quote and no backslash.
+  if (mark === '"') while (isEscaped(text, last)) last = text.indexOf(mark, last + 1)
+  return last === -1 ? -1 : last + 1
+}
+
+/** Where the row `tableRowText` wrote at `start` ends, or -1 when the text there is not one. */
+function rowEnd(text: string, start: number): number {
+  const id = literalEnd(text, start + ROW_START.length)
+  if (id === -1 || !text.startsWith(ROW_MIDDLE, id)) return -1
+  const label = literalEnd(text, id + ROW_MIDDLE.length)
+  return label === -1 || !text.startsWith(ROW_END, label) ? -1 : label + ROW_END.length
+}
+
+/**
+ * The rows whose `tableRowText` is in none of `texts`, the same rows as a search of every text for every row, in one
+ * pass over each text. A row's text says where it ends, so at most one can start at each `{ id: `. Every start is read,
+ * also one inside another row's strings.
+ */
+export function missingTableRows(rows: readonly TableRow[], texts: readonly string[]): TableRow[] {
+  const wanted = new Set(rows.map(tableRowText))
+  const lengths = new Set([...wanted].map((text) => text.length))
+  for (const text of texts) {
+    let start = text.indexOf(ROW_START)
+    while (start !== -1 && wanted.size > 0) {
+      const end = rowEnd(text, start)
+      if (lengths.has(end - start)) wanted.delete(text.slice(start, end))
+      start = text.indexOf(ROW_START, start + 1)
+    }
+  }
+  return wanted.size === 0 ? [] : rows.filter((row) => wanted.has(tableRowText(row)))
 }
 
 /** `src/table.ts`: the rows of the eval's table as a module the shipped entry imports. */
