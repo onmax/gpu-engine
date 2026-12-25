@@ -12,6 +12,7 @@ import { plan } from '../../src/kit/plan.ts'
 import { tokenize } from '../../src/kit/tokenize.ts'
 import { AUTO_WEBGPU_MIN_MACS, chooseBackend } from '../../src/runtime/auto.ts'
 import { loadModel, runLogits } from '../../src/runtime/load.ts'
+import { MAX_RUNS_IN_FLIGHT } from '../../src/runtime/program.ts'
 import { createWebGpuBackend } from '../../src/runtime/webgpu.ts'
 import type { DenseLayer, Model, ModelInput } from '../../src/types.ts'
 import { testRandom } from '../helpers/gradcheck.ts'
@@ -167,6 +168,82 @@ describe.skipIf(!rig)(`whole tag model on WebGPU, ${rig?.adapter ?? 'no adapter'
       expect(tags).toEqual(await Promise.all(inputs.map((input) => cpu.run(input))))
       await model.destroy()
     }
+  })
+
+  it('gives 100 overlapping runs, more than the runs in flight, the bitwise logits of the runs alone', async () => {
+    const inputs = randomInputs(100, 29)
+    expect(inputs.length).toBeGreaterThan(2 * MAX_RUNS_IN_FLIGHT)
+    const model = await loadModel(bytes, { backend: 'webgpu', definition, gpu })
+    const alone = []
+    for (const input of inputs) alone.push(await logits(model, input))
+    const overlapping = await Promise.all(inputs.map((input) => logits(model, input)))
+    for (const [k, got] of overlapping.entries()) {
+      const expected = alone[k] ?? new Float32Array()
+      expect(new Uint32Array(got.buffer)).toEqual(new Uint32Array(expected.buffer))
+    }
+    await model.destroy()
+  })
+
+  it('fails only the invalid runs among many in flight', async () => {
+    const brokenAt = 7
+    const sometimes: ForwardOp<DenseLayer> = {
+      ...forwardOps.dense,
+      wgsl: (op, io) =>
+        forwardOps.dense.wgsl(op, io).map((pass) => ({
+          ...pass,
+          dispatch: (n) => (n === brokenAt ? ([1 << 20, 1, 1] as const) : pass.dispatch(n)),
+        })),
+    }
+    const ops = { layers: { ...forwardOps, dense: sometimes }, heads: headForwardOps }
+    const [loadError, backend] = await createWebGpuBackend(gpu, modelPlan, weights, ops)
+    if (loadError) throw new Error(loadError.message)
+    const inputs = Array.from({ length: 40 }, (_, k) =>
+      featurize(
+        modelPlan.definition.input,
+        Array.from({ length: 1 + (k % 10) }, (_unused, t) => words[(k + t) % words.length]).join(' '),
+      ),
+    )
+    const [, healthy] = await createWebGpuBackend(gpu, modelPlan, weights)
+    const results = await Promise.all(inputs.map((rows) => backend.run(rows)))
+    for (const [k, [error, data]] of results.entries()) {
+      const rows = inputs[k]
+      if (rows === undefined || healthy === undefined) throw new Error('no input')
+      if (rows.count === brokenAt) {
+        expect(error).toMatchObject({ code: 'RUN_GPU_FAILED', message: expect.stringContaining('validation') })
+      } else {
+        expect(error).toBeUndefined()
+        expect(data).toEqual((await healthy.run(rows))[1])
+      }
+    }
+    await backend.destroy()
+    await healthy?.destroy()
+  })
+
+  it('destroy waits for every overlapping run, also the ones that wait for a place', async () => {
+    const model = await loadModel(bytes, { backend: 'webgpu', definition, gpu })
+    const inputs = randomInputs(3 * MAX_RUNS_IN_FLIGHT, 31)
+    let settled = 0
+    const runs = inputs.map(async (input) => {
+      const result = await model.run(input)
+      settled += 1
+      return result
+    })
+    await model.destroy()
+    expect(settled).toBe(inputs.length)
+    for (const [error] of await Promise.all(runs)) expect(error).toBeUndefined()
+  })
+
+  it('settles every overlapping run with RUN_GPU_FAILED when the device is lost under them', async () => {
+    const adapter = await gpu.requestAdapter()
+    if (!adapter) throw new Error('no adapter')
+    const device = await adapter.requestDevice()
+    const model = await loadModel(bytes, { backend: 'webgpu', definition, device })
+    const runs = randomInputs(3 * MAX_RUNS_IN_FLIGHT, 37).map((input) => model.run(input))
+    device.destroy()
+    const failed = (await Promise.all(runs)).filter(([error]) => error?.code === 'RUN_GPU_FAILED')
+    // Runs read back before the loss may succeed; the ones still waiting for a place cannot.
+    expect(failed.length).toBeGreaterThanOrEqual(2 * MAX_RUNS_IN_FLIGHT)
+    await model.destroy()
   })
 
   it('destroy frees the model: every later run returns RUN_MODEL_DESTROYED, runs already started finish', async () => {

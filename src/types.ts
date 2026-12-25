@@ -510,7 +510,7 @@ export interface AvailabilityOptions {
 }
 
 export interface Model<D extends ModelDefinition = ModelDefinition, Id extends string = string> {
-  /** Runs may overlap: on WebGPU they go one at a time, in call order, and each gets its own result. */
+  /** Runs may overlap: each gets the result it gets alone. On WebGPU they are submitted in call order. */
   run(input: ModelInput): Promise<RunResult<ModelOutput<D, Id>>>
   inspect(): Inspection
   /**

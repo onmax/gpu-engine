@@ -14,6 +14,13 @@ const STORAGE = 0x0080
 const MAP_MODE_READ = 0x0001
 const SHADER_STAGE_COMPUTE = 0x4
 
+/**
+ * Runs submitted and not yet read back, per program. Each holds one readback buffer of `scratchLength` floats, which
+ * the program keeps for later runs, so this also bounds the memory overlapping runs add. 16 is where throughput
+ * levels off: 32 and 64 were no faster on apple metal-3 (Apple M4, Node; real browser: not run).
+ */
+export const MAX_RUNS_IN_FLIGHT = 16
+
 export interface ProgramOptions {
   /** All parameters, uploaded once: binding 0 of every pass. */
   readonly weights: Float32Array
@@ -31,8 +38,9 @@ export interface ProgramOptions {
 export interface Program {
   /**
    * Uploads the input and the token count, runs every pass in one command encoder and reads back the first
-   * `outputLength` floats of the last op's output. Rejects on a validation error, and after `destroy`. Runs share
-   * the input, params and scratch buffers, so they go one at a time, in call order.
+   * `outputLength` floats of the last op's output. Rejects on a validation error, and after `destroy`. Runs may
+   * overlap: they share the input, params and scratch buffers, are submitted in call order, and each gets the result
+   * it gets alone. At most `MAX_RUNS_IN_FLIGHT` are on the queue; later ones wait for a free place.
    */
   run(input: Int32Array | Float32Array, n: number, outputLength: number): Promise<Float32Array>
   /** Frees the buffers once the runs already called have finished. The device stays usable. */
@@ -125,11 +133,11 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
   const scratchB = buffer('scratch b', scratchLength, STORAGE | COPY_SRC)
   const temp = buffer('temp', scratchLength, STORAGE)
   const paramsData = new Uint32Array(1)
-  let staging: GPUBuffer | undefined
+  // Readback buffers no run is using. A run takes one or creates it, and gives it back once it is unmapped.
+  const idle: GPUBuffer[] = []
   const all = [weightBuffer, params, input, scratchA, scratchB, temp]
   const free = () => {
-    staging?.destroy()
-    for (const item of all) item.destroy()
+    for (const item of [...idle, ...all]) item.destroy()
   }
   if (weights.length > 0)
     device.queue.writeBuffer(weightBuffer, 0, weights.buffer, weights.byteOffset, weights.byteLength)
@@ -169,19 +177,26 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
   }
   const output = outputOf(ops.length - 1)
 
+  /**
+   * Submits one run and reads it back. Everything up to the first await is synchronous, so overlapping runs never
+   * interleave their writes, passes and error scopes. The queue executes the writes and the submits in the order they
+   * were issued, and `writeBuffer` copies its data at the call: each run's passes read its own input and params, and
+   * its copy to the readback buffer happens before the next run overwrites the scratch buffers.
+   */
   async function runOnce(data: Int32Array | Float32Array, n: number, outputLength: number): Promise<Float32Array> {
     if (data.length > inputLength) throw new Error(`input has ${data.length} elements, the buffer holds ${inputLength}`)
     if (outputLength > scratchLength) {
       throw new Error(`output of ${outputLength} floats exceeds the scratch buffer of ${scratchLength}`)
     }
+    let readback: GPUBuffer | undefined
     let submitted = false
     try {
       const { work, error } = scopedGpuWork(device, () => {
         paramsData[0] = n
         device.queue.writeBuffer(params, 0, paramsData)
         if (data.length > 0) device.queue.writeBuffer(input, 0, data.buffer, data.byteOffset, data.byteLength)
-        const readback = staging ?? buffer('readback', scratchLength, MAP_READ | COPY_DST)
-        staging = readback
+        const target = idle.pop() ?? buffer('readback', scratchLength, MAP_READ | COPY_DST)
+        readback = target
         const encoder = device.createCommandEncoder()
         const compute = encoder.beginComputePass()
         for (const step of steps) {
@@ -192,10 +207,10 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
           compute.dispatchWorkgroups(x, y, z)
         }
         compute.end()
-        if (outputLength > 0) encoder.copyBufferToBuffer(output, 0, readback, 0, outputLength * 4)
+        if (outputLength > 0) encoder.copyBufferToBuffer(output, 0, target, 0, outputLength * 4)
         device.queue.submit([encoder.finish()])
         submitted = true
-        return readback.mapAsync(MAP_MODE_READ).then(() => readback)
+        return target.mapAsync(MAP_MODE_READ).then(() => target)
       })
       const scopeError = await error
       if (submitted && scopeError) throw new Error(`run failed ${scopeError}`)
@@ -203,27 +218,42 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
       if (mapped.status === 'rejected') throw mapped.reason
       const result = new Float32Array(mapped.value.getMappedRange(0, outputLength * 4).slice(0))
       mapped.value.unmap()
+      idle.push(mapped.value)
       return result
     } catch (cause) {
-      // Destroy cancels a pending map without waiting for it. The next run allocates a fresh buffer.
-      staging?.destroy()
-      staging = undefined
+      // Destroy cancels a pending map without waiting for it. Only this run used the buffer; it never becomes idle.
+      readback?.destroy()
       throw cause
     }
   }
 
-  // Each run starts when the previous one has settled; `destroy` frees the buffers after the last run called.
-  let queue: Promise<unknown> = Promise.resolve()
+  let inFlight = 0
+  // Runs called while every place was taken, in call order. A run that settles hands its place to the first.
+  const waiting: (() => void)[] = []
+  async function runInTurn(data: Int32Array | Float32Array, n: number, outputLength: number): Promise<Float32Array> {
+    if (inFlight < MAX_RUNS_IN_FLIGHT) inFlight += 1
+    else await new Promise<void>((resolve) => waiting.push(resolve))
+    try {
+      return await runOnce(data, n, outputLength)
+    } finally {
+      const next = waiting.shift()
+      if (next === undefined) inFlight -= 1
+      else next()
+    }
+  }
+
+  // Settles once every run called so far has settled; `destroy` frees the buffers then.
+  let settled: Promise<void> = Promise.resolve()
   let destroyed: Promise<void> | undefined
   return {
     run(data, n, outputLength) {
       if (destroyed !== undefined) return Promise.reject(new Error('the program was destroyed'))
-      const result = queue.then(() => runOnce(data, n, outputLength))
-      queue = result.catch(() => undefined)
+      const result = runInTurn(data, n, outputLength)
+      settled = Promise.allSettled([settled, result]).then(() => undefined)
       return result
     },
     destroy() {
-      destroyed ??= queue.then(() => free())
+      destroyed ??= settled.then(() => free())
       return destroyed
     },
   }
