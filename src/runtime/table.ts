@@ -111,22 +111,26 @@ export interface SlicedJob<T> {
 
 /**
  * Drives the job to its end and returns its value, or throws its error. A task runs between slices of about
- * `SLICE_MS`. A clock that stands still never ends a slice, and a runtime without a clock or `MessageChannel` runs the
- * job in one stretch.
+ * `SLICE_MS`. A clock that stands still never ends a slice, and a runtime without a clock or `MessageChannel`,
+ * or whose channel throws, runs the job in one stretch.
  *
  * A driver awaits only its own `nextTask()`, never another driver, so an abandoned one stops nobody. It runs a slice
  * only when no other driver ran one while it slept: the drivers then take one slice per round between them, and one of
  * them always goes on.
  */
 export async function driveJob<T>(job: SlicedJob<T>): Promise<T> {
-  const canYield = typeof MessageChannel !== 'undefined' && typeof performance !== 'undefined'
+  let canYield = typeof MessageChannel !== 'undefined' && typeof performance !== 'undefined'
   // Without a yield to go to, a clock that stands still never ends the slice.
   const now = () => (canYield ? performance.now() : 0)
   let seen = 0
   while (job.outcome === undefined) {
     if (canYield && job.slices !== seen) {
       seen = job.slices
-      await nextTask()
+      try {
+        await nextTask()
+      } catch {
+        canYield = false
+      }
       continue
     }
     job.slices++
