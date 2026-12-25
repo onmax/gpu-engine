@@ -9,10 +9,11 @@ import { featurize } from '../kit/featurize.ts'
 import { createForwardScratch, type ForwardScratch } from '../kit/forward.ts'
 import { definitionHash, kindOf, plan as planOf } from '../kit/plan.ts'
 import { decodeWithPlan } from '../kit/weights.ts'
-import { AUTO_WEBGPU_MIN_MACS, chooseBackend } from './auto.ts'
+import { infoName, thresholdFor } from './adapter.ts'
+import { AUTO_WEBGPU_HARDWARE_MIN_MACS, chooseBackend, type Threshold } from './auto.ts'
 import { runCpu } from './cpu.ts'
 import { checkTable, encodeTable, type EncodedTable } from './table.ts'
-import type { WebGpuBackend } from './webgpu.ts'
+import type { WebGpuBackend, WebGpuTarget } from './webgpu.ts'
 import type {
   Availability,
   AvailabilityOptions,
@@ -41,7 +42,8 @@ export interface RawLogits {
 /** How a loaded model runs: on the CPU, or on a WebGPU device, where `auto` picks per run. */
 interface Runner {
   readonly gpu?: WebGpuBackend
-  readonly auto?: boolean
+  /** The adapter's threshold, on a model where `auto` picks per run. */
+  readonly auto?: Threshold
   /** The backend of the latest run (before any run, of the load) and the rule that chose it. */
   chosen: Availability
 }
@@ -154,7 +156,7 @@ function targetOf(options: { readonly gpu?: GpuEntryPoint; readonly device?: Gpu
 
 /** Opens WebGPU on the target lazily, so CPU-only runs and initial app bundles never load WebGPU or WGSL code. */
 async function openWebGpu(
-  target: Exclude<Target, { kind: 'none' }>,
+  target: WebGpuTarget,
   modelPlan: ModelPlan,
   weights: Float32Array,
   table: EncodedTable | undefined,
@@ -172,6 +174,66 @@ async function openWebGpu(
 
 function autoCpu(rule: string, detail: string): Availability {
   return { backend: 'cpu', reason: `auto chose cpu by the rule "${rule}": ${detail}` }
+}
+
+/** The CPU choice of a model whose longest run stays below `threshold`, else undefined. `where` ends the reason. */
+function belowAtMax(modelPlan: ModelPlan, threshold: Threshold, where = ''): Availability | undefined {
+  const longest = chooseBackend(modelPlan.macsPerToken, modelPlan.maxTokens, threshold)
+  if (longest.backend === 'webgpu') return undefined
+  return { ...longest, reason: `${longest.reason}, at input.max, the most tokens a run can have${where}` }
+}
+
+/** The adapter info of a device or adapter. A getter that throws names nothing. */
+function infoOf(read: () => GPUAdapterInfo | undefined): GPUAdapterInfo | undefined {
+  try {
+    return read()
+  } catch {
+    return undefined
+  }
+}
+
+type AutoTarget =
+  | { readonly kind: 'cpu'; readonly chosen: Availability }
+  | { readonly kind: 'webgpu'; readonly target: WebGpuTarget; readonly threshold: Threshold }
+
+function onCpu(chosen: Availability): AutoTarget {
+  return { kind: 'cpu', chosen }
+}
+
+/**
+ * `auto` rules 1 to 4, for `loadModel` and `availability` alike. The hardware threshold is the
+ * lowest one, so a model that cannot reach it takes the CPU before an adapter is requested. The adapter then names its
+ * own threshold, before a device opens or the WebGPU code loads.
+ */
+async function autoTarget(target: Target, modelPlan: ModelPlan): Promise<AutoTarget> {
+  if (target.kind === 'none') return onCpu(autoCpu('no WebGPU entry point', target.why))
+  const small = belowAtMax(modelPlan, {
+    name: 'AUTO_WEBGPU_HARDWARE_MIN_MACS',
+    macs: AUTO_WEBGPU_HARDWARE_MIN_MACS,
+  })
+  if (small !== undefined) return onCpu(small)
+  let found: WebGpuTarget = target
+  let info: GPUAdapterInfo | undefined
+  if (target.kind === 'device') {
+    info = infoOf(() => target.device.adapterInfo)
+  } else {
+    let adapter: GPUAdapter | null
+    try {
+      adapter = await target.entry.requestAdapter()
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      return onCpu(autoCpu('no WebGPU adapter', `RUN_BACKEND_UNAVAILABLE: requestAdapter failed: ${reason}`))
+    }
+    if (!adapter) {
+      return onCpu(autoCpu('no WebGPU adapter', 'RUN_BACKEND_UNAVAILABLE: the WebGPU entry point found no adapter'))
+    }
+    const { entry } = target
+    found = { kind: 'adapter', adapter, entry }
+    info = infoOf(() => adapter.info)
+  }
+  const threshold = thresholdFor(info)
+  const below = belowAtMax(modelPlan, threshold, `, on ${infoName(info)}`)
+  return below === undefined ? { kind: 'webgpu', target: found, threshold } : onCpu(below)
 }
 
 /** A backend request the switch knows, or the error for any other value. */
@@ -210,27 +272,19 @@ async function openBackend(
       },
     ]
   }
-  if (target.kind === 'none') return [undefined, { chosen: autoCpu('no WebGPU entry point', target.why) }]
-  const longest = chooseBackend(modelPlan.macsPerToken, modelPlan.maxTokens, AUTO_WEBGPU_MIN_MACS)
-  if (longest.backend === 'cpu') {
-    return [
-      undefined,
-      { chosen: { ...longest, reason: `${longest.reason}, at input.max, the most tokens a run can have` } },
-    ]
-  }
-  const [error, opened] = await openWebGpu(target, modelPlan, weights, table)
-  if (error) {
-    const rule = error.code === 'RUN_BACKEND_UNAVAILABLE' ? 'no WebGPU adapter' : 'WebGPU failed to start'
-    return [undefined, { chosen: autoCpu(rule, `${error.code}: ${error.message}`) }]
-  }
+  const choice = await autoTarget(target, modelPlan)
+  if (choice.kind === 'cpu') return [undefined, { chosen: choice.chosen }]
+  const { threshold } = choice
+  const [error, opened] = await openWebGpu(choice.target, modelPlan, weights, table)
+  if (error) return [undefined, { chosen: autoCpu('WebGPU failed to start', `${error.code}: ${error.message}`) }]
   return [
     undefined,
     {
       gpu: opened.backend,
-      auto: true,
+      auto: threshold,
       chosen: {
         backend: 'webgpu',
-        reason: `auto opened WebGPU on ${opened.where} and picks per run: webgpu when ${modelPlan.macsPerToken} multiply-adds per token * tokens >= AUTO_WEBGPU_MIN_MACS = ${AUTO_WEBGPU_MIN_MACS}, else cpu; no run yet`,
+        reason: `auto opened WebGPU on ${opened.where} and picks per run: webgpu when ${modelPlan.macsPerToken} multiply-adds per token * tokens >= ${threshold.name} = ${threshold.macs}, else cpu; no run yet`,
       },
     },
   ]
@@ -254,28 +308,14 @@ async function autoAvailability(definition: ModelDefinition | undefined, target:
     const { code, message } = toRunError(error)
     return { backend: 'cpu', reason: `auto cannot choose for this definition, so it answers cpu: ${code}: ${message}` }
   }
-  const longest = chooseBackend(modelPlan.macsPerToken, modelPlan.maxTokens, AUTO_WEBGPU_MIN_MACS)
-  if (longest.backend === 'cpu') {
-    return { ...longest, reason: `${longest.reason}, at input.max, the most tokens a run can have` }
-  }
-  let rule = 'WebGPU device given'
-  if (target.kind === 'entry') {
-    let adapter: GPUAdapter | null
-    try {
-      adapter = await target.entry.requestAdapter()
-    } catch (error) {
-      return autoCpu(
-        'no WebGPU adapter',
-        `requestAdapter failed: ${error instanceof Error ? error.message : String(error)}`,
-      )
-    }
-    if (!adapter) return autoCpu('no WebGPU adapter', 'the WebGPU entry point found no adapter')
-    rule = 'WebGPU adapter found'
-  }
-  const from = Math.ceil(AUTO_WEBGPU_MIN_MACS / modelPlan.macsPerToken)
+  const choice = await autoTarget(target, modelPlan)
+  if (choice.kind === 'cpu') return choice.chosen
+  const { threshold } = choice
+  const rule = target.kind === 'device' ? 'WebGPU device given' : 'WebGPU adapter found'
+  const from = Math.ceil(threshold.macs / modelPlan.macsPerToken)
   return {
     backend: 'webgpu',
-    reason: `auto chose webgpu by the rule "${rule}": the model opens WebGPU and picks per run, webgpu from ${from} tokens (${modelPlan.macsPerToken} multiply-adds per token * tokens >= AUTO_WEBGPU_MIN_MACS = ${AUTO_WEBGPU_MIN_MACS}), cpu below`,
+    reason: `auto chose webgpu by the rule "${rule}": the model opens WebGPU and picks per run, webgpu from ${from} tokens (${modelPlan.macsPerToken} multiply-adds per token * tokens >= ${threshold.name} = ${threshold.macs}), cpu below`,
   }
 }
 
@@ -386,8 +426,8 @@ async function logitsOf(state: LoadState, input: ModelInput): Promise<RunResult<
     const { runner } = state
     // This run's choice stays local; `inspect()` reads the choice of the latest run started.
     const choice =
-      runner.gpu !== undefined && runner.auto === true
-        ? chooseBackend(state.plan.macsPerToken, rows.count, AUTO_WEBGPU_MIN_MACS)
+      runner.gpu !== undefined && runner.auto !== undefined
+        ? chooseBackend(state.plan.macsPerToken, rows.count, runner.auto)
         : runner.chosen
     runner.chosen = choice
     if (runner.gpu === undefined || choice.backend === 'cpu') {

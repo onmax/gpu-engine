@@ -4,6 +4,7 @@
 import * as v from 'valibot'
 import { diagnostics, engineError } from '../errors.ts'
 import type { DiagnosticCode } from '../errors.ts'
+import { softwareAdapter } from '../runtime/adapter.ts'
 import type {
   GateLine,
   ModelDefinition,
@@ -95,20 +96,6 @@ const levelNames: Readonly<Record<SealLevel, string>> = {
   1: 'convention and lint',
   2: 'counted reads',
   3: 'out of reach',
-}
-
-const softwareAdapters = /llvmpipe|lavapipe|swiftshader|softpipe|\bwarp\b|software/iu
-/** Software rasterizers by name, looked up in this order, so `mesa software llvmpipe` is named `llvmpipe`. */
-const softwareNames = ['llvmpipe', 'lavapipe', 'swiftshader', 'softpipe', 'warp']
-
-/**
- * `software adapter (llvmpipe)` for a known software rasterizer, `software adapter` for another adapter whose name
- * says software, and undefined for any other adapter, which parity counts as a real GPU.
- */
-export function softwareAdapter(adapter: string): string | undefined {
-  if (!softwareAdapters.test(adapter)) return undefined
-  const name = softwareNames.find((candidate) => new RegExp(`\\b${candidate}\\b`, 'iu').test(adapter))
-  return name === undefined ? 'software adapter' : `software adapter (${name})`
 }
 
 function paritySection(report: Report, parity: ParityFile | null): string[] {

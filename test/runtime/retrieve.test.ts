@@ -203,6 +203,49 @@ describe('loadModel with a retrieve head', () => {
     }
   })
 
+  it.each<[string, ModelDefinition]>([
+    ['the synthetic model', retrieveModel],
+    [
+      'every layer kind',
+      {
+        ...retrieveModel,
+        net: [
+          { kind: 'embed', size: 24 },
+          { kind: 'conv', taps: 3 },
+          { kind: 'biScan', size: 8 },
+          { kind: 'dense', size: 5, activation: 'relu' },
+        ],
+        head: { kind: 'retrieve', size: 7 },
+      },
+    ],
+    ['a huge input.max', { ...retrieveModel, input: { ...retrieveModel.input, max: 1_000_000_000 } }],
+  ])('encodes a long, empty or Unicode row as if it were alone, with %s', (_name, definition) => {
+    const long = plan(definition)
+    const seeded = seededWeights(definition, 9).weights
+    const texts = [
+      'one two three',
+      'word '.repeat(500),
+      '',
+      '東京 é 😀',
+      '\ud800 x \udc00',
+      '  ',
+      'a',
+      'x1.'.repeat(90),
+      '',
+    ]
+    const rows = texts.map((text, index) => ({ id: `r${index}`, text }))
+    const encoded = encodeTable(long, seeded, rows)
+    const alone = texts.flatMap((text) => {
+      const { rows: features, count } = featurize(long.definition.input, text)
+      return Array.from(forward(long, seeded, features, count))
+    })
+    expect(encoded.vectors).toEqual(Float32Array.from(alone))
+    // The next table must not write over the vectors of the last one.
+    const kept = encoded.vectors.slice()
+    encodeTable(long, seeded, rows.toReversed())
+    expect(encoded.vectors).toEqual(kept)
+  })
+
   it('returns the load error rather than the table error for bad weights', async () => {
     const model = await loadModel(new Uint8Array(8), { backend: 'cpu' })
     expect((await model.run('x'))[0]?.code).toBe('WEIGHTS_FORMAT_INVALID')
