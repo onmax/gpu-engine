@@ -34,6 +34,8 @@ export function scheduledRate(rate: number, warmup: number, step: number, total:
 /**
  * One bias-corrected Adam step that also reports whether every updated weight stayed finite.
  * Callers whose weights started finite can use this to avoid a second full-array finiteness scan.
+ * `ranges` limits the step to those weights (ascending `from, end` pairs, see src/train/live.ts); every weight outside
+ * them must have a zero gradient and zero moments, which a step leaves alone anyway.
  */
 export function adamStepChecked(
   state: AdamState,
@@ -41,6 +43,7 @@ export function adamStepChecked(
   grads: Float32Array,
   step: number,
   rate: number,
+  ranges: readonly number[] = [0, weights.length],
 ): boolean {
   const { m, v } = state
   const correction1 = 1 - ADAM_BETA1 ** step
@@ -57,21 +60,24 @@ export function adamStepChecked(
     correction1 > 0 &&
     correction2 > 0
   if (skipZero) {
-    for (let index = 0; index < count; index++) {
-      const g = grads[index]!
-      const mPrev = m[index]!
-      const vPrev = v[index]!
-      if (g === 0 && mPrev === 0 && vPrev === 0) continue
-      const mi = ADAM_BETA1 * mPrev + oneMinusBeta1 * g
-      const vi = ADAM_BETA2 * vPrev + oneMinusBeta2 * g * g
-      m[index] = mi
-      const rounded = Math.fround(vi)
-      v[index] = Number.isFinite(rounded) ? rounded : vi
-      const next = Math.fround(
-        weights[index]! - (rate * (mi / correction1)) / (Math.sqrt(vi / correction2) + ADAM_EPSILON),
-      )
-      weights[index] = next
-      if (!Number.isFinite(next)) finite = false
+    for (let k = 0; k < ranges.length; k += 2) {
+      const end = ranges[k + 1]!
+      for (let index = ranges[k]!; index < end; index++) {
+        const g = grads[index]!
+        const mPrev = m[index]!
+        const vPrev = v[index]!
+        if (g === 0 && mPrev === 0 && vPrev === 0) continue
+        const mi = ADAM_BETA1 * mPrev + oneMinusBeta1 * g
+        const vi = ADAM_BETA2 * vPrev + oneMinusBeta2 * g * g
+        m[index] = mi
+        const rounded = Math.fround(vi)
+        v[index] = Number.isFinite(rounded) ? rounded : vi
+        const next = Math.fround(
+          weights[index]! - (rate * (mi / correction1)) / (Math.sqrt(vi / correction2) + ADAM_EPSILON),
+        )
+        weights[index] = next
+        if (!Number.isFinite(next)) finite = false
+      }
     }
     return finite
   }
