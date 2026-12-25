@@ -79,14 +79,6 @@ export function* encodeRows(
   return { ids: table.map((row) => row.id), rows: table.length, size, vectors }
 }
 
-/** Encodes the whole table in one synchronous stretch. */
-export function encodeTable(modelPlan: ModelPlan, weights: Float32Array, table: readonly TableRow[]): EncodedTable {
-  const encoding = encodeRows(modelPlan, weights, table)
-  let step = encoding.next()
-  while (step.done !== true) step = encoding.next()
-  return step.value
-}
-
 /** How long the sliced encode holds the thread before it yields: under a third of a 60 Hz frame. */
 const SLICE_MS = 5
 
@@ -128,6 +120,8 @@ export interface SlicedJob<T> {
  */
 export async function driveJob<T>(job: SlicedJob<T>): Promise<T> {
   const canYield = typeof MessageChannel !== 'undefined' && typeof performance !== 'undefined'
+  // Without a yield to go to, a clock that stands still never ends the slice.
+  const now = () => (canYield ? performance.now() : 0)
   let seen = 0
   while (job.outcome === undefined) {
     if (canYield && job.slices !== seen) {
@@ -137,10 +131,10 @@ export async function driveJob<T>(job: SlicedJob<T>): Promise<T> {
     }
     job.slices++
     try {
-      const sliceEnd = canYield ? performance.now() + SLICE_MS : 0
+      const sliceEnd = now() + SLICE_MS
       let step
       do step = job.steps.next()
-      while (step.done !== true && !(canYield && performance.now() >= sliceEnd))
+      while (step.done !== true && now() < sliceEnd)
       if (step.done === true) {
         const { value } = step
         job.outcome = () => value

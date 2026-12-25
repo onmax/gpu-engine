@@ -209,13 +209,14 @@ export async function shareTable(
   // Looks again after each encode: of the loads that drove one, the first may have started another. Nothing yields
   // between the last look and the push, so two loads never both start.
   let finished: SharedRows | undefined
-  let other: Encoding | undefined
-  while (worthwhile && (other = overlappingEncode(modelPlan, weights, texts)) !== undefined) {
+  let other = worthwhile ? overlappingEncode(modelPlan, weights, texts) : undefined
+  while (other !== undefined) {
     try {
       finished = await driveJob(other)
     } catch {
       // The load that started it reports the error. This one encodes its own rows.
     }
+    other = overlappingEncode(modelPlan, weights, texts)
   }
   const steps = rowsFor(modelPlan, weights, table, texts, worthwhile, finished)
   const encoding: Encoding = { plan: modelPlan, weights, texts, steps, slices: 0 }

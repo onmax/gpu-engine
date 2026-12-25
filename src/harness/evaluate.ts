@@ -9,7 +9,8 @@ import { goldRanking, scoreRows } from '../heads/retrieve.ts'
 import { featurize } from '../kit/featurize.ts'
 import { forward } from '../kit/forward.ts'
 import { kindOf, plan as planOf } from '../kit/plan.ts'
-import { encodeTable, type EncodedTable } from '../runtime/table.ts'
+import { encodeTable } from '../runtime/encode-table.ts'
+import { type EncodedTable } from '../runtime/table.ts'
 import type {
   EvalDefinition,
   Example,
