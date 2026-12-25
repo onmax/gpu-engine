@@ -50,7 +50,7 @@ const PAUSE_UNITS = 256
  * every `PAUSE_UNITS` of text, so one loop serves the synchronous and the sliced encode. Nothing a pause can change is
  * read after it.
  */
-function* encodeRows(
+export function* encodeRows(
   modelPlan: ModelPlan,
   weights: Float32Array,
   table: readonly TableRow[],
@@ -108,27 +108,60 @@ function nextTask(): Promise<void> {
   })
 }
 
+/** Work that pauses at each `yield`, and that any number of loads drive to its end together. */
+export interface SlicedJob<T> {
+  readonly steps: Generator<undefined, T, undefined>
+  /** Slices run so far, by any driver. */
+  slices: number
+  /** Set once, by the slice that ends the work. */
+  outcome?: { readonly value: T } | { readonly error: unknown }
+}
+
+/** Runs the job until it ends or, on a runtime that can yield, until `SLICE_MS` have passed. Never throws. */
+function runSlice<T>(job: SlicedJob<T>, canYield: boolean): void {
+  job.slices++
+  try {
+    const sliceEnd = canYield ? performance.now() + SLICE_MS : 0
+    let step = job.steps.next()
+    while (step.done !== true) {
+      if (canYield && performance.now() >= sliceEnd) return
+      step = job.steps.next()
+    }
+    job.outcome = { value: step.value }
+  } catch (error) {
+    job.outcome = { error }
+  }
+}
+
 /**
- * `encodeTable` for `loadModel`, with the same vectors: a task runs between slices of about `SLICE_MS`. A clock that
- * stands still never ends a slice, and a runtime without a clock or `MessageChannel` encodes in one stretch.
+ * Drives the job to its end and returns its value, or throws its error. A task runs between slices of about
+ * `SLICE_MS`. A clock that stands still never ends a slice, and a runtime without a clock or `MessageChannel` runs the
+ * job in one stretch.
+ *
+ * A driver awaits only its own `nextTask()`, never another driver, so an abandoned one stops nobody. It runs a slice
+ * only when no other driver ran one while it slept: the drivers then take one slice per round between them, and one of
+ * them always goes on.
  */
-export async function encodeTableInSlices(
+export async function driveJob<T>(job: SlicedJob<T>): Promise<T> {
+  const canYield = typeof MessageChannel !== 'undefined' && typeof performance !== 'undefined'
+  let seen = 0
+  while (job.outcome === undefined) {
+    if (canYield && job.slices !== seen) {
+      seen = job.slices
+      await nextTask()
+    } else {
+      runSlice(job, canYield)
+    }
+  }
+  if ('error' in job.outcome) throw job.outcome.error
+  return job.outcome.value
+}
+
+/** `encodeTable` for `loadModel`, with the same vectors, in slices. */
+export function encodeTableInSlices(
   modelPlan: ModelPlan,
   weights: Float32Array,
   table: readonly TableRow[],
 ): Promise<EncodedTable> {
-  if (typeof MessageChannel === 'undefined' || typeof performance === 'undefined') {
-    return encodeTable(modelPlan, weights, table)
-  }
-  const encoding = encodeRows(modelPlan, weights, table)
-  let sliceEnd = performance.now() + SLICE_MS
-  let step = encoding.next()
-  while (step.done !== true) {
-    if (performance.now() >= sliceEnd) {
-      await nextTask()
-      sliceEnd = performance.now() + SLICE_MS
-    }
-    step = encoding.next()
-  }
-  return step.value
+  return driveJob({ steps: encodeRows(modelPlan, weights, table), slices: 0 })
 }

@@ -55,6 +55,29 @@ async function reach(rows: number, of: number): Promise<void> {
   expect(featurized.length).toBeLessThan(of)
 }
 
+const ignore = () => undefined
+const deadPort = { addEventListener: ignore, start: ignore, postMessage: ignore, close: ignore }
+
+/** After `lose(n)`, the next `n` channels never deliver their message, as in a request that was cancelled. */
+function losableMessages() {
+  const Native = MessageChannel
+  let losing = 0
+  let lost = 0
+  const channel = function channel() {
+    if (losing === 0) return new Native()
+    losing--
+    lost++
+    return { port1: deadPort, port2: deadPort }
+  }
+  vi.stubGlobal('MessageChannel', channel)
+  return {
+    lose: (count: number) => {
+      losing = count
+    },
+    lost: () => lost,
+  }
+}
+
 /** The result of `work` and the texts it featurized. */
 async function counted<T>(work: () => T | Promise<T>): Promise<{ readonly result: T; readonly texts: unknown[] }> {
   featurized.length = 0
@@ -68,6 +91,13 @@ async function loadAndDrop(table: readonly TableRow[]): Promise<WeakRef<object>[
   await load(table)
   const { rows } = await shareTable(plan(retrieveModel), file.weights.slice(), table)
   return [new WeakRef(rows), new WeakRef(rows.vectors), new WeakRef(rows.texts)]
+}
+
+/** Starts an encode and keeps only a weak reference to its weights. */
+function abandon(table: readonly TableRow[]): WeakRef<object> {
+  const weights = file.weights.slice()
+  void shareTable(plan(retrieveModel), weights, table)
+  return new WeakRef(weights)
 }
 
 const alive = (refs: readonly WeakRef<object>[]) => refs.filter((ref) => ref.deref() !== undefined).length
@@ -243,6 +273,7 @@ describe('rows shared between live models', () => {
 describe('loads that overlap', () => {
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   it('encodes a table once for loads that start before or during its encode', async () => {
@@ -261,7 +292,8 @@ describe('loads that overlap', () => {
   it('does not hold up a load that can take no rows from the running encode', async () => {
     yieldOften()
     const large = tableOf('running', 2000)
-    const small = tableOf('beside it')
+    // The first rows of the running table: too few to be worth finishing it.
+    const small = large.slice(0, 40)
     const other = seededWeights(retrieveModel, 6)
     let done = false
     const { result, texts } = await counted(async () => {
@@ -278,7 +310,78 @@ describe('loads that overlap', () => {
     await expectFresh(result[2], large.slice(0, 40), other.weights)
   })
 
-  it('encodes the rows itself when the load it waited for fails', async () => {
+  it('finishes the encode of a load abandoned before it joins, and encodes no row twice', async () => {
+    yieldOften()
+    const messages = losableMessages()
+    const table = tableOf('abandoned', 400)
+    messages.lose(1)
+    const settled = vi.fn()
+    const { result, texts } = await counted(() => {
+      void load(table).finally(settled)
+      return load(table)
+    })
+    expect(messages.lost()).toBe(1)
+    expect(settled).not.toHaveBeenCalled()
+    expect(texts).toEqual(table.map((row) => row.text))
+    await expectFresh(result, table)
+  })
+
+  it.each([1, 2, 3])('goes on when %i of 4 loads are abandoned in the middle of the encode', async (count) => {
+    yieldOften()
+    const messages = losableMessages()
+    const table = tableOf(`abandoned ${count}`, 400)
+    const loaded: Model[] = []
+    const { texts } = await counted(async () => {
+      for (let k = 0; k < 4; k++) void load(table).then((model) => loaded.push(model))
+      await reach(50, 400)
+      messages.lose(count)
+      while (loaded.length < 4 - count) await new Promise((resolve) => setImmediate(resolve))
+    })
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(messages.lost()).toBe(count)
+    expect(loaded).toHaveLength(4 - count)
+    expect(texts).toEqual(table.map((row) => row.text))
+    for (const model of loaded) await expectFresh(model, table)
+  })
+
+  it('does not hold an encode that every load abandoned', async () => {
+    yieldOften()
+    const messages = losableMessages()
+    const table = tableOf('let go of', 400)
+    messages.lose(1)
+    const refs = [abandon(table)]
+    expect(messages.lost()).toBe(1)
+    await collectGarbage()
+    expect(alive(refs)).toBe(0)
+    const { result, texts } = await counted(() => load(table))
+    expect(texts).toHaveLength(400)
+    await expectFresh(result, table)
+  })
+
+  it('runs one slice between two tasks, however many loads share the encode', async () => {
+    yieldOften()
+    const table = tableOf('one slice', 400)
+    let last = 0
+    let most = 0
+    const { result } = await counted(async () => {
+      let loading = true
+      const turn = () => {
+        most = Math.max(most, featurized.length - last)
+        last = featurized.length
+        if (loading) setImmediate(turn)
+      }
+      const loads = Promise.all(Array.from({ length: 5 }, () => load(table)))
+      turn()
+      const models = await loads
+      loading = false
+      return models
+    })
+    // A slice is the rows of one stretch of 256 UTF-16 units: 14 to 17 of these.
+    expect(most).toBeLessThan(2 * 17)
+    for (const model of result) await expectFresh(model, table)
+  })
+
+  it('encodes the rows itself when the load it joined fails', async () => {
     yieldOften()
     const table = tableOf('failed', 200)
     failing.text = table[150]!.text

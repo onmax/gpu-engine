@@ -3,7 +3,7 @@
 
 import { definitionJson } from '../kit/plan.ts'
 import type { ModelPlan, TableRow } from '../types.ts'
-import { encodeTableInSlices, type EncodedTable } from './table.ts'
+import { driveJob, encodeRows, encodeTableInSlices, type EncodedTable, type SlicedJob } from './table.ts'
 
 /** A table's texts and what encodes them. */
 interface EncoderTexts {
@@ -17,10 +17,8 @@ export interface SharedRows extends EncoderTexts {
   readonly vectors: Float32Array
 }
 
-/** A table a load is encoding. `done` resolves when that ends, also when it fails. */
-interface Encoding extends EncoderTexts {
-  readonly done: Promise<void>
-}
+/** The encode of a table, driven by every load that wants its rows. */
+interface Encoding extends EncoderTexts, SlicedJob<SharedRows> {}
 
 /** Rows sampled of a new table to find the live table closest to it, and to tell whether looking up texts can pay. */
 const SAMPLES = 16
@@ -36,8 +34,8 @@ const MAX_WEIGHTS_PER_ROW = 1000
 
 /** The shared rows of live models, oldest first. Complete rows only: a load adds them once every row is encoded. */
 let live: WeakRef<SharedRows>[] = []
-/** The tables being encoded now. */
-const encodings = new Set<Encoding>()
+/** The running encodes. Only the loads that drive one hold it, so an abandoned one is finished by a later load or lost. */
+let encodings: WeakRef<Encoding>[] = []
 
 function sameBits(a: Float32Array, b: Float32Array): boolean {
   if (a === b) return true
@@ -110,19 +108,22 @@ function findRows(held: readonly string[], texts: readonly string[]): Int32Array
   return found
 }
 
-/** The row vectors of `table`: those of `from` for the texts it holds, the others encoded. */
-async function takeRows(
+/**
+ * The row vectors of `table`: those of `from` for the texts it holds, the others encoded.
+ * @yields At the pauses of `encodeRows`.
+ */
+function* takeRows(
   from: SharedRows,
   found: Int32Array,
   modelPlan: ModelPlan,
   weights: Float32Array,
   table: readonly TableRow[],
-): Promise<Float32Array> {
+): Generator<undefined, Float32Array, undefined> {
   const missing = table.filter((_, index) => found[index] === -1)
-  if (missing.length === table.length) return (await encodeTableInSlices(modelPlan, weights, table)).vectors
+  if (missing.length === table.length) return (yield* encodeRows(modelPlan, weights, table)).vectors
   const size = modelPlan.outWidth
   const vectors = new Float32Array(table.length * size)
-  const encoded = missing.length === 0 ? from.vectors : (await encodeTableInSlices(modelPlan, weights, missing)).vectors
+  const encoded = missing.length === 0 ? from.vectors : (yield* encodeRows(modelPlan, weights, missing)).vectors
   let next = 0
   for (let start = 0; start < table.length;) {
     const taken = found[start] !== -1
@@ -138,34 +139,47 @@ async function takeRows(
   return vectors
 }
 
-/** The shared rows of `texts`: live ones when every text is equal, else new ones that take what a live table holds. */
-async function rowsFor(
+/**
+ * The shared rows of `texts`: live ones when every text is equal, else new ones that take what a live table holds. The
+ * last step makes new rows live, so nobody finds rows that are not complete. `finished` are rows this load just helped
+ * to encode, which no model may hold yet.
+ * @yields At the pauses of `encodeRows`.
+ */
+function* rowsFor(
   modelPlan: ModelPlan,
   weights: Float32Array,
   table: readonly TableRow[],
   texts: readonly string[],
-): Promise<SharedRows> {
-  const from = closestRows(modelPlan, weights, texts)
+  finished: SharedRows | undefined,
+): Generator<undefined, SharedRows, undefined> {
+  const from = closestRows(modelPlan, weights, texts) ?? finished
   let rows: SharedRows
   if (from === undefined) {
-    rows = { plan: modelPlan, weights, texts, vectors: (await encodeTableInSlices(modelPlan, weights, table)).vectors }
+    rows = { plan: modelPlan, weights, texts, vectors: (yield* encodeRows(modelPlan, weights, table)).vectors }
   } else {
     const found = findRows(from.texts, texts)
     if (from.texts.length === texts.length && found.every((row, index) => row === index)) return from
-    rows = { ...from, texts, vectors: await takeRows(from, found, modelPlan, from.weights, table) }
+    rows = { ...from, texts, vectors: yield* takeRows(from, found, modelPlan, from.weights, table) }
   }
   live.push(new WeakRef(rows))
   return rows
 }
 
-/** A running encode of the same encoder that agrees with `texts` on a sampled row, so waiting for it can save work. */
+/** A running encode of the same encoder that holds enough of `texts`, in few enough rows, to be worth driving. */
 function overlappingEncode(
   modelPlan: ModelPlan,
   weights: Float32Array,
   texts: readonly string[],
 ): Encoding | undefined {
-  for (const other of encodings) {
-    if (agreement(other.texts, texts) > 0 && sameEncoder(other, modelPlan, weights)) return other
+  encodings = encodings.filter((ref) => {
+    const encoding = ref.deref()
+    return encoding !== undefined && encoding.outcome === undefined
+  })
+  const enough = Math.min(SAMPLES, texts.length) / 2
+  for (const ref of encodings) {
+    const other = ref.deref()
+    if (other === undefined || other.texts.length > texts.length * LOOKUP_FACTOR) continue
+    if (agreement(other.texts, texts) >= enough && sameEncoder(other, modelPlan, weights)) return other
   }
   return undefined
 }
@@ -190,17 +204,20 @@ export async function shareTable(
     const { vectors } = await encodeTableInSlices(modelPlan, weights, table)
     return encodedWith({ plan: modelPlan, weights, texts, vectors })
   }
-  // Looks again after each wait: of the loads that waited for one encode, the first may have started another. Nothing
-  // yields between the last look and `encodings.add`, so two loads never both start.
+  // Looks again after each encode: of the loads that drove one, the first may have started another. Nothing yields
+  // between the last look and the push, so two loads never both start.
+  let finished: SharedRows | undefined
   let other = overlappingEncode(modelPlan, weights, texts)
   while (other !== undefined) {
-    await other.done
+    try {
+      finished = await driveJob(other)
+    } catch {
+      // The load that started it reports the error. This one encodes its own rows.
+    }
     other = overlappingEncode(modelPlan, weights, texts)
   }
-  const encoded = rowsFor(modelPlan, weights, table, texts)
-  // Resolves to nothing, so the entry never keeps the vectors.
-  const forget = () => void encodings.delete(encoding)
-  const encoding: Encoding = { plan: modelPlan, weights, texts, done: encoded.then(forget, forget) }
-  encodings.add(encoding)
-  return encodedWith(await encoded)
+  const steps = rowsFor(modelPlan, weights, table, texts, finished)
+  const encoding: Encoding = { plan: modelPlan, weights, texts, steps, slices: 0 }
+  encodings.push(new WeakRef(encoding))
+  return encodedWith(await driveJob(encoding))
 }
