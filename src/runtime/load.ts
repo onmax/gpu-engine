@@ -385,13 +385,12 @@ async function load(weights: unknown, options: Partial<LoadOptions> | undefined)
     checkDefinition(settings.definition, hash)
     macs = modelPlan.macsPerToken
     if (requestError) return failed(requestError)
-    const shared =
-      modelPlan.definition.head.kind === 'retrieve'
-        ? shareTable(modelPlan, values, checkTable(settings.table))
-        : undefined
+    const rows = modelPlan.definition.head.kind === 'retrieve' ? checkTable(settings.table) : undefined
+    const target = request === 'cpu' ? NO_TARGET : targetOf(settings)
+    // The encode yields, so every option is read above it.
+    const shared = rows === undefined ? undefined : await shareTable(modelPlan, values, rows)
     const table = shared?.table
     const usedWeights = shared?.rows.weights ?? values
-    const target = request === 'cpu' ? NO_TARGET : targetOf(settings)
     const [backendError, runner] = await openBackend(request, target, modelPlan, usedWeights, table)
     if (backendError) return failed(backendError)
     const head = modelPlan.definition.head

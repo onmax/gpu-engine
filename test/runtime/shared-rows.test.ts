@@ -3,23 +3,29 @@
 
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
-import { describe, expect, it, vi } from 'vite-plus/test'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { loadModel } from '../../src/index.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { runLogits } from '../../src/runtime/load.ts'
 import { shareTable } from '../../src/runtime/shared-rows.ts'
-import { encodeTable } from '../../src/runtime/table.ts'
+import { encodeTable } from '../../src/runtime/encode-table.ts'
 import type { Model, ModelDefinition, TableRow } from '../../src/types.ts'
 import { retrieveModel } from '../helpers/retrieve-task.ts'
 import { seededWeights } from './model.ts'
 
 const featurized = vi.hoisted((): unknown[] => [])
+/** A text that fails the first encode that reaches it. */
+const failing = vi.hoisted((): { text?: string } => ({}))
 vi.mock('../../src/kit/featurize.ts', async (importActual) => {
   const actual = await importActual<typeof import('../../src/kit/featurize.ts')>()
   return {
     ...actual,
     featurize: (...args: Parameters<typeof actual.featurize>) => {
       featurized.push(args[1])
+      if (args[1] === failing.text) {
+        delete failing.text
+        throw new RangeError('no memory')
+      }
       return actual.featurize(...args)
     },
   }
@@ -37,6 +43,41 @@ async function collectGarbage(): Promise<void> {
   }
 }
 
+/** Makes every encode yield about every 256 UTF-16 units of text, on any machine. */
+function yieldOften(): void {
+  let now = 0
+  vi.spyOn(performance, 'now').mockImplementation(() => (now += 5))
+}
+
+/** Runs tasks until `rows` texts are featurized, and checks that the encode is still going. */
+async function reach(rows: number, of: number): Promise<void> {
+  while (featurized.length < rows) await new Promise((resolve) => setImmediate(resolve))
+  expect(featurized.length).toBeLessThan(of)
+}
+
+const ignore = () => undefined
+const deadPort = { addEventListener: ignore, start: ignore, postMessage: ignore, close: ignore }
+
+/** After `lose(n)`, the next `n` channels never deliver their message, as in a request that was cancelled. */
+function losableMessages() {
+  const Native = MessageChannel
+  let losing = 0
+  let lost = 0
+  const channel = function channel() {
+    if (losing === 0) return new Native()
+    losing--
+    lost++
+    return { port1: deadPort, port2: deadPort }
+  }
+  vi.stubGlobal('MessageChannel', channel)
+  return {
+    lose: (count: number) => {
+      losing = count
+    },
+    lost: () => lost,
+  }
+}
+
 /** The result of `work` and the texts it featurized. */
 async function counted<T>(work: () => T | Promise<T>): Promise<{ readonly result: T; readonly texts: unknown[] }> {
   featurized.length = 0
@@ -48,8 +89,15 @@ const file = seededWeights(retrieveModel, 4)
 /** Loads a table and drops the model; keeps only weak references to what the load shared. */
 async function loadAndDrop(table: readonly TableRow[]): Promise<WeakRef<object>[]> {
   await load(table)
-  const { rows } = shareTable(plan(retrieveModel), file.weights.slice(), table)
+  const { rows } = await shareTable(plan(retrieveModel), file.weights.slice(), table)
   return [new WeakRef(rows), new WeakRef(rows.vectors), new WeakRef(rows.texts)]
+}
+
+/** Starts an encode and keeps only a weak reference to its weights. */
+function abandon(table: readonly TableRow[]): WeakRef<object> {
+  const weights = file.weights.slice()
+  void shareTable(plan(retrieveModel), weights, table)
+  return new WeakRef(weights)
 }
 
 const alive = (refs: readonly WeakRef<object>[]) => refs.filter((ref) => ref.deref() !== undefined).length
@@ -233,6 +281,147 @@ describe('rows shared between live models', () => {
   })
 })
 
+describe('loads that overlap', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('encodes a table once for loads that start before or during its encode', async () => {
+    yieldOften()
+    const table = tableOf('overlap', 400)
+    const changed = table.with(200, added('overlap changed'))
+    const { result, texts } = await counted(async () => {
+      const early = [load(table), load(table), load(changed)]
+      await reach(50, 400)
+      return Promise.all([...early, load(table)])
+    })
+    expect(texts).toEqual([...table.map((row) => row.text), 'overlap changed'])
+    for (const [index, model] of result.entries()) await expectFresh(model, index === 2 ? changed : table)
+  })
+
+  it('does not hold up a load that can take no rows from the running encode', async () => {
+    yieldOften()
+    const large = tableOf('running', 2000)
+    // The first rows of the running table: too few to be worth finishing it.
+    const small = large.slice(0, 40)
+    const other = seededWeights(retrieveModel, 6)
+    let done = false
+    const { result, texts } = await counted(async () => {
+      const running = load(large).finally(() => {
+        done = true
+      })
+      const beside = await Promise.all([load(small), load(large.slice(0, 40), other.bytes)])
+      expect(done).toBe(false)
+      return [await running, ...beside] as const
+    })
+    expect(texts).toHaveLength(2080)
+    await expectFresh(result[0], large)
+    await expectFresh(result[1], small)
+    await expectFresh(result[2], large.slice(0, 40), other.weights)
+  })
+
+  it('finishes the encode of a load abandoned before it joins, and encodes no row twice', async () => {
+    yieldOften()
+    const messages = losableMessages()
+    const table = tableOf('abandoned', 400)
+    messages.lose(1)
+    const settled = vi.fn()
+    const { result, texts } = await counted(() => {
+      void load(table).finally(settled)
+      return load(table)
+    })
+    expect(messages.lost()).toBe(1)
+    expect(settled).not.toHaveBeenCalled()
+    expect(texts).toEqual(table.map((row) => row.text))
+    await expectFresh(result, table)
+  })
+
+  it.each([1, 2, 3])('goes on when %i of 4 loads are abandoned in the middle of the encode', async (count) => {
+    yieldOften()
+    const messages = losableMessages()
+    const table = tableOf(`abandoned ${count}`, 400)
+    const loaded: Model[] = []
+    const { texts } = await counted(async () => {
+      for (let k = 0; k < 4; k++) void load(table).then((model) => loaded.push(model))
+      await reach(50, 400)
+      messages.lose(count)
+      while (loaded.length < 4 - count) await new Promise((resolve) => setImmediate(resolve))
+    })
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(messages.lost()).toBe(count)
+    expect(loaded).toHaveLength(4 - count)
+    expect(texts).toEqual(table.map((row) => row.text))
+    for (const model of loaded) await expectFresh(model, table)
+  })
+
+  it('does not hold an encode that every load abandoned', async () => {
+    yieldOften()
+    const messages = losableMessages()
+    const table = tableOf('let go of', 400)
+    messages.lose(1)
+    const refs = [abandon(table)]
+    expect(messages.lost()).toBe(1)
+    await collectGarbage()
+    expect(alive(refs)).toBe(0)
+    const { result, texts } = await counted(() => load(table))
+    expect(texts).toHaveLength(400)
+    await expectFresh(result, table)
+  })
+
+  it('runs one slice between two tasks, however many loads share the encode', async () => {
+    yieldOften()
+    const table = tableOf('one slice', 400)
+    let last = 0
+    let most = 0
+    const { result } = await counted(async () => {
+      let loading = true
+      const turn = () => {
+        most = Math.max(most, featurized.length - last)
+        last = featurized.length
+        if (loading) setImmediate(turn)
+      }
+      const loads = Promise.all(Array.from({ length: 5 }, () => load(table)))
+      turn()
+      const models = await loads
+      loading = false
+      return models
+    })
+    // A slice is the rows of one stretch of 256 UTF-16 units: 14 to 17 of these.
+    expect(most).toBeLessThan(2 * 17)
+    for (const model of result) await expectFresh(model, table)
+  })
+
+  it('encodes the rows itself when the load it joined fails', async () => {
+    yieldOften()
+    const table = tableOf('failed', 200)
+    failing.text = table[150]!.text
+    const { result, texts } = await counted(() => Promise.all([load(table), load(table), load(table)]))
+    expect((await result[0].run('x'))[0]?.message).toContain('no memory')
+    expect(texts).toHaveLength(151 + 200)
+    await expectFresh(result[1], table)
+    await expectFresh(result[2], table)
+  })
+
+  it('yields while it encodes missing rows, and keeps taken rows whose model is destroyed and dropped', async () => {
+    yieldOften()
+    const base = tableOf('source', 300)
+    const next = [...base, ...tableOf('missing', 300).map(({ id, text }) => ({ id: `new-${id}`, text }))]
+    let source: Model | undefined = await load(base)
+    const { result, texts } = await counted(async () => {
+      const loading = load(next)
+      await reach(20, 300)
+      await source?.destroy()
+      source = undefined
+      await collectGarbage()
+      expect(featurized.length).toBeLessThan(300)
+      return loading
+    })
+    expect(texts).toEqual(next.slice(300).map((row) => row.text))
+    await expectFresh(result, next)
+  })
+})
+
 describe('models that share no rows', () => {
   it('encodes every row for other weights of the same definition, down to one bit', async () => {
     const table = tableOf('weights')
@@ -249,7 +438,7 @@ describe('models that share no rows', () => {
     const negativeZero = zero.slice()
     negativeZero[zero.length - 1] = -0
     const rows = tableOf('zero')
-    const first = shareTable(modelPlan, zero, rows)
+    const first = await shareTable(modelPlan, zero, rows)
     expect((await counted(() => shareTable(modelPlan, negativeZero, rows))).texts).toHaveLength(rows.length)
     expect((await counted(() => shareTable(modelPlan, zero.slice(), rows))).texts).toEqual([])
     expect(first.rows.weights).toBe(zero)
@@ -259,7 +448,7 @@ describe('models that share no rows', () => {
     const rows = tableOf('hash')
     const modelPlan = plan(retrieveModel)
     const shorter = plan({ ...retrieveModel, input: { ...retrieveModel.input, max: 2 } })
-    const first = shareTable(modelPlan, file.weights, rows)
+    const first = await shareTable(modelPlan, file.weights, rows)
     const { result, texts } = await counted(() => shareTable({ ...shorter, hash: modelPlan.hash }, file.weights, rows))
     expect(texts).toHaveLength(rows.length)
     expect(result.table.vectors).toEqual(encodeTable(shorter, file.weights, rows).vectors)
@@ -268,26 +457,26 @@ describe('models that share no rows', () => {
 })
 
 describe('shareTable', () => {
-  it('copies vectors bit by bit, also when they are not finite', () => {
+  it('copies vectors bit by bit, also when they are not finite', async () => {
     const modelPlan = plan(retrieveModel)
     const weights = file.weights.slice()
     // The last weights are the biases of the head's linear step.
     weights[weights.length - 1] = Number.NaN
     weights[weights.length - 2] = Number.POSITIVE_INFINITY
     const rows = tableOf('non-finite')
-    const first = shareTable(modelPlan, weights, rows)
+    const first = await shareTable(modelPlan, weights, rows)
     const next = [added('added'), ...rows]
-    const second = shareTable(modelPlan, weights.slice(), next)
+    const second = await shareTable(modelPlan, weights.slice(), next)
     expect(first.table.vectors.some((value) => Number.isNaN(value))).toBe(true)
     expect(bits(second.table.vectors)).toEqual(bits(encodeTable(modelPlan, weights, next).vectors))
     expect(second.table.vectors).not.toBe(first.table.vectors)
   })
 
-  it('gives equal texts one vectors, texts and weights array', () => {
+  it('gives equal texts one vectors, texts and weights array', async () => {
     const modelPlan = plan(retrieveModel)
     const rows = tableOf('one array')
-    const first = shareTable(modelPlan, file.weights, rows)
-    const second = shareTable(modelPlan, file.weights.slice(), rows)
+    const first = await shareTable(modelPlan, file.weights, rows)
+    const second = await shareTable(modelPlan, file.weights.slice(), rows)
     expect(second.rows).toBe(first.rows)
     expect(second.table.vectors).toBe(first.table.vectors)
     expect(second.table.ids).not.toBe(first.table.ids)
@@ -313,7 +502,7 @@ describe('shareTable', () => {
   it('lets go of the texts at destroy() while the app still holds the model', async () => {
     const table = tableOf('let go')
     const model = await load(table)
-    const refs = [new WeakRef(shareTable(plan(retrieveModel), file.weights.slice(), table).rows)]
+    const refs = [new WeakRef((await shareTable(plan(retrieveModel), file.weights.slice(), table)).rows)]
     await collectGarbage()
     expect(alive(refs)).toBe(1)
     await model.destroy()

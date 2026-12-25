@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { plan } from '../../src/kit/plan.ts'
 import { decode, dequantize } from '../../src/kit/weights.ts'
-import { encodeTable } from '../../src/runtime/table.ts'
+import { encodeTable } from '../../src/runtime/encode-table.ts'
 import { createRandom } from '../../src/kit/rng.ts'
 import { sharedData } from '../../examples/document-search/shared.ts'
 import { createIndex, frozen, subwords, terms } from '../../examples/document-search/search.ts'

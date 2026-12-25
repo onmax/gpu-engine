@@ -3,15 +3,22 @@
 
 import { definitionJson } from '../kit/plan.ts'
 import type { ModelPlan, TableRow } from '../types.ts'
-import { encodeTable, type EncodedTable } from './table.ts'
+import { driveJob, encodeRows, type EncodedTable, type SlicedJob } from './table.ts'
 
-/** The row vectors of one table and all they depend on. Models share it, so nothing writes to it once it is built. */
-export interface SharedRows {
+/** A table's texts and what encodes them. */
+interface EncoderTexts {
   readonly plan: ModelPlan
   readonly weights: Float32Array
   readonly texts: readonly string[]
+}
+
+/** The row vectors of one table and all they depend on. Models share it, so nothing writes to it once it is built. */
+export interface SharedRows extends EncoderTexts {
   readonly vectors: Float32Array
 }
+
+/** The encode of a table, driven by every load that wants its rows. */
+interface Encoding extends EncoderTexts, SlicedJob<SharedRows> {}
 
 /** Rows sampled of a new table to find the live table closest to it, and to tell whether looking up texts can pay. */
 const SAMPLES = 16
@@ -25,8 +32,10 @@ const MAX_TABLES = 64
  */
 const MAX_WEIGHTS_PER_ROW = 1000
 
-/** The shared rows of live models, the latest used by a load last. */
+/** The shared rows of live models, the latest used by a load last. A load adds them once every row is encoded. */
 let live: WeakRef<SharedRows>[] = []
+/** The running encodes, and ended ones not collected yet. Only the loads that drive one hold it, so an abandoned one is finished by a later load or lost. */
+let encodings: WeakRef<Encoding>[] = []
 
 function sameBits(a: Float32Array, b: Float32Array): boolean {
   if (a === b) return true
@@ -39,7 +48,7 @@ function sameBits(a: Float32Array, b: Float32Array): boolean {
 }
 
 /** Whether both encode every text to the same bits. The hash is only the cheap first test. */
-function sameEncoder(rows: SharedRows, modelPlan: ModelPlan, weights: Float32Array): boolean {
+function sameEncoder(rows: EncoderTexts, modelPlan: ModelPlan, weights: Float32Array): boolean {
   return (
     rows.plan.hash === modelPlan.hash &&
     definitionJson(rows.plan.definition) === definitionJson(modelPlan.definition) &&
@@ -54,19 +63,25 @@ function alignedRow(held: readonly string[], texts: readonly string[], index: nu
   return fromEnd >= 0 && held[fromEnd] === texts[index] ? fromEnd : -1
 }
 
+/** How many of the rows sampled from `texts` have an aligned row in `held`. */
+function agreement(held: readonly string[], texts: readonly string[]): number {
+  const samples = Math.min(SAMPLES, texts.length)
+  let agree = 0
+  for (let k = 0; k < samples; k++) {
+    if (alignedRow(held, texts, Math.floor((k * texts.length) / samples)) !== -1) agree++
+  }
+  return agree
+}
+
 /** The live rows of the same encoder that agree with `texts` on the most sampled rows, the newest on a tie. */
 function closestRows(modelPlan: ModelPlan, weights: Float32Array, texts: readonly string[]): SharedRows | undefined {
   let closest: SharedRows | undefined
   let most = -1
-  const samples = Math.min(SAMPLES, texts.length)
   for (const ref of live.slice(-MAX_TABLES)) {
     const rows = ref.deref()
     // Rows taken from other rows share their weights array, so equal weights are compared once.
     if (rows === undefined || !(rows.weights === closest?.weights || sameEncoder(rows, modelPlan, weights))) continue
-    let agree = 0
-    for (let k = 0; k < samples; k++) {
-      if (alignedRow(rows.texts, texts, Math.floor((k * texts.length) / samples)) !== -1) agree++
-    }
+    const agree = agreement(rows.texts, texts)
     if (agree < most) continue
     closest = rows
     most = agree
@@ -93,19 +108,22 @@ function findRows(held: readonly string[], texts: readonly string[]): Int32Array
   return found
 }
 
-/** The row vectors of `table`: those of `from` for the texts it holds, the others encoded. */
-function takeRows(
+/**
+ * The row vectors of `table`: those of `from` for the texts it holds, the others encoded.
+ * @yields At the pauses of `encodeRows`.
+ */
+function* takeRows(
   from: SharedRows,
   found: Int32Array,
   modelPlan: ModelPlan,
   weights: Float32Array,
   table: readonly TableRow[],
-): Float32Array {
+): Generator<undefined, Float32Array, undefined> {
   const missing = table.filter((_, index) => found[index] === -1)
-  if (missing.length === table.length) return encodeTable(modelPlan, weights, table).vectors
+  if (missing.length === table.length) return (yield* encodeRows(modelPlan, weights, table)).vectors
   const size = modelPlan.outWidth
   const vectors = new Float32Array(table.length * size)
-  const encoded = missing.length === 0 ? from.vectors : encodeTable(modelPlan, weights, missing).vectors
+  const encoded = missing.length === 0 ? from.vectors : (yield* encodeRows(modelPlan, weights, missing)).vectors
   let next = 0
   for (let start = 0; start < table.length;) {
     const taken = found[start] !== -1
@@ -122,36 +140,90 @@ function takeRows(
 }
 
 /**
- * The encoded table of a checked `table`, bitwise what `encodeTable` returns, and the shared rows behind it. The model
- * uses `rows.weights`, the same bits as `weights`, and keeps `rows` referenced for as long as later loads may take
- * from it.
+ * The shared rows of `texts`: live ones when every text is equal, else new ones that take what a live table holds. The
+ * last step makes the rows live, so nobody finds rows that are not complete. `finished` are rows this load just helped
+ * to encode, which no model may hold yet. Rows that are not `worthwhile` are neither looked up nor made live.
+ * @yields At the pauses of `encodeRows`.
  */
-export function shareTable(
+function* rowsFor(
   modelPlan: ModelPlan,
   weights: Float32Array,
   table: readonly TableRow[],
-): { readonly table: EncodedTable; readonly rows: SharedRows } {
-  live = live.filter((ref) => ref.deref() !== undefined)
-  const texts = table.map((row) => row.text)
-  const encodedWith = (rows: SharedRows) => ({
-    table: { ids: table.map((row) => row.id), rows: table.length, size: modelPlan.outWidth, vectors: rows.vectors },
-    rows,
-  })
-  const worthwhile = weights.length <= table.length * MAX_WEIGHTS_PER_ROW
-  const from = worthwhile ? closestRows(modelPlan, weights, texts) : undefined
+  texts: readonly string[],
+  worthwhile: boolean,
+  finished: SharedRows | undefined,
+): Generator<undefined, SharedRows, undefined> {
+  const from = worthwhile ? (closestRows(modelPlan, weights, texts) ?? finished) : undefined
   let rows: SharedRows
   if (from === undefined) {
-    rows = { plan: modelPlan, weights, texts, vectors: encodeTable(modelPlan, weights, table).vectors }
+    rows = { plan: modelPlan, weights, texts, vectors: (yield* encodeRows(modelPlan, weights, table)).vectors }
   } else {
     const found = findRows(from.texts, texts)
     if (from.texts.length === texts.length && found.every((row, index) => row === index)) {
       // The newest again, so tables loaded since do not push a table still in use out of reach.
+      rows = from
       live = live.filter((ref) => ref.deref() !== from)
-      live.push(new WeakRef(from))
-      return encodedWith(from)
+    } else {
+      rows = { ...from, texts, vectors: yield* takeRows(from, found, modelPlan, from.weights, table) }
     }
-    rows = { ...from, texts, vectors: takeRows(from, found, modelPlan, from.weights, table) }
   }
   if (worthwhile) live.push(new WeakRef(rows))
-  return encodedWith(rows)
+  return rows
+}
+
+/** A running encode of the same encoder that holds enough of `texts`, in few enough rows, to be worth driving. */
+function overlappingEncode(
+  modelPlan: ModelPlan,
+  weights: Float32Array,
+  texts: readonly string[],
+): Encoding | undefined {
+  const enough = Math.min(SAMPLES, texts.length) / 2
+  return encodings
+    .map((ref) => ref.deref())
+    .find(
+      (other) =>
+        other !== undefined &&
+        other.outcome === undefined &&
+        other.texts.length <= texts.length * LOOKUP_FACTOR &&
+        agreement(other.texts, texts) >= enough &&
+        sameEncoder(other, modelPlan, weights),
+    )
+}
+
+const isAlive = (ref: WeakRef<object>) => ref.deref() !== undefined
+
+/**
+ * The encoded table of a checked `table`, bitwise what `encodeTable` returns, and the shared rows behind it. The model
+ * uses `rows.weights`, the same bits as `weights`, and keeps `rows` referenced for as long as later loads may take
+ * from it.
+ */
+export async function shareTable(
+  modelPlan: ModelPlan,
+  weights: Float32Array,
+  table: readonly TableRow[],
+): Promise<{ readonly table: EncodedTable; readonly rows: SharedRows }> {
+  live = live.filter(isAlive)
+  encodings = encodings.filter(isAlive)
+  const texts = table.map((row) => row.text)
+  const worthwhile = weights.length <= table.length * MAX_WEIGHTS_PER_ROW
+  // Looks again after each encode: of the loads that drove one, the first may have started another. Nothing yields
+  // between the last look and the push, so two loads never both start.
+  let finished: SharedRows | undefined
+  let other = worthwhile ? overlappingEncode(modelPlan, weights, texts) : undefined
+  while (other !== undefined) {
+    try {
+      finished = await driveJob(other)
+    } catch {
+      // The load that started it reports the error. This one encodes its own rows.
+    }
+    other = overlappingEncode(modelPlan, weights, texts)
+  }
+  const steps = rowsFor(modelPlan, weights, table, texts, worthwhile, finished)
+  const encoding: Encoding = { plan: modelPlan, weights, texts, steps, slices: 0 }
+  if (worthwhile) encodings.push(new WeakRef(encoding))
+  const rows = await driveJob(encoding)
+  return {
+    table: { ids: table.map((row) => row.id), rows: table.length, size: modelPlan.outWidth, vectors: rows.vectors },
+    rows,
+  }
 }

@@ -2,12 +2,12 @@
 // retrieve model through `loadModel` on WebGPU against the CPU backend (software adapter here: Mesa lavapipe).
 
 import { create } from 'webgpu'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { defineModel } from '../../src/define.ts'
 import { retrieve, scoreRows, scoreWgsl } from '../../src/heads/retrieve.ts'
 import { createProgram } from '../../src/runtime/program.ts'
 import { loadModel, runLogits } from '../../src/runtime/load.ts'
-import type { RetrieveHead, TableRow } from '../../src/types.ts'
+import type { Model, RetrieveHead, TableRow } from '../../src/types.ts'
 import { planOp, testRandom } from '../helpers/gradcheck.ts'
 import { gpuRig } from '../helpers/gpu-rig.ts'
 import { seededWeights } from '../runtime/model.ts'
@@ -112,6 +112,27 @@ describe.skipIf(!rig)(`retrieve WGSL on ${rig?.adapter ?? 'no adapter'}`, () => 
         }
       }
       expect(largest).toBeLessThanOrEqual(1e-3)
+    })
+
+    it('fails the start on a device lost during the sliced encode, like one lost before the load', async () => {
+      const adapter = await gpu.requestAdapter()
+      const device = await adapter!.requestDevice()
+      // Texts of its own, so no live model has the rows and the encode yields.
+      const fresh = table.map(({ id, text }) => ({ id, text: `lost ${text}` }))
+      // The clock moves 5 ms on each reading, so the encode has a pause to yield at on any machine.
+      let now = 0
+      const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 5))
+      let model: Model
+      try {
+        const loading = loadModel(bytes, { backend: 'webgpu', device, table: fresh })
+        device.destroy()
+        model = await loading
+      } finally {
+        clock.mockRestore()
+      }
+      const lost = await loadModel(bytes, { backend: 'webgpu', device, table: fresh })
+      expect((await model.run('open'))[0]?.code).toBe('RUN_GPU_FAILED')
+      expect(model.inspect()).toEqual(lost.inspect())
     })
 
     it('scores rows taken from a live model bitwise as that model does, also after it is destroyed', async () => {
