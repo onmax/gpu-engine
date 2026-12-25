@@ -52,20 +52,15 @@ export interface BatchStep {
 }
 
 export interface Batcher {
-  /** True once a batch failed. Every run goes alone from then on. */
-  readonly off: boolean
   /** How many runs from the start of `waiting` go in one batch. Below 2 the first run goes alone. */
   fit(waiting: readonly Run[]): number
-  /** Submits the runs, which `fit` accepted, and resolves to their outputs in order. A failure turns batches off. */
-  submit(runs: readonly Run[]): Promise<Float32Array[]>
+  /**
+   * Submits the runs, which `fit` accepted, and resolves each. Rejects when the batch fails, with no run settled, and
+   * from then on `fit` sends every run alone. The runs alone report the cause, so the error does not.
+   */
+  submit(runs: readonly Run[]): Promise<void>
   /** Frees the buffers. No batch may be in flight. */
   free(): void
-}
-
-interface Group {
-  readonly n: number
-  readonly outputLength: number
-  readonly runs: { readonly run: Run; readonly index: number }[]
 }
 
 interface Buffers {
@@ -76,20 +71,6 @@ interface Buffers {
 }
 
 const align = (bytes: number) => Math.ceil(bytes / ALIGNMENT) * ALIGNMENT
-
-/** Groups the runs by length, in the order the lengths first appear. */
-function groupsOf(runs: readonly Run[]): readonly Group[] {
-  const groups = new Map<number, Group>()
-  for (const [index, run] of runs.entries()) {
-    let group = groups.get(run.n)
-    if (group === undefined) {
-      group = { n: run.n, outputLength: run.outputLength, runs: [] }
-      groups.set(run.n, group)
-    }
-    group.runs.push({ run, index })
-  }
-  return [...groups.values()]
-}
 
 export function createBatcher(
   device: GPUDevice,
@@ -107,6 +88,7 @@ export function createBatcher(
   let off = false
   let buffers: Buffers | undefined
   const owned: GPUBuffer[] = []
+  // Readback buffers no batch is using.
   const readbacks: GPUBuffer[] = []
 
   const buffer = (label: string, size: number, usage: number) => {
@@ -136,81 +118,76 @@ export function createBatcher(
     return { params, input, output, bindGroups }
   }
 
-  async function submit(runs: readonly Run[]): Promise<Float32Array[]> {
-    const groups = groupsOf(runs)
-    let readback: GPUBuffer | undefined
-    let used = 0
-    try {
-      const { work, error } = scopedGpuWork(device, () => {
-        buffers ??= allocate()
-        const { params, input, output, bindGroups } = buffers
-        const paramsData = new Uint32Array((groups.length * ALIGNMENT) / 4)
-        const inputData = new Int32Array((inputBytes + SLACK) / 4)
-        const inputFloats = new Float32Array(inputData.buffer)
-        const target =
-          readbacks.pop() ??
-          device.createBuffer({ label: 'batch readback', size: outputBytes + SLACK, usage: MAP_READ | COPY_DST })
-        readback = target
-        const encoder = device.createCommandEncoder()
-        const compute = encoder.beginComputePass()
-        let inputOffset = 0
-        for (const [g, { n, outputLength, runs: members }] of groups.entries()) {
-          const count = members.length
-          paramsData.set([n * count, n], (g * ALIGNMENT) / 4)
-          for (const [b, { run }] of members.entries()) {
-            const at = inputOffset / 4 + b * n * inputWidth
-            const values = run.input.subarray(0, n * inputWidth)
-            if (values instanceof Float32Array) inputFloats.set(values, at)
-            else inputData.set(values, at)
-          }
-          for (const { op, pass, pipeline } of steps) {
-            const [x, y, z] = pass.dispatch(n * count, count)
-            compute.setPipeline(pipeline)
-            compute.setBindGroup(0, bindGroups[op] ?? null, [
-              g * ALIGNMENT,
-              op === 0 ? inputOffset : 0,
-              op === lastOp ? used : 0,
-            ])
-            compute.dispatchWorkgroups(x, y, z)
-          }
-          inputOffset += align(count * n * inputWidth * 4)
-          used += align(count * outputLength * 4)
-        }
-        compute.end()
-        device.queue.writeBuffer(params, 0, paramsData)
-        device.queue.writeBuffer(input, 0, inputData, 0, inputOffset / 4)
-        encoder.copyBufferToBuffer(output, 0, target, 0, used)
-        device.queue.submit([encoder.finish()])
-        return target.mapAsync(MAP_MODE_READ, 0, used).then(() => target)
-      })
-      const scopeError = await error
-      if (scopeError) throw new Error(`batch failed ${scopeError}`)
-      const mapped = await work
-      if (mapped.status === 'rejected') throw mapped.reason
-      const values = new Float32Array(mapped.value.getMappedRange(0, used))
-      const outputs: Float32Array[] = []
-      let offset = 0
-      for (const { outputLength, runs: members } of groups) {
-        for (const [b, { index }] of members.entries()) {
-          const start = offset / 4 + b * outputLength
-          outputs[index] = values.slice(start, start + outputLength)
-        }
-        offset += align(members.length * outputLength * 4)
-      }
-      mapped.value.unmap()
-      readbacks.push(mapped.value)
-      return outputs
-    } catch (cause) {
-      readback?.destroy()
-      off = true
-      throw cause
+  async function submit(runs: readonly Run[]): Promise<void> {
+    const groups = new Map<number, Run[]>()
+    for (const run of runs) {
+      const group = groups.get(run.n)
+      if (group) group.push(run)
+      else groups.set(run.n, [run])
     }
+    // Bytes of the output buffer in use.
+    let used = 0
+    const { work, error } = scopedGpuWork(device, () => {
+      buffers ??= allocate()
+      const { params, input, output, bindGroups } = buffers
+      const paramsData = new Uint32Array(SLACK / 4)
+      const inputData = new Int32Array((inputBytes + SLACK) / 4)
+      const encoder = device.createCommandEncoder()
+      const compute = encoder.beginComputePass()
+      let paramsOffset = 0
+      let inputOffset = 0
+      for (const [n, members] of groups) {
+        const count = members.length
+        paramsData.set([n * count, n], paramsOffset / 4)
+        for (const [b, { input: rows }] of members.entries()) {
+          // The bits of the rows, whether they are ids or floats.
+          inputData.set(
+            new Int32Array(rows.buffer, rows.byteOffset, n * inputWidth),
+            inputOffset / 4 + b * n * inputWidth,
+          )
+        }
+        for (const { op, pass, pipeline } of steps) {
+          compute.setPipeline(pipeline)
+          compute.setBindGroup(0, bindGroups[op] ?? null, [
+            paramsOffset,
+            op === 0 ? inputOffset : 0,
+            op === lastOp ? used : 0,
+          ])
+          compute.dispatchWorkgroups(...pass.dispatch(n * count, count))
+        }
+        paramsOffset += ALIGNMENT
+        inputOffset += align(count * n * inputWidth * 4)
+        for (const { outputLength } of members) used += outputLength * 4
+        used = align(used)
+      }
+      compute.end()
+      device.queue.writeBuffer(params, 0, paramsData)
+      device.queue.writeBuffer(input, 0, inputData, 0, inputOffset / 4)
+      const readback = readbacks.pop() ?? buffer('readback', outputBytes + SLACK, MAP_READ | COPY_DST)
+      encoder.copyBufferToBuffer(output, 0, readback, 0, used)
+      device.queue.submit([encoder.finish()])
+      return readback.mapAsync(MAP_MODE_READ, 0, used).then(() => readback)
+    })
+    const scopeError = await error
+    const mapped = await work
+    if (scopeError !== undefined || mapped.status === 'rejected') {
+      off = true
+      throw new Error('batch failed')
+    }
+    const values = new Float32Array(mapped.value.getMappedRange(0, used))
+    let start = 0
+    for (const members of groups.values()) {
+      for (const { outputLength, resolve } of members) {
+        resolve(values.slice(start, start + outputLength))
+        start += outputLength
+      }
+      start = align(start * 4) / 4
+    }
+    mapped.value.unmap()
+    readbacks.push(mapped.value)
   }
 
   return {
-    get off() {
-      return off
-    },
     fit(waiting) {
       if (off) return 1
       const lengths = new Set<number>()
@@ -229,10 +206,7 @@ export function createBatcher(
     },
     submit,
     free() {
-      for (const item of [...owned, ...readbacks]) item.destroy()
-      owned.length = 0
-      readbacks.length = 0
-      buffers = undefined
+      for (const item of owned) item.destroy()
     },
   }
 }

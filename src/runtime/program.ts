@@ -209,7 +209,7 @@ export async function createProgram(
    * were issued, and `writeBuffer` copies its data at the call: each run's passes read its own input and params, and
    * its copy to the readback buffer happens before the next run overwrites the scratch buffers.
    */
-  async function runOnce(data: Int32Array | Float32Array, n: number, outputLength: number): Promise<Float32Array> {
+  async function runOnce({ input: data, n, outputLength }: Run): Promise<Float32Array> {
     let readback: GPUBuffer | undefined
     let submitted = false
     try {
@@ -251,43 +251,26 @@ export async function createProgram(
   }
 
   let inFlight = 0
-  let batchesInFlight = 0
   // Runs without a place on the queue, in call order.
   const waiting: Run[] = []
 
-  async function startOne({ input: data, n, outputLength, resolve, reject }: Run): Promise<void> {
+  /** Takes a place on the queue for the runs, which share a submit when there is more than one. */
+  async function start(runs: readonly Run[]): Promise<void> {
     inFlight += 1
-    await runOnce(data, n, outputLength).then(resolve, reject)
-    inFlight -= 1
-    startWaiting()
-  }
-
-  async function startBatch(batch: Batcher, runs: readonly Run[]): Promise<void> {
-    inFlight += 1
-    batchesInFlight += 1
-    try {
-      const outputs = await batch.submit(runs)
-      for (const [k, logits] of outputs.entries()) runs[k]?.resolve(logits)
-    } catch {
-      // The batcher is off now, so each of these goes alone and reports what it reports alone.
-      waiting.unshift(...runs)
+    if (batcher !== undefined && runs.length > 1) {
+      // No batch starts after one that failed, so each of its runs goes alone and reports what it reports alone.
+      await batcher.submit(runs).catch(() => waiting.unshift(...runs))
+    } else {
+      for (const run of runs) await runOnce(run).then(run.resolve, run.reject)
     }
     inFlight -= 1
-    batchesInFlight -= 1
-    if (batch.off && batchesInFlight === 0) batch.free()
     startWaiting()
   }
 
   /** Fills the free places from the runs that wait, each with as many runs as fit in a batch. */
   function startWaiting(): void {
     while (waiting.length > 0 && inFlight < MAX_RUNS_IN_FLIGHT) {
-      const count = batcher?.fit(waiting) ?? 1
-      if (batcher !== undefined && count > 1) {
-        void startBatch(batcher, waiting.splice(0, count))
-      } else {
-        const run = waiting.shift()
-        if (run !== undefined) void startOne(run)
-      }
+      void start(waiting.splice(0, Math.max(1, batcher?.fit(waiting) ?? 1)))
     }
   }
 
@@ -297,7 +280,7 @@ export async function createProgram(
     waiting.push(run)
     if (gathering) return
     startWaiting()
-    if (batcher === undefined || batcher.off) return
+    if (batcher === undefined) return
     gathering = true
     queueMicrotask(() => {
       gathering = false

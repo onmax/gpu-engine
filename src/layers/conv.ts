@@ -49,7 +49,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let t = i32(index / WIDTH);
   let i = index % WIDTH;
   var z = weights[BIAS + i];
-  // Tokens outside the run that holds token t read as zero.
   let length = i32(params.length);
   let first = t - t % length;
   for (var j = 0u; j < TAPS; j++) {

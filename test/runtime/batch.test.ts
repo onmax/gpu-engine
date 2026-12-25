@@ -189,11 +189,12 @@ describe('batches of overlapping runs', () => {
       const expected = upTo(50).map((k) => (k === 7 ? 'run failed out-of-memory: bad run' : k))
       expect(await on.burst(50)).toEqual(expected)
       expect(on.openScopes()).toBe(0)
-      // Batches are off for good, and their buffers are gone.
-      expect(on.live().filter(({ label }) => label.startsWith('batch'))).toEqual([])
+      // Batches are off for good.
       on.submits.length = 0
       expect(await on.burst(50)).toEqual(expected)
       expect(on.submits).toEqual(upTo(50).map(() => 'run'))
+      await on.program.destroy()
+      expect(on.live()).toEqual([])
     },
   )
 
