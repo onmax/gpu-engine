@@ -77,7 +77,8 @@ export function scopedGpuWork<T>(device: GPUDevice, start: () => T | Promise<T>)
 /**
  * Starts compiling the pass's pipeline off the event loop. The shader module is created inside a validation scope
  * that is popped before anything is awaited, so code sharing the device keeps its own scopes; the pipeline reports to
- * its own promise, not to a scope. Rejects with the pass label on a WGSL error or a pipeline error.
+ * its own promise, or to that scope on a device without `createComputePipelineAsync`, which compiles it at the call.
+ * Rejects with the pass label on a WGSL error or a pipeline error.
  */
 function build(device: GPUDevice, layout: GPUPipelineLayout, pass: WgslPass): Promise<GPUComputePipeline> {
   device.pushErrorScope('validation')
@@ -85,11 +86,10 @@ function build(device: GPUDevice, layout: GPUPipelineLayout, pass: WgslPass): Pr
   let compiling: Promise<GPUComputePipeline>
   try {
     module = device.createShaderModule({ label: pass.label, code: pass.code })
-    compiling = device.createComputePipelineAsync({
-      label: pass.label,
-      layout,
-      compute: { module, entryPoint: 'main' },
-    })
+    const descriptor = { label: pass.label, layout, compute: { module, entryPoint: 'main' } }
+    const host: Partial<Pick<GPUDevice, 'createComputePipelineAsync'>> = device
+    compiling =
+      host.createComputePipelineAsync?.(descriptor) ?? Promise.resolve(device.createComputePipeline(descriptor))
   } catch (error) {
     device.popErrorScope().catch(() => undefined)
     throw error
@@ -120,8 +120,15 @@ function build(device: GPUDevice, layout: GPUPipelineLayout, pass: WgslPass): Pr
   return settle()
 }
 
-/** Compiles every pass against the fixed bindings of src/kit/ops.ts. Rejects with the pass label on a WGSL error. */
-export async function createProgram(device: GPUDevice, options: ProgramOptions): Promise<Program> {
+/**
+ * Compiles every pass against the fixed bindings of src/kit/ops.ts. Rejects with the pass label on a WGSL error, and
+ * with the reason of `stopped` as soon as that rejects, without waiting for the compiles.
+ */
+export async function createProgram(
+  device: GPUDevice,
+  options: ProgramOptions,
+  stopped?: Promise<never>,
+): Promise<Program> {
   const { weights, ops, inputLength, scratchLength } = options
   if (ops.length === 0) throw new Error('a program needs at least one op')
 
@@ -184,7 +191,13 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
     throw error
   }
   // The first failing pass in plan order reports, whichever compile settles first.
-  const compiled = await Promise.allSettled(compiles)
+  const allCompiles = Promise.allSettled(compiles)
+  const compiled = await (stopped === undefined ? allCompiles : Promise.race([allCompiles, stopped])).catch(
+    (error: unknown) => {
+      free()
+      throw error
+    },
+  )
   const failed = compiled.find((result) => result.status === 'rejected')
   if (failed !== undefined) {
     free()
