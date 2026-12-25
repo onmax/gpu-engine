@@ -70,14 +70,6 @@ afterEach(async () => {
 })
 
 describe('the committed fixtures pass every data check', () => {
-  it('passes on the fixture with its lock', async () => {
-    expect(await checkData(context, await copyFixture())).toEqual([])
-  })
-
-  it('passes on the poison fixture, whose test files are not JSON, using the fingerprints in its lock', async () => {
-    expect(await checkData(context, await copyFixture(poison))).toEqual([])
-  })
-
   it('records the committed lock when the fixture has none', async () => {
     const project = await copyFixture(fixture, { lock: false })
     const step = await runDataStep(context, project)

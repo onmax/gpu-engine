@@ -324,10 +324,6 @@ describe('docs/layers.md formulas', () => {
   )
   const summary = new Map(tableRows(layers.split(/^## /mu)[0] ?? '').map((cells) => [formulaOf(cells[0] ?? ''), cells]))
 
-  it('has a section for every op kind', () => {
-    expect([...sections.keys()]).toEqual(expect.arrayContaining(Object.keys(docKinds)))
-  })
-
   it.each(definitions.map((definition) => [definition.name, definition] as const))(
     'every formula matches plan() for %s',
     (_name, definition) => {

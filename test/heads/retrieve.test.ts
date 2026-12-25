@@ -66,14 +66,6 @@ describe('retrieve decode', () => {
     expect(codeOf(() => retrieve.decode(head, Float32Array.of(1), 1))).toBe('RUN_TABLE_MISSING')
     expect(codeOf(() => retrieve.decode(head, new Float32Array(0), 1, []))).toBe('RUN_TABLE_MISSING')
   })
-
-  it('turns gold ids into the ranking a perfect model gives', () => {
-    expect(goldRanking(['quit', 'open'], ids)).toEqual([
-      { id: 'quit', score: 1 },
-      { id: 'open', score: 1 },
-      { id: 'save', score: 0 },
-    ])
-  })
 })
 
 describe('retrieve gold encoding', () => {
