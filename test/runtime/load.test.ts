@@ -426,7 +426,9 @@ function sharedDevice() {
     if (scope === undefined) throw new Error(`uncaptured ${filter}: ${message}`)
     scope.error ??= { message }
   }
-  const failures = { pipeline: false, allocation: false, map: false, submit: false }
+  // Rejects each pipeline still compiling while `failures.stall` is set.
+  const stalled: ((error: Error) => void)[] = []
+  const failures = { pipeline: false, stall: false, allocation: false, map: false, submit: false }
   const device = {
     ...fakeDevice(),
     lost: loss.promise,
@@ -448,8 +450,15 @@ function sharedDevice() {
     createShaderModule() {
       return { getCompilationInfo: () => Promise.resolve({ messages: [] }) }
     },
+    // A pipeline that fails rejects with a GPUPipelineError and reaches no error scope.
+    createComputePipelineAsync() {
+      if (failures.stall) return new Promise<object>((_resolve, reject) => stalled.push(reject))
+      if (!failures.pipeline) return Promise.resolve({})
+      return Promise.reject(Object.assign(new Error('compiler failed'), { reason: 'internal' }))
+    },
     createComputePipeline() {
-      if (failures.pipeline) emit('internal', 'compiler failed')
+      if (failures.pipeline) emit('validation', 'compiler failed')
+      return {}
     },
     createBuffer({ label }: { label: string }) {
       const invalid = label === 'readback' && failures.allocation
@@ -483,7 +492,7 @@ function sharedDevice() {
       }
     },
   }
-  return { device, loss, destroyBuffer, failures }
+  return { device, loss, destroyBuffer, failures, stalled }
 }
 
 describe('shared WebGPU device lifecycle', () => {
@@ -509,6 +518,62 @@ describe('shared WebGPU device lifecycle', () => {
     else expect(model.inspect().backend).toBe('cpu')
     expect(destroyBuffer).toHaveBeenCalledTimes(6)
     expect(device.destroy).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["the caller's device", 'webgpu', 'device'],
+    ["the caller's device", 'auto', 'device'],
+    ['a device the model opened', 'webgpu', 'gpu'],
+    ['a device the model opened', 'auto', 'gpu'],
+  ] as const)(
+    'settles when %s is lost while pipelines compile for %s',
+    async (_name, backend, given) => {
+      const { device, loss, destroyBuffer, failures, stalled } = sharedDevice()
+      failures.stall = true
+      const adapter = { info: { vendor: 'test' }, requestDevice: () => Promise.resolve(device) }
+      const target = given === 'device' ? { device } : { gpu: { requestAdapter: () => Promise.resolve(adapter) } }
+      const loading = loadUnchecked(seededWeights(wideModel).bytes, { backend, ...target })
+      await vi.waitUntil(() => stalled.length > 0)
+      loss.resolve({ reason: 'destroyed', message: 'lost while compiling' })
+      const model = await loading
+      expect(model.inspect().reason).toContain('the device on test was lost (destroyed): lost while compiling')
+      if (backend === 'webgpu') await expectRunError(model, 'RUN_GPU_FAILED')
+      else expect(model.inspect().backend).toBe('cpu')
+      expect(destroyBuffer).toHaveBeenCalledTimes(6)
+      expect(device.destroy).toHaveBeenCalledTimes(given === 'device' ? 0 : 1)
+      // A compile that fails after the load has settled must not become an unhandled rejection.
+      for (const reject of stalled) reject(new Error('late'))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    },
+    5000,
+  )
+
+  it.each(['webgpu', 'auto'] as const)(
+    'destroys the device it opened when a pipeline fails for %s',
+    async (backend) => {
+      const { device, destroyBuffer, failures } = sharedDevice()
+      failures.pipeline = true
+      const adapter = { info: { vendor: 'test' }, requestDevice: () => Promise.resolve(device) }
+      const gpu = { requestAdapter: () => Promise.resolve(adapter) }
+      const model = await loadUnchecked(seededWeights(wideModel).bytes, { backend, gpu })
+      expect(model.inspect().reason).toContain('failed internal: compiler failed')
+      expect(destroyBuffer).toHaveBeenCalledTimes(6)
+      expect(device.destroy).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('loads on a device without createComputePipelineAsync and reports its pipeline errors', async () => {
+    const { device, destroyBuffer, failures } = sharedDevice()
+    Reflect.deleteProperty(device, 'createComputePipelineAsync')
+    const model = await loadModel(bytes, { backend: 'webgpu', device })
+    expect(model.inspect()).toMatchObject({ backend: 'webgpu', reason: expect.stringContaining('running on') })
+    await model.destroy()
+    destroyBuffer.mockClear()
+    failures.pipeline = true
+    const failed = await loadModel(bytes, { backend: 'webgpu', device })
+    await expectRunError(failed, 'RUN_GPU_FAILED')
+    expect(failed.inspect().reason).toMatch(/pipeline '.+' failed validation: compiler failed/)
+    expect(destroyBuffer).toHaveBeenCalledTimes(6)
   })
 
   it('reports a loss promise rejection without an unhandled rejection', async () => {
@@ -537,7 +602,7 @@ describe('shared WebGPU device lifecycle', () => {
     const model = await loadModel(bytes, { backend: 'webgpu', device })
     expect(await device.popErrorScope()).toBeNull()
     await expectRunError(model, 'RUN_GPU_FAILED')
-    expect(model.inspect().reason).toContain('compiler failed')
+    expect(model.inspect().reason).toMatch(/pipeline '.+' failed internal: compiler failed/)
     expect(destroyBuffer).toHaveBeenCalledTimes(6)
   })
 

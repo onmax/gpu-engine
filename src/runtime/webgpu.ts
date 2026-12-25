@@ -49,8 +49,12 @@ function gpuFailed(message: string): RunResult<never> {
   return [diagnostic('RUN_GPU_FAILED', message), undefined]
 }
 
+function ignore(): void {}
+
 interface DeviceLoss {
   error?: RunError
+  /** Fails each load still compiling on the device. A load removes its entry when it settles. */
+  readonly loads: Set<(error: Error) => void>
 }
 
 const deviceLosses = new WeakMap<GPUDevice, DeviceLoss>()
@@ -59,17 +63,37 @@ const deviceLosses = new WeakMap<GPUDevice, DeviceLoss>()
 function observeLoss(device: GPUDevice, name: string): DeviceLoss {
   const observed = deviceLosses.get(device)
   if (observed !== undefined) return observed
-  const status: DeviceLoss = {}
+  const status: DeviceLoss = { loads: new Set() }
+  const lost = (error: RunError) => {
+    status.error = error
+    for (const fail of status.loads) fail(new Error(error.message))
+  }
   void Promise.resolve(device.lost)
     .then((info) => {
-      status.error = diagnostic('RUN_GPU_FAILED', `the device on ${name} was lost (${info.reason}): ${info.message}`)
-      return status.error
+      return lost(diagnostic('RUN_GPU_FAILED', `the device on ${name} was lost (${info.reason}): ${info.message}`))
     })
     .catch((error: unknown) => {
-      status.error = diagnostic('RUN_GPU_FAILED', `the device loss signal on ${name} failed: ${messageOf(error)}`)
+      lost(diagnostic('RUN_GPU_FAILED', `the device loss signal on ${name} failed: ${messageOf(error)}`))
     })
   deviceLosses.set(device, status)
   return status
+}
+
+/** Runs `load` with a promise that rejects when the device is lost before the load settles. */
+async function untilLost<T>(loss: DeviceLoss, load: (lost: Promise<never>) => Promise<T>): Promise<T> {
+  if (loss.error) throw new Error(loss.error.message)
+  let fail: (error: Error) => void = ignore
+  const lost = new Promise<never>((_resolve, reject) => {
+    fail = reject
+  })
+  // A load that throws before it waits on `lost` leaves the rejection to nobody.
+  lost.catch(ignore)
+  loss.loads.add(fail)
+  try {
+    return await load(lost)
+  } finally {
+    loss.loads.delete(fail)
+  }
 }
 
 /** The forward op of a planned op, looked up by kind in the layer and head registries. */
@@ -112,6 +136,7 @@ async function compileModel(
   weights: Float32Array,
   ops: OpRegistry,
   tail: WgslTail | undefined,
+  lost: Promise<never>,
 ): Promise<Program> {
   const maxWidth = Math.max(...plan.ops.flatMap((op) => [op.inWidth, op.outWidth]))
   const io: WgslIo = { maxTokens: plan.maxTokens, maxWidth }
@@ -124,15 +149,21 @@ async function compileModel(
     all.set(tail.weights, weights.length)
   }
   const scoped = scopedGpuWork(device, () =>
-    createProgram(device, {
-      weights: all,
-      ops: passes,
-      inputLength: plan.maxTokens * plan.slots,
-      scratchLength: Math.max(plan.maxTokens * maxWidth, tail?.outputs ?? 0),
-    }),
+    createProgram(
+      device,
+      {
+        weights: all,
+        ops: passes,
+        inputLength: plan.maxTokens * plan.slots,
+        scratchLength: Math.max(plan.maxTokens * maxWidth, tail?.outputs ?? 0),
+        maxOutputLength: logitCount(plan, plan.maxTokens, tail),
+      },
+      lost,
+    ),
   )
-  const [work, error] = await Promise.all([scoped.work, scoped.error])
+  const work = await scoped.work
   if (work.status === 'rejected') throw work.reason
+  const error = await scoped.error
   if (error) {
     await work.value.destroy()
     throw new Error(`the model pipeline failed ${error}`)
@@ -249,7 +280,7 @@ async function openOn(
   const owned = gpu !== undefined
   try {
     const loss = observeLoss(device, name)
-    const program = await compileModel(device, plan, weights, ops, tail)
+    const program = await untilLost(loss, (lost) => compileModel(device, plan, weights, ops, tail, lost))
     if (loss.error) {
       await program.destroy()
       throw new Error(loss.error.message)

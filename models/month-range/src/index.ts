@@ -3,7 +3,7 @@
 import { loadModel } from 'gpu-engine'
 import type { BackendRequest, GpuDevice, GpuEntryPoint, Inspection, RunResult } from 'gpu-engine'
 import type model from '../month-range.model.ts'
-import { decode } from './decode.ts'
+import { decode, headOf } from './decode.ts'
 import type { Result } from './decode.ts'
 import { correct } from './spell.ts'
 import { weightsHex } from './weights.ts'
@@ -45,9 +45,12 @@ export async function load(options: LoadOptions): Promise<Loaded> {
   const runtime = await loadModel<typeof model>(bytes(weightsHex), options)
   return {
     async run(text) {
-      const repaired = correct(text)
+      const head = headOf(text)
+      const repaired = correct(head)
       const [error, tags] = await runtime.run(repaired)
-      return error === undefined ? [undefined, decode(tags, repaired)] : [error, undefined]
+      return error === undefined
+        ? [undefined, decode(tags, repaired, head === text ? undefined : text)]
+        : [error, undefined]
     },
     inspect: () => runtime.inspect(),
     destroy: () => runtime.destroy(),
