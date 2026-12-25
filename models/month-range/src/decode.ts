@@ -2,7 +2,7 @@
 // entry returns it; `resolve` in ./resolve.ts then does the date arithmetic for a given current month.
 import { tokenize } from 'gpu-engine'
 import type model from '../month-range.model.ts'
-import { closest } from './spell.ts'
+import { closest, repair } from './spell.ts'
 
 export type Tag = (typeof model)['head']['labels'][number]
 export type Unit = 'month' | 'quarter' | 'year'
@@ -111,9 +111,31 @@ const UNIT_MONTHS: Readonly<Record<Unit, number>> = { month: 1, quarter: 3, year
 const DIGITS = /^\d+$/u
 const COUNT_UNIT = /^(?:months?|mo|mos|mths?|m|years?|yrs?|y|quarters?|qtrs?|q)$/iu
 const NUMERIC_SEP = /^[/.-]$/u
-const SHORT_UNIT = /^(?:days?|weeks?|wks?)$/iu
+const SHORT_UNITS = 'days?|weeks?|wks?'
+const SHORT_UNIT = new RegExp(`^(?:${SHORT_UNITS})$`, 'iu')
 const ONE_UNIT = /^(?:month|year|yr|quarter|qtr)$/iu
 const FISCAL = /^(?:fiscal|financial|calendar)$/iu
+
+/** The most tokens `decode` reads by position: the 24 the model tags (`input.max`) and the 2 after them. */
+export const HEAD_TOKENS = 26
+/**
+ * Found in every text where `invalidDate` or `uncountable` is true. Both need digits, one of `/.-,` and digits with
+ * only spaces and an apostrophe between, or a day or week word. A letter beside that word would be part of its token.
+ */
+export const SUSPECT = new RegExp(
+  `\\d[\\s\\u0085]*[/.,-][\\s\\u0085]*(?:'[\\s\\u0085]*)?\\d|(?:^|[^a-z])(?:${SHORT_UNITS})(?![a-z])`,
+  'iu',
+)
+
+/** The start of a long text that holds its first `HEAD_TOKENS` tokens, or the whole text when it is not longer. */
+export function headOf(text: string): string {
+  for (let size = 256; size < text.length; size *= 16) {
+    const tokens = tokenize(text.slice(0, size))
+    // The slice can end inside a word or a surrogate pair. That changes its last token, and with it where the one before ends.
+    if (tokens.length > HEAD_TOKENS + 1) return text.slice(0, tokens[HEAD_TOKENS - 1]!.end)
+  }
+  return text
+}
 
 /** Consume whole endpoints so the dash between two dates cannot join their inner numbers. */
 function invalidDate(tokens: ReturnType<typeof tokenize>, tags: readonly Tag[]): boolean {
@@ -139,18 +161,19 @@ function invalidDate(tokens: ReturnType<typeof tokenize>, tags: readonly Tag[]):
   return false
 }
 
-/** A count the result cannot hold, since it counts whole months: "1.5 years", "90 days". */
-function uncountable(tokens: ReturnType<typeof tokenize>): boolean {
+/** A count the result cannot hold, since it counts whole months: "1.5 years", "90 days". `fix` repairs a word not yet repaired. */
+function uncountable(tokens: ReturnType<typeof tokenize>, fix: (word: string) => string): boolean {
   return tokens.some((token, at) => {
     const count = tokens[at - 1]
     if (count === undefined) return false
-    if (SHORT_UNIT.test(token.text)) return numberOf(count.text) !== null
+    // The repair neither changes a day or week word nor makes one.
+    if (SHORT_UNIT.test(token.text)) return numberOf(fix(count.text)) !== null
     const point = tokens[at - 2]
-    const whole = tokens[at - 3]
-    // Four digits after the point are a year, as in "01.2026 m".
-    if (!COUNT_UNIT.test(token.text) || !/^(?:\d{1,3}|\d{5,})$/u.test(count.text)) return false
     if (point?.text !== '.' && point?.text !== ',') return false
-    return point.end === count.start && whole?.end === point.start && DIGITS.test(whole.text)
+    const whole = tokens[at - 3]
+    if (point.end !== count.start || whole?.end !== point.start || !DIGITS.test(whole.text)) return false
+    // Four digits after the point are a year, as in "01.2026 m".
+    return /^(?:\d{1,3}|\d{5,})$/u.test(count.text) && COUNT_UNIT.test(fix(token.text))
   })
 }
 
@@ -253,9 +276,15 @@ function nearestUnit(relatives: readonly Relative[], index: number): Unit {
 
 const empty = (): Result => ({ past: null, future: null, parts: [], open: null, ytd: false, all: false })
 
-export function decode(tags: readonly Tag[], input: string): Result {
+/** `whole` is the typed text when `input` is only its repaired head: a bad date or count after the head still counts. */
+export function decode(tags: readonly Tag[], input: string, whole?: string): Result {
   const tokens = tokenize(input)
-  if (invalidDate(tokens, tags) || uncountable(tokens)) return empty()
+  if (whole === undefined) {
+    if (invalidDate(tokens, tags) || uncountable(tokens, (word) => word)) return empty()
+  } else if (SUSPECT.test(whole)) {
+    const typed = tokenize(whole)
+    if (invalidDate(typed, tags) || uncountable(typed, repair)) return empty()
+  }
   // Exact count words before a unit carry more information than a missing or partial count tag.
   const labels = [...tags]
   for (let at = 1; at < labels.length && at < tokens.length; at++) {
