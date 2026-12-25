@@ -39,8 +39,22 @@ export function checkTable(table: unknown): readonly TableRow[] {
   return checked
 }
 
-/** Encodes every row with the one forward pass: its text featurized, then the tower to `size` values. */
-export function encodeTable(modelPlan: ModelPlan, weights: Float32Array, table: readonly TableRow[]): EncodedTable {
+/**
+ * UTF-16 units of text between two pauses, about 8 rows of a few words: reading the clock at each such row costs a
+ * browser 6% of the encode.
+ */
+const PAUSE_UNITS = 256
+
+/**
+ * Encodes every row with the one forward pass: its text featurized, then the tower to `size` values. Pauses after
+ * every `PAUSE_UNITS` of text, so one loop serves the synchronous and the sliced encode. Nothing a pause can change is
+ * read after it.
+ */
+export function* encodeRows(
+  modelPlan: ModelPlan,
+  weights: Float32Array,
+  table: readonly TableRow[],
+): Generator<undefined, EncodedTable, undefined> {
   const size = modelPlan.outWidth
   const vectors = new Float32Array(table.length * size)
   // Every row reuses one rows buffer and one scratch. A text has at most one token per UTF-16 unit, so short tables
@@ -50,11 +64,86 @@ export function encodeTable(modelPlan: ModelPlan, weights: Float32Array, table: 
   for (const text of texts) maxTokens = Math.max(maxTokens, Math.min(text.length, modelPlan.maxTokens))
   const buffer = new Int32Array(maxTokens * modelPlan.slots)
   const scratch = createForwardScratch(modelPlan, maxTokens)
+  let units = 0
   for (const [index, text] of texts.entries()) {
+    if (units >= PAUSE_UNITS) {
+      units = 0
+      yield
+    }
+    units += text.length + 1
     const { rows, count } = featurize(modelPlan.definition.input, text, buffer)
     const out = forward(modelPlan, weights, rows, count, undefined, undefined, scratch)
     // `out` is a scratch buffer the next row overwrites, and longer than one vector.
     vectors.set(out.subarray(0, size), index * size)
   }
   return { ids: table.map((row) => row.id), rows: table.length, size, vectors }
+}
+
+/** How long the sliced encode holds the thread before it yields: under a third of a 60 Hz frame. */
+const SLICE_MS = 5
+
+/**
+ * Resolves in a later task. Timers are clamped to 4 ms and throttled in a background tab; a message is not. Each call
+ * opens its own channel: Node delivers a message sent from a port's own handler before timers and I/O get a turn. The
+ * open port keeps a Node process alive until the message arrives, and closing it releases both ports.
+ */
+function nextTask(): Promise<void> {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel()
+    const arrive = () => {
+      port1.close()
+      resolve()
+    }
+    port1.addEventListener('message', arrive, { once: true })
+    port1.start()
+    port2.postMessage(undefined)
+  })
+}
+
+/** Work that pauses at each `yield`, and that any number of loads drive to its end together. */
+export interface SlicedJob<T> {
+  readonly steps: Generator<undefined, T, undefined>
+  /** Slices run so far, by any driver. */
+  slices: number
+  /** Set once, by the slice that ends the work: returns the value or throws the error. */
+  outcome?: () => T
+}
+
+/**
+ * Drives the job to its end and returns its value, or throws its error. A task runs between slices of about
+ * `SLICE_MS`. A clock that stands still never ends a slice, and a runtime without a clock or `MessageChannel` runs the
+ * job in one stretch.
+ *
+ * A driver awaits only its own `nextTask()`, never another driver, so an abandoned one stops nobody. It runs a slice
+ * only when no other driver ran one while it slept: the drivers then take one slice per round between them, and one of
+ * them always goes on.
+ */
+export async function driveJob<T>(job: SlicedJob<T>): Promise<T> {
+  const canYield = typeof MessageChannel !== 'undefined' && typeof performance !== 'undefined'
+  // Without a yield to go to, a clock that stands still never ends the slice.
+  const now = () => (canYield ? performance.now() : 0)
+  let seen = 0
+  while (job.outcome === undefined) {
+    if (canYield && job.slices !== seen) {
+      seen = job.slices
+      await nextTask()
+      continue
+    }
+    job.slices++
+    try {
+      const sliceEnd = now() + SLICE_MS
+      let step
+      do step = job.steps.next()
+      while (step.done !== true && now() < sliceEnd)
+      if (step.done === true) {
+        const { value } = step
+        job.outcome = () => value
+      }
+    } catch (error) {
+      job.outcome = () => {
+        throw error
+      }
+    }
+  }
+  return job.outcome()
 }

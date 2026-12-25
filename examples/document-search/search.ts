@@ -4,7 +4,7 @@ import { retrieveTrain, scoreBackward } from '../../src/heads/retrieve.train.ts'
 import { adamStep, createAdam } from '../../src/train/adam.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { decode, dequantize } from '../../src/kit/weights.ts'
-import { encodeTable } from '../../src/runtime/table.ts'
+import { encodeTable } from '../../src/runtime/encode-table.ts'
 
 export const frozen = readFileSync(new URL('../command-search/weights.bin', import.meta.url))
 
