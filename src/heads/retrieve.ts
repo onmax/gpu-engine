@@ -6,9 +6,8 @@
 //   score[r] = sum over i of query[i] * table[r * size + i]
 // Decode ranks the rows by score, highest first, table order on a tie.
 
-import { evalError } from '../runtime-errors.ts'
 import type { HeadForwardOp, WgslPass } from '../kit/ops.ts'
-import type { Gold, RetrieveHead, RetrieveMatch } from '../types.ts'
+import type { RetrieveHead } from '../types.ts'
 import { poolLinear, rankRows, retrieveDecode, scoreRows, tableIds, topRows } from './cpu.ts'
 import { poolLinearWgsl } from './pooled.ts'
 
@@ -50,41 +49,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
       dispatch: () => [Math.ceil(rows / WORKGROUP), 1, 1],
     },
   ]
-}
-
-/**
- * The positions of a retrieve gold in `ids`: an array of at least one id, no repeats, else `DATA_ROW_INVALID`; an id
- * that names no row is `DATA_LABEL_UNKNOWN`. Messages give counts, never ids.
- */
-export function goldRows(gold: Gold, ids: readonly string[]): number[] {
-  if (typeof gold === 'string' || gold.length === 0) {
-    throw evalError('DATA_ROW_INVALID', 'a retrieve head needs `gold` as an array of at least one table row id')
-  }
-  const values: readonly unknown[] = gold
-  const positions: number[] = []
-  for (const [index, id] of values.entries()) {
-    if (typeof id !== 'string') throw evalError('DATA_ROW_INVALID', `gold[${index}] is not a table row id`)
-    const position = ids.indexOf(id)
-    if (position < 0) {
-      throw evalError('DATA_LABEL_UNKNOWN', `gold[${index}] names none of the ${ids.length} table rows`)
-    }
-    if (positions.includes(position)) throw evalError('DATA_ROW_INVALID', `gold[${index}] repeats an earlier id`)
-    positions.push(position)
-  }
-  return positions
-}
-
-/**
- * Gold in the shape of the head's output, the ranking a perfect model gives: the gold rows in gold order with score 1,
- * then every other row in table order with score 0. Scores compare it with the model's ranking (SPEC.md section 6).
- */
-export function goldRanking(gold: Gold, ids: readonly string[]): RetrieveMatch[] {
-  const positions = goldRows(gold, tableIds(ids))
-  const ranking = positions.map((position) => ({ id: ids[position] ?? '', score: 1 }))
-  const isGold = new Uint8Array(ids.length)
-  for (const position of positions) isGold[position] = 1
-  for (const [index, id] of ids.entries()) if (isGold[index] === 0) ranking.push({ id, score: 0 })
-  return ranking
 }
 
 export const retrieve: HeadForwardOp<RetrieveHead> = {

@@ -10,7 +10,8 @@
 import type { HeadTrainOp } from '../kit/ops.ts'
 import type { Random, RetrieveHead } from '../types.ts'
 import { poolLinearBackward, poolLinearInit } from './pooled.train.ts'
-import { goldRows, tableIds } from './retrieve.ts'
+import { tableIds } from './cpu.ts'
+import { goldRows } from './retrieve.gold.ts'
 
 /** The score step, backward: the gradient of the query [size] and of every row vector [rows, size]. */
 export function scoreBackward(
