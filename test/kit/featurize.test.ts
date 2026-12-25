@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { features as f } from '../../src/define.ts'
 import { GpuEngineError } from '../../src/errors.ts'
 import { featurize, lengthBucket, rowLayout, SHAPE_CLASS, shapeClass } from '../../src/kit/featurize.ts'
+import { fnv1aBytes, fnvBasis } from '../../src/kit/hash.ts'
 import { tokenize } from '../../src/kit/tokenize.ts'
 import type { ModelInput, TokensInput } from '../../src/types.ts'
+import { testRandom } from '../helpers/gradcheck.ts'
 
 // Invisible code points, spelled out so no editor or formatter can normalise them away.
 const ACUTE = String.fromCodePoint(0x301)
@@ -17,6 +19,34 @@ const input = f.tokens({ max: 8, rows: [f.shape(), f.hash({ buckets: 64, k: 2 })
 const byToken = (value: ModelInput, definition: TokensInput = input) => {
   const { count, slots, rows } = featurize(definition, value)
   return Array.from({ length: count }, (_, t) => Array.from(rows.subarray(t * slots, (t + 1) * slots)))
+}
+
+/** SPEC.md section 5 written out over `tokenize`, every token first and the cut last, to check `featurize` against. */
+const expectedRows = (definition: TokensInput, text: string, flags: Record<string, boolean[]> = {}) => {
+  const { blocks, slots } = rowLayout(definition)
+  const rows = tokenize(text).map((token, t) => {
+    const row = Array.from({ length: slots }, () => -1)
+    const key = new TextEncoder().encode(token.text.toLowerCase().normalize('NFC'))
+    for (const { feature, row: base, slot } of blocks) {
+      if (feature.kind === 'shape') {
+        row[slot] = base + shapeClass(token.text)
+        row[slot + 1] = base + 8 + lengthBucket(token.text)
+      } else if (feature.kind === 'flag') {
+        if (Object.hasOwn(flags, feature.name) && flags[feature.name]?.[t] === true) row[slot] = base
+      } else {
+        const taken = new Set<number>()
+        for (let j = 0; j < feature.k; j++) {
+          let bucket = fnv1aBytes(key, fnvBasis(j)) % feature.buckets
+          while (taken.has(bucket)) bucket = (bucket + 1) % feature.buckets
+          taken.add(bucket)
+          row[slot + j] = base + bucket
+        }
+      }
+    }
+    return row
+  })
+  const kept = rows.slice(0, definition.max)
+  return { count: kept.length, slots, rows: Int32Array.from(kept.flat()) }
 }
 
 const letter = (n: number) => String.fromCodePoint(97 + (n % 26))
@@ -240,6 +270,91 @@ describe('featurize', () => {
       expect(buffered.slots).toBe(unbuffered.slots)
       expect(buffered.rows.subarray(0, buffered.count * buffered.slots)).toEqual(unbuffered.rows)
     }
+  })
+})
+
+describe('featurize at the cut', () => {
+  const pieces = ['a', 'B', '9', ' ', '\n', '.', '_', 'é', 'ß', 'İ', '東', '😀', '𝒳', '\u00a0']
+  pieces.push(ACUTE, EMOJI_STYLE, LONE_HIGH, LONE_LOW)
+  const rows = [f.shape(), f.flag({ name: 'unit' }), f.hash({ buckets: 16, k: 3 }), f.flag({ name: 'off' })]
+
+  it('gives the rows of the whole text cut at max, with and without flags and a buffer of any size', () => {
+    const random = testRandom(11)
+    for (let round = 0; round < 1_500; round++) {
+      const definition = f.tokens({ max: 1 + Math.floor(random() * 12), rows })
+      let text = ''
+      for (let n = Math.floor(random() * 40); n > 0; n--) text += pieces[Math.floor(random() * pieces.length)] ?? ''
+      const unit = tokenize(text).map(() => random() < 0.5)
+      const inputs: [ModelInput, Record<string, boolean[]>][] = [
+        [text, {}],
+        [{ text }, {}],
+        [{ text, flags: {} }, {}],
+        [{ text, flags: { unit } }, { unit }],
+      ]
+      for (const [value, flags] of inputs) {
+        const expected = expectedRows(definition, text, flags)
+        // Exact, so a caller without a buffer may keep the rows or read their length.
+        expect(featurize(definition, value)).toEqual(expected)
+        const needed = expected.rows.length
+        for (const length of [needed - 1, needed, needed + 3, definition.max * expected.slots]) {
+          if (length < 0) continue
+          const buffer = new Int32Array(length).fill(99)
+          const result = featurize(definition, value, buffer)
+          expect(result.rows === buffer).toBe(length >= needed)
+          expect(result.count).toBe(expected.count)
+          expect(result.rows.subarray(0, needed)).toEqual(expected.rows)
+        }
+      }
+    }
+  })
+
+  it.each([
+    ['a mark after the last kept token', `one two${ACUTE} three`],
+    ['CJK and marks', `東京${ACUTE} は${EMOJI_STYLE} 大きい`],
+    ['a lone high surrogate', `a ${LONE_HIGH}${LONE_LOW.repeat(2)}`],
+    ['a lone low surrogate', `a ${LONE_LOW}${LONE_HIGH}b`],
+    ['a high surrogate that ends the text', `a b${LONE_HIGH}`],
+  ])('cuts at %s where the whole text would', (_, text) => {
+    for (const max of [1, 2, 3]) {
+      const definition = f.tokens({ max, rows })
+      expect(featurize(definition, text)).toEqual(expectedRows(definition, text))
+      const unit = tokenize(text).map(() => true)
+      expect(featurize(definition, { text, flags: { unit } })).toEqual(expectedRows(definition, text, { unit }))
+    }
+  })
+
+  it('returns fresh rows on every call without a buffer', () => {
+    const first = featurize(input, 'one two')
+    const kept = first.rows.slice()
+    expect(featurize(input, 'three four').rows).not.toBe(first.rows)
+    expect(first.rows).toEqual(kept)
+  })
+
+  it('reads no text past the cut without flags', () => {
+    const text = 'word '.repeat(20_000)
+    const read = vi.spyOn(String.prototype, 'charCodeAt')
+    try {
+      expect(featurize(input, text).count).toBe(8)
+      expect(read.mock.calls.length).toBeLessThan(1_000)
+    } finally {
+      read.mockRestore()
+    }
+  })
+
+  it('counts every token of a huge text for its flags without a substring per token', () => {
+    const text = 'word '.repeat(20_000)
+    const unit = Array.from({ length: 20_000 }, (_, t) => t % 2 === 0)
+    const cut = vi.spyOn(String.prototype, 'slice')
+    try {
+      expect(featurize(input, { text, flags: { unit } }).count).toBe(8)
+      expect(cut.mock.calls.length).toBeLessThan(100)
+    } finally {
+      cut.mockRestore()
+    }
+    const error = thrown(() => featurize(input, { text, flags: { unit: unit.slice(1) } }))
+    expect(error.message).toBe(
+      "RUN_INPUT_INVALID: flag 'unit' has 19999 entries, expected 20000 booleans, one per token",
+    )
   })
 })
 

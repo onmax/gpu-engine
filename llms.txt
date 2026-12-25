@@ -2,7 +2,7 @@
 
 > A TypeScript library, with a dependency-free runtime, to build, train, evaluate and ship tiny models (a few kilobytes to about 1 MB of int6 weights) that run on WebGPU with hand-written WGSL or on the CPU, with a workflow harness that keeps a sealed test set out of the tuning loop.
 
-The API is low-level and written for coding agents: `net` is always an explicit list of layers from a closed catalog (`embed`, `conv`, `biScan`, `dense`) followed by one head (`tag`, `pooled`, `retrieve`), and your own code decodes the head's output. Commands: `gpu-engine new`, `loop`, `promote`, `parity`, `inspect`, `doctor`, `build`. Quick start: `npx gpu-engine@latest new my-model --head tag`, then in the package `npm install`, `npx gpu-engine doctor`, `npx gpu-engine loop --log "starter"`, `npx gpu-engine promote`, `npm run build`. Requires Node 24 or later; the CPU is the v0.1 runtime and WebGPU is experimental. WebGPU parity and the CPU or WebGPU threshold were measured on a software adapter (llvmpipe); one real GPU and browser run (Chrome on an Apple M1, examples/browser-demo) matched the CPU within 5.72e-6 with the same decoded results (docs/measurements/real-gpu-2026-11-22.md).
+The API is low-level and written for coding agents: `net` is always an explicit list of layers from a closed catalog (`embed`, `conv`, `biScan`, `dense`) followed by one head (`tag`, `pooled`, `retrieve`), and your own code decodes the head's output. Commands: `gpu-engine new`, `loop`, `promote`, `parity`, `inspect`, `doctor`, `build`. Quick start: `npx gpu-engine@latest new my-model --head tag`, then in the package `npm install`, `npx gpu-engine doctor`, `npx gpu-engine loop --log "starter"`, `npx gpu-engine promote`, `npm run build`. Requires Node 24 or later; the CPU is the v0.1 runtime and WebGPU is experimental. WebGPU parity was measured on a software adapter (llvmpipe), and the CPU or WebGPU threshold on that adapter and one GPU (Apple M4, in Node); one real GPU and browser run (Chrome on an Apple M1, examples/browser-demo) matched the CPU within 5.72e-6 with the same decoded results (docs/measurements/real-gpu-2026-11-22.md).
 
 ## Docs
 
@@ -20,4 +20,5 @@ The API is low-level and written for coding agents: `net` is always an explicit 
 
 - [Spec](SPEC.md): the source of truth for behaviour
 - [Auto threshold measurement](docs/measurements/auto-threshold.md): the CPU and WebGPU timings behind `AUTO_WEBGPU_MIN_MACS`
+- [Hardware auto threshold measurement](docs/measurements/auto-threshold-hardware.md): the same timings on one GPU (Apple M4), behind `AUTO_WEBGPU_HARDWARE_MIN_MACS`
 - [README](README.md): requirements, quick start, status

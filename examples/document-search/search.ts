@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { scoreRows } from '../../src/heads/retrieve.ts'
+import { rankRows, scoreRows } from '../../src/heads/retrieve.ts'
 import { retrieveTrain, scoreBackward } from '../../src/heads/retrieve.train.ts'
 import { adamStep, createAdam } from '../../src/train/adam.ts'
 import { plan } from '../../src/kit/plan.ts'
@@ -23,8 +23,16 @@ export function subwords(text: string) {
     .join(' ')
 }
 
-function rank(scores: ArrayLike<number>) {
-  return Array.from({ length: scores.length }, (_, i) => i).toSorted((a, b) => scores[b]! - scores[a]!)
+/** The ids by score, highest first, the lower id first on a tie. */
+function rank(ids: number[], scores: ArrayLike<number>) {
+  return ids.toSorted((a, b) => scores[b]! - scores[a]! || a - b)
+}
+
+/** The sections with a score above 0, best first. */
+function rankMatches(scores: Float64Array) {
+  const matched: number[] = []
+  for (let id = 0; id < scores.length; id++) if (scores[id]! > 0) matched.push(id)
+  return rank(matched, scores)
 }
 
 // Equal terms or one insertion, deletion or substitution for longer words.
@@ -47,6 +55,8 @@ export function createIndex(texts: string[], bytes: Uint8Array) {
   let vectors = new Float32Array(texts.length * size)
   const postings = new Map<string, Map<number, number>>()
   const documents: string[][] = []
+  // Each section's id as text, the form the library's ranking takes.
+  const names: string[] = []
   let total = 0
 
   function replace(id: number, text: string) {
@@ -58,6 +68,7 @@ export function createIndex(texts: string[], bytes: Uint8Array) {
     }
     const words = terms(text)
     documents[id] = words
+    names[id] = String(id)
     total += words.length - before.length
     for (const word of words) {
       const hits = postings.get(word) ?? new Map<number, number>()
@@ -97,8 +108,7 @@ export function createIndex(texts: string[], bytes: Uint8Array) {
   }
 
   function lexical(query: string) {
-    const scores = lexicalScores(query)
-    return rank(scores).filter((id) => scores[id]! > 0)
+    return rankMatches(lexicalScores(query))
   }
 
   function adapt(examples: { input: string; gold: string[] }[]) {
@@ -122,26 +132,31 @@ export function createIndex(texts: string[], bytes: Uint8Array) {
   function neural(query: string, matrix?: Float32Array) {
     const raw = vector(terms(query).join(' '))
     const projected = matrix ? scoreRows(raw, matrix, size, size) : raw
-    return rank(scoreRows(projected, vectors, documents.length, size))
+    return rankRows(names, scoreRows(projected, vectors, documents.length, size)).map((row) => Number(row.id))
+  }
+
+  function fuse(matched: number[], ranked: number[]) {
+    const fused = new Float64Array(documents.length)
+    for (const [i, id] of matched.entries()) fused[id] = 1 / (11 + i)
+    for (const [i, id] of ranked.entries()) fused[id] = fused[id]! + 1 / (11 + i)
+    // Only the sections BM25 matched change places, so sorting the tower's order takes few comparisons.
+    return rank(ranked, fused)
   }
 
   function hybrid(query: string, matrix?: Float32Array) {
-    const fused = new Float64Array(documents.length)
-    for (const [i, id] of lexical(query).entries()) fused[id] = 1 / (11 + i)
-    for (const [i, id] of neural(query, matrix).entries()) fused[id] = fused[id]! + 1 / (11 + i)
-    return rank(fused)
+    return fuse(lexical(query), neural(query, matrix))
   }
   return {
     adapt,
     search(query: string, matrix?: Float32Array) {
       const scores = lexicalScores(query)
-      const matched = lexical(query)
+      const matched = rankMatches(scores)
       const ranked = neural(query, matrix)
       const seen = new Set(matched)
       return {
         lexical: matched,
         neural: ranked,
-        hybrid: hybrid(query, matrix),
+        hybrid: fuse(matched, ranked),
         // BM25 first, then the tower's order for the sections BM25 did not match.
         filled: [...matched, ...ranked.filter((id) => !seen.has(id))],
         // The BM25 score of the first result, 0 when nothing matched.

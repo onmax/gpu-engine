@@ -4,7 +4,7 @@
 
 import { engineError } from '../load-errors.ts'
 import { featurize } from '../kit/featurize.ts'
-import { forward } from '../kit/forward.ts'
+import { createForwardScratch, forward } from '../kit/forward.ts'
 import type { ModelPlan, TableRow } from '../types.ts'
 
 /** The table's ids in table order and their row vectors, `vectors[r * size + i]`. */
@@ -43,9 +43,18 @@ export function checkTable(table: unknown): readonly TableRow[] {
 export function encodeTable(modelPlan: ModelPlan, weights: Float32Array, table: readonly TableRow[]): EncodedTable {
   const size = modelPlan.outWidth
   const vectors = new Float32Array(table.length * size)
-  for (const [index, row] of table.entries()) {
-    const { rows, count } = featurize(modelPlan.definition.input, row.text)
-    vectors.set(forward(modelPlan, weights, rows, count), index * size)
+  // Every row reuses one rows buffer and one scratch. A text has at most one token per UTF-16 unit, so short tables
+  // stay cheap under a large `input.max`.
+  const texts = table.map((row) => row.text)
+  let maxTokens = 0
+  for (const text of texts) maxTokens = Math.max(maxTokens, Math.min(text.length, modelPlan.maxTokens))
+  const buffer = new Int32Array(maxTokens * modelPlan.slots)
+  const scratch = createForwardScratch(modelPlan, maxTokens)
+  for (const [index, text] of texts.entries()) {
+    const { rows, count } = featurize(modelPlan.definition.input, text, buffer)
+    const out = forward(modelPlan, weights, rows, count, undefined, undefined, scratch)
+    // `out` is a scratch buffer the next row overwrites, and longer than one vector.
+    vectors.set(out.subarray(0, size), index * size)
   }
   return { ids: table.map((row) => row.id), rows: table.length, size, vectors }
 }
