@@ -49,17 +49,29 @@ export function scanToken(direction: number, step: number, n: number): number {
 const wgslOffsets = (tensors: ScanDirection): string =>
   `array<u32, 4>(${tensors.gateWeight}u, ${tensors.gateBias}u, ${tensors.candidateWeight}u, ${tensors.candidateBias}u)`
 
+/** Workgroups WebGPU's default `maxComputeWorkgroupsPerDimension` allows in one dimension of a dispatch. */
+const MAX_WORKGROUPS = 65535
+
 export const biScan: ForwardOp<BiScanLayer> = {
   forward: biScanForward,
 
+  // Two passes: project (one invocation per token and output channel: the gate and the tanh, which need no other
+  // token), then scan (one invocation per output channel: the recurrence over those values). Gates and candidates
+  // take `2 * outWidth` floats per token and `temp` is only sure to hold `outWidth`, so gates go to `output`, where the
+  // scan replaces each gate it has read with the state. Dispatches of one compute pass run as if in order, so the scan
+  // sees every projected value.
   wgsl(op) {
     const { inWidth, outWidth } = op
     const size = op.spec.size
     const [forwardTensors, backwardTensors] = biScanTensors(op)
-    const code = /* wgsl */ `
+    const project: WgslPass = {
+      label: `biScan ${op.index} project`,
+      code: /* wgsl */ `
 const IN_WIDTH: u32 = ${inWidth}u;
 const OUT_WIDTH: u32 = ${outWidth}u;
 const SIZE: u32 = ${size}u;
+// Invocations in one full row of workgroups. Rows past the first exist only when one row cannot hold them all.
+const ROW: u32 = ${MAX_WORKGROUPS * WORKGROUP}u;
 // Per direction: gate weight, gate bias, candidate weight, candidate bias.
 const FORWARD: array<u32, 4> = ${wgslOffsets(forwardTensors)};
 const BACKWARD: array<u32, 4> = ${wgslOffsets(backwardTensors)};
@@ -70,47 +82,73 @@ struct Params { n: u32 }
 @group(0) @binding(1) var<uniform> params: Params;
 @group(0) @binding(2) var<storage, read> input: array<f32>;
 @group(0) @binding(3) var<storage, read_write> output: array<f32>;
+@group(0) @binding(4) var<storage, read_write> temp: array<f32>;
 
 @compute @workgroup_size(${WORKGROUP})
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  let index = id.x;
-  if (index >= 2u * SIZE) {
+  let index = id.y * ROW + id.x;
+  if (index >= params.n * OUT_WIDTH) {
     return;
   }
-  let direction = index / SIZE;
-  let d = index % SIZE;
+  let t = index / OUT_WIDTH;
+  let channel = index % OUT_WIDTH;
+  let d = channel % SIZE;
   var tensors = FORWARD;
-  if (direction == 1u) {
+  if (channel >= SIZE) {
     tensors = BACKWARD;
   }
   let gateRow = tensors[0] + d * IN_WIDTH;
   let candidateRow = tensors[2] + d * IN_WIDTH;
+  var zGate = weights[tensors[1] + d];
+  var zCandidate = weights[tensors[3] + d];
+  for (var i = 0u; i < IN_WIDTH; i++) {
+    let value = input[t * IN_WIDTH + i];
+    zGate += weights[gateRow + i] * value;
+    zCandidate += weights[candidateRow + i] * value;
+  }
+  output[index] = 1.0 / (1.0 + exp(-clamp(zGate, -30.0, 30.0)));
+  temp[index] = tanh(clamp(zCandidate, -15.0, 15.0));
+}
+`,
+      dispatch: (n) => {
+        const workgroups = Math.ceil((n * outWidth) / WORKGROUP)
+        return [Math.min(workgroups, MAX_WORKGROUPS), Math.ceil(workgroups / MAX_WORKGROUPS), 1]
+      },
+    }
+    const scan: WgslPass = {
+      label: `biScan ${op.index} scan`,
+      code: /* wgsl */ `
+const OUT_WIDTH: u32 = ${outWidth}u;
+const SIZE: u32 = ${size}u;
+
+struct Params { n: u32 }
+
+@group(0) @binding(1) var<uniform> params: Params;
+@group(0) @binding(3) var<storage, read_write> output: array<f32>;
+@group(0) @binding(4) var<storage, read_write> temp: array<f32>;
+
+@compute @workgroup_size(${WORKGROUP})
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+  let channel = id.x;
+  if (channel >= OUT_WIDTH) {
+    return;
+  }
   let n = params.n;
   var state = 0.0;
   for (var step = 0u; step < n; step++) {
     var t = step;
-    if (direction == 1u) {
+    if (channel >= SIZE) {
       t = n - 1u - step;
     }
-    var zGate = weights[tensors[1] + d];
-    var zCandidate = weights[tensors[3] + d];
-    for (var i = 0u; i < IN_WIDTH; i++) {
-      let value = input[t * IN_WIDTH + i];
-      zGate += weights[gateRow + i] * value;
-      zCandidate += weights[candidateRow + i] * value;
-    }
-    let gate = 1.0 / (1.0 + exp(-clamp(zGate, -30.0, 30.0)));
-    let squashed = tanh(clamp(zCandidate, -15.0, 15.0));
-    state = gate * state + (1.0 - gate) * squashed;
-    output[t * OUT_WIDTH + direction * SIZE + d] = state;
+    let at = t * OUT_WIDTH + channel;
+    let gate = output[at];
+    state = gate * state + (1.0 - gate) * temp[at];
+    output[at] = state;
   }
 }
-`
-    const pass: WgslPass = {
-      label: `biScan ${op.index}`,
-      code,
-      dispatch: () => [Math.ceil((2 * size) / WORKGROUP), 1, 1],
+`,
+      dispatch: () => [Math.ceil(outWidth / WORKGROUP), 1, 1],
     }
-    return [pass]
+    return [project, scan]
   },
 }
