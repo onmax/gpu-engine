@@ -34,6 +34,7 @@ import type {
   TrainResult,
 } from '../types.ts'
 import { adamStepChecked, createAdam, scheduledRate } from './adam.ts'
+import { liveRanges } from './live.ts'
 
 /** Examples per split for one training run, and the table a retrieve head scores against. */
 export interface TrainData {
@@ -307,10 +308,12 @@ interface RunContext {
   readonly options: TrainOptions
   readonly score: DevScorer
   readonly table?: PreparedTable
+  /** The weights a step can move, as `from, end` pairs. The steps skip every other weight, which stays zero. */
+  readonly live: Int32Array
 }
 
 async function runSeed(context: RunContext, seed: number, deadline: number): Promise<SeedRun> {
-  const { plan: modelPlan, train: examples, options } = context
+  const { plan: modelPlan, train: examples, options, live } = context
   const started = performance.now()
   const random = createRandom(seed)
   const master = initWeights(modelPlan, random)
@@ -338,7 +341,7 @@ async function runSeed(context: RunContext, seed: number, deadline: number): Pro
     }
     const weights = new Float32Array(modelPlan.size)
     if (quant === undefined) weights.set(master)
-    else quantizeInto(modelPlan, master, weights)
+    else quantizeInto(modelPlan, master, weights, live)
     const dev = await context.score({ plan: modelPlan, weights: weights.slice() })
     if (dev === Number.NEGATIVE_INFINITY) divergedAt ??= step
     if (typeof dev !== 'number' || Number.isNaN(dev)) {
@@ -354,8 +357,8 @@ async function runSeed(context: RunContext, seed: number, deadline: number): Pro
       const batch = order.slice(from, from + options.batch)
       // Straight-through QAT: forward and backward on the int6 weights, the step applied to the float weights.
       const current = step >= qatFrom ? quantized : master
-      if (current === quantized) quantizeInto(modelPlan, master, quantized)
-      grads.fill(0)
+      if (current === quantized) quantizeInto(modelPlan, master, quantized, live)
+      for (let k = 0; k < live.length; k += 2) grads.fill(0, live[k], live[k + 1])
       let loss = 0
       for (const index of batch) {
         const example = examples[index]
@@ -370,9 +373,8 @@ async function runSeed(context: RunContext, seed: number, deadline: number): Pro
       if (!Number.isFinite(loss)) divergedAt ??= step
       step++
       // Weights that stopped being finite never come back, so the seed stops here and keeps its earlier checkpoints.
-      if (
-        !adamStepChecked(adam, master, grads, step, scheduledRate(options.learningRate, options.warmup, step, total))
-      ) {
+      const rate = scheduledRate(options.learningRate, options.warmup, step, total)
+      if (!adamStepChecked(adam, master, grads, step, rate, live)) {
         divergedAt ??= step - 1
         if (from + options.batch >= order.length) epoch++
         break training
@@ -421,6 +423,8 @@ export async function train(
     train: trainExamples,
     options,
     score: score ?? devLossScorer(modelPlan, prepareExamples(modelPlan, data.dev, table), table),
+    // Any table row can be a candidate, so all of them count as training inputs. Dev inputs get no gradient.
+    live: liveRanges(modelPlan, table === undefined ? trainExamples : [...trainExamples, ...table.rows]),
     ...(table === undefined ? {} : { table }),
   }
   const budgetEnd = started + options.budgetSeconds * 1000
