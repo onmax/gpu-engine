@@ -76,6 +76,7 @@ describe.skipIf(!rig)(`biScan WGSL on ${rig?.adapter ?? 'no adapter'}`, () => {
       ops: [passes],
       inputLength: maxTokens * op.inWidth,
       scratchLength: length,
+      maxOutputLength: length,
     })
     try {
       const runs = Array.from({ length: 32 }, (_, i) => {

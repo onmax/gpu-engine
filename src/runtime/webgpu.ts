@@ -129,6 +129,7 @@ async function compileModel(
       ops: passes,
       inputLength: plan.maxTokens * plan.slots,
       scratchLength: Math.max(plan.maxTokens * maxWidth, tail?.outputs ?? 0),
+      maxOutputLength: logitCount(plan, plan.maxTokens, tail),
     }),
   )
   const [work, error] = await Promise.all([scoped.work, scoped.error])

@@ -10,7 +10,13 @@ describe.skipIf(!rig)('program', () => {
   it('rejects a WGSL compile error with the pass label', async () => {
     const passes = [{ label: 'broken pass', code: 'fn main( {', dispatch: () => [1, 1, 1] as const }]
     await expect(
-      createProgram(rig!.device, { weights: new Float32Array(4), ops: [passes], inputLength: 4, scratchLength: 4 }),
+      createProgram(rig!.device, {
+        weights: new Float32Array(4),
+        ops: [passes],
+        inputLength: 4,
+        scratchLength: 4,
+        maxOutputLength: 4,
+      }),
     ).rejects.toThrow(/broken pass/)
   })
 
@@ -31,6 +37,7 @@ describe.skipIf(!rig)('program', () => {
       ops: [first, second, third].map(({ op }) => dense.wgsl(op, { maxTokens, maxWidth: 7 })),
       inputLength: input.length,
       scratchLength: maxTokens * 7,
+      maxOutputLength: maxTokens * 3,
     })
     try {
       const gpu = await program.run(input, n, n * 3)
@@ -54,6 +61,7 @@ describe.skipIf(!rig)('program', () => {
       ops: [dense.wgsl(op, { maxTokens, maxWidth: 5 })],
       inputLength: maxTokens * 5,
       scratchLength: maxTokens * 5,
+      maxOutputLength: maxTokens * 3,
     }
     const input = Float32Array.from({ length: options.inputLength }, () => random() * 2 - 1)
     const ranges: unknown[] = []

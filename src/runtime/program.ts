@@ -15,7 +15,7 @@ const MAP_MODE_READ = 0x0001
 const SHADER_STAGE_COMPUTE = 0x4
 
 /**
- * Runs submitted and not yet read back, per program. Each holds one readback buffer of `scratchLength` floats, which
+ * Runs submitted and not yet read back, per program. Each holds one readback buffer of `maxOutputLength` floats, which
  * the program keeps for later runs, so this also bounds the memory overlapping runs add. 16 is where throughput
  * levels off: 32 and 64 were no faster on apple metal-3 (Apple M4, Node; real browser: not run).
  */
@@ -33,6 +33,8 @@ export interface ProgramOptions {
   readonly inputLength: number
   /** Floats each scratch buffer and the temp buffer hold: `maxTokens * maxWidth`. */
   readonly scratchLength: number
+  /** The most floats one run reads back, at most `scratchLength`: the length of each readback buffer. */
+  readonly maxOutputLength: number
 }
 
 export interface Program {
@@ -108,8 +110,11 @@ function build(
 
 /** Compiles every pass against the fixed bindings of src/kit/ops.ts. Rejects with the pass label on a WGSL error. */
 export async function createProgram(device: GPUDevice, options: ProgramOptions): Promise<Program> {
-  const { weights, ops, inputLength, scratchLength } = options
+  const { weights, ops, inputLength, scratchLength, maxOutputLength } = options
   if (ops.length === 0) throw new Error('a program needs at least one op')
+  if (maxOutputLength > scratchLength) {
+    throw new Error(`output of ${maxOutputLength} floats exceeds the scratch buffer of ${scratchLength}`)
+  }
 
   const bindingTypes: readonly GPUBufferBindingType[] = [
     'read-only-storage',
@@ -185,8 +190,8 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
    */
   async function runOnce(data: Int32Array | Float32Array, n: number, outputLength: number): Promise<Float32Array> {
     if (data.length > inputLength) throw new Error(`input has ${data.length} elements, the buffer holds ${inputLength}`)
-    if (outputLength > scratchLength) {
-      throw new Error(`output of ${outputLength} floats exceeds the scratch buffer of ${scratchLength}`)
+    if (outputLength > maxOutputLength) {
+      throw new Error(`output of ${outputLength} floats exceeds the readback buffer of ${maxOutputLength}`)
     }
     let readback: GPUBuffer | undefined
     let submitted = false
@@ -195,7 +200,7 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
         paramsData[0] = n
         device.queue.writeBuffer(params, 0, paramsData)
         if (data.length > 0) device.queue.writeBuffer(input, 0, data.buffer, data.byteOffset, data.byteLength)
-        const target = idle.pop() ?? buffer('readback', scratchLength, MAP_READ | COPY_DST)
+        const target = idle.pop() ?? buffer('readback', maxOutputLength, MAP_READ | COPY_DST)
         readback = target
         const encoder = device.createCommandEncoder()
         const compute = encoder.beginComputePass()
