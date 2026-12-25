@@ -380,10 +380,12 @@ function writeTokenSpan(
   start: number,
   end: number,
   ascii: boolean,
+  flags: Flags | undefined,
+  t: number,
 ): void {
   if (!ascii) {
     const slice = text.slice(start, end)
-    writeToken(rows, at, layout, { text: slice, start, end }, undefined, 0)
+    writeToken(rows, at, layout, { text: slice, start, end }, flags, t)
     return
   }
   const { blocks } = layout
@@ -396,6 +398,8 @@ function writeTokenSpan(
       rows[slot + 1] = block.row + SHAPE_CLASSES + lengthBucketCount(end - start)
     } else if (feature.kind === 'hash') {
       writeHashRowsAsciiRange(rows, slot, block, text, start, end, feature.buckets)
+    } else if (flags !== undefined && Object.hasOwn(flags, feature.name) && flags[feature.name]?.[t] === true) {
+      rows[slot] = block.row
     }
   }
 }
@@ -411,21 +415,34 @@ export function featurize(input: TokensInput, value: ModelInput, buffer?: Int32A
     ;({ text, flags } = readInput(value))
   }
   const { slots } = layout
-  if (flags === undefined && buffer !== undefined && buffer.length >= input.max * slots) {
+  const { max } = input
+  // A token takes at least one UTF-16 unit, so a buffer this large holds every row and one pass can write them.
+  if (flags === undefined && buffer !== undefined && buffer.length >= Math.min(max, text.length) * slots) {
     let at = 0
-    const count = scanTokenSpans(text, input.max, (start, end, ascii) => {
+    const count = scanTokenSpans(text, max, (start, end, ascii) => {
       buffer.fill(-1, at, at + slots)
-      writeTokenSpan(buffer, at, layout, text, start, end, ascii)
+      writeTokenSpan(buffer, at, layout, text, start, end, ascii, undefined, 0)
       at += slots
     })
     return { count, slots, rows: buffer }
   }
-  const tokens = tokenize(text)
-  if (flags !== undefined) checkFlags(flags, layout, tokens.length)
-  const count = Math.min(tokens.length, input.max)
+  // Flag lists cover every token, so flags need the full count. Only the first `max` spans are kept either way.
+  const starts: number[] = []
+  const ends: number[] = []
+  const asciis: boolean[] = []
+  const total = scanTokenSpans(text, flags === undefined ? max : Infinity, (start, end, ascii) => {
+    if (starts.length === max) return
+    starts.push(start)
+    ends.push(end)
+    asciis.push(ascii)
+  })
+  if (flags !== undefined) checkFlags(flags, layout, total)
+  const count = starts.length
   const needed = count * slots
   const rows =
     buffer !== undefined && buffer.length >= needed ? buffer.fill(-1, 0, needed) : new Int32Array(needed).fill(-1)
-  for (let t = 0; t < count; t++) writeToken(rows, t * slots, layout, tokens[t]!, flags, t)
+  for (let t = 0; t < count; t++) {
+    writeTokenSpan(rows, t * slots, layout, text, starts[t]!, ends[t]!, asciis[t]!, flags, t)
+  }
   return { count, slots, rows }
 }
