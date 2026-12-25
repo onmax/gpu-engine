@@ -470,6 +470,8 @@ class Bundler {
   readonly root: string
   /** The package folder of every installed package the bundle includes. */
   readonly packages = new Set<string>()
+  /** The real folder of every installed package whose `package.json` has `"sideEffects": false`. */
+  private readonly pure = new Set<string>()
 
   constructor(root: string) {
     this.root = root
@@ -504,10 +506,20 @@ class Bundler {
           this.unresolved(from, `${specifier} resolves to ${target}, which is not a file`)
         }
         // pnpm links a workspace package into each folder that uses it: the real path bundles it once.
-        this.packages.add(realpathSync(packageDir))
+        const realDir = realpathSync(packageDir)
+        this.packages.add(realDir)
+        if (field(manifest, 'sideEffects') === false) this.pure.add(realDir)
         return realpathSync(file)
       }
       if (dirname(dir) === dir) this.unresolved(from, `cannot find the package \`${name}\``)
+    }
+  }
+
+  /** Whether the nearest `package.json` above `file` is an installed package's that has `"sideEffects": false`. */
+  isPure(file: string): boolean {
+    for (let dir = dirname(file); ; dir = dirname(dir)) {
+      if (existsSync(join(dir, 'package.json'))) return this.pure.has(dir)
+      if (dirname(dir) === dir) return false
     }
   }
 
@@ -611,6 +623,7 @@ export interface Bundle {
  * Bundles `entry` and everything it imports into the text of one ES module with no imports. Each module is wrapped in
  * a function, in import order, and its imports become reads of the modules wrapped before it. Comments name each
  * module relative to `root`, the package folder. A module only a dynamic `import()` reaches runs on its first call.
+ * A module of a `"sideEffects": false` package is left out when nothing uses its exports.
  * Throws `BUILD_SOURCE_UNSUPPORTED` or `BUILD_IMPORT_UNRESOLVED`.
  */
 export function bundle(entry: string, root: string): Bundle {
@@ -667,13 +680,58 @@ export function bundle(entry: string, root: string): Bundle {
     return all
   }
 
-  const chunks = order.map((parsed, index) => {
-    const resolved = targets.get(parsed) ?? []
+  // The modules the bundle keeps, each with the exports that are read. The entry keeps all of its exports, and a kept
+  // module keeps every module it imports, except one of a `"sideEffects": false` package that nothing reads from.
+  const used = new Map<number, Set<string>>()
+  /** Whether a module has no code of its own, such as `gpu-engine`'s entry: it reads only what is read from it. */
+  const passes = (parsed: ParsedModule): boolean => parsed.body.trim() === ''
+  const targetOf = (parsed: ParsedModule, at: number): number => done.get(targets.get(parsed)?.[at] ?? '') ?? -1
+  const keep = (index: number): Set<string> => {
+    const known = used.get(index)
+    if (known !== undefined) return known
+    const read = new Set<string>()
+    used.set(index, read)
+    const parsed = order[index]
+    if (parsed === undefined) return read
+    for (const [at, record] of parsed.imports.entries()) {
+      const target = targetOf(parsed, at)
+      const file = order[target]?.file
+      if (record.dynamic !== undefined) use(target, '*')
+      else if (file !== undefined && !bundler.isPure(file)) keep(target)
+      if (!passes(parsed)) for (const { imported } of record.bindings) use(target, imported)
+    }
+    return read
+  }
+  const use = (index: number, name: string): void => {
+    const kept = keep(index)
+    if (name === '*') {
+      for (const each of exportNames(index).keys()) use(index, each)
+      return
+    }
+    if (kept.has(name)) return
+    kept.add(name)
+    const parsed = order[index]
+    if (parsed === undefined) return
+    const held = parsed.exports.get(name)
+    for (const [at, record] of parsed.imports.entries()) {
+      const target = targetOf(parsed, at)
+      if (record.star && held === undefined && exportNames(target).has(name)) use(target, name)
+      for (const item of record.bindings) if (item.local === held) use(target, item.imported)
+    }
+  }
+  use(entryIndex, '*')
+
+  const chunks = order.flatMap((parsed, index) => {
+    const kept = used.get(index)
+    if (kept === undefined) return []
+    const exported = [...exportNames(index)].filter(([name]) => kept.has(name))
+    const held = new Set(exported.map(([, local]) => local))
     const reads = parsed.imports.flatMap((record, at) => {
-      const source = reference(done.get(resolved[at] ?? '') ?? -1)
+      const source = reference(targetOf(parsed, at))
       if (record.dynamic !== undefined) return [`const ${record.dynamic} = () => ${source};`]
-      const whole = record.bindings.filter((item) => item.imported === '*')
-      const named = record.bindings.filter((item) => item.imported !== '*')
+      const bindings = passes(parsed) ? record.bindings.filter((item) => held.has(item.local)) : record.bindings
+      const whole = bindings.filter((item) => item.imported === '*')
+      const named = bindings.filter((item) => item.imported !== '*')
       const lines = whole.map((item) => `const ${item.local} = ${source};`)
       if (named.length > 0) {
         lines.push(`const { ${pairs(named.map((item) => [item.imported, item.local] as const))} } = ${source};`)
@@ -685,7 +743,7 @@ export function bundle(entry: string, root: string): Bundle {
       `const ${moduleName(index)} = ${index < eager ? '(' : `${LAZY}(`}() => {`,
       ...reads,
       parsed.body.trim(),
-      `return { ${pairs(exportNames(index))} };`,
+      `return { ${pairs(exported)} };`,
       index < eager ? '})();' : '});',
     ].join('\n')
   })
@@ -697,7 +755,7 @@ export function bundle(entry: string, root: string): Bundle {
   }
   if (named.length > 0) tail.push(`export const { ${named.join(', ')} } = ${moduleName(entryIndex)};`)
   if (exported.includes('default')) tail.push(`export default ${moduleName(entryIndex)}.default;`)
-  const lazy = eager < order.length ? [LAZY_HELPER] : []
+  const lazy = [...used.keys()].some((index) => index >= eager) ? [LAZY_HELPER] : []
   const text = [...lazy, ...chunks, ...tail, ''].join('\n')
   checkSyntax(text)
   const left = moduleImports(text)[0]

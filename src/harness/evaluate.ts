@@ -5,7 +5,8 @@
 
 import { engineError } from '../errors.ts'
 import { headForwardOps } from '../heads/index.ts'
-import { goldRanking, scoreRows } from '../heads/retrieve.ts'
+import { goldRanking } from '../heads/retrieve.gold.ts'
+import { scoreRows } from '../heads/retrieve.ts'
 import { featurize } from '../kit/featurize.ts'
 import { forward } from '../kit/forward.ts'
 import { kindOf, plan as planOf } from '../kit/plan.ts'
