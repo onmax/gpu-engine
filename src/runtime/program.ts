@@ -210,7 +210,8 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
         if (outputLength > 0) encoder.copyBufferToBuffer(output, 0, target, 0, outputLength * 4)
         device.queue.submit([encoder.finish()])
         submitted = true
-        return target.mapAsync(MAP_MODE_READ).then(() => target)
+        // Maps this run's floats only: a browser may copy the whole mapped range between processes.
+        return target.mapAsync(MAP_MODE_READ, 0, outputLength * 4).then(() => target)
       })
       const scopeError = await error
       if (submitted && scopeError) throw new Error(`run failed ${scopeError}`)

@@ -11,8 +11,8 @@ interface FakeBuffer {
   readonly label: string
   destroyed: boolean
   destroy(): void
-  mapAsync(): Promise<void>
-  getMappedRange(): ArrayBuffer
+  mapAsync(mode: number, offset?: number, size?: number): Promise<void>
+  getMappedRange(offset?: number, size?: number): ArrayBuffer
   unmap(): void
 }
 
@@ -37,13 +37,14 @@ interface Failures {
 /**
  * A device whose every call succeeds except the ones `fail` breaks; a test changes `fail` between runs. It keeps a
  * real error scope stack: popping an empty one rejects, as WebGPU does. Records every buffer it creates and the
- * first element of every input written. With `holdMaps` a map waits until the test calls its entry in `maps`.
+ * first element of every input written and every range mapped, and reads only inside the mapped range. With `holdMaps` a map waits until the test calls its entry in `maps`.
  */
 function fakeDevice(fail: Failures, holdMaps = false) {
   const buffers: FakeBuffer[] = []
   const scopes: string[] = []
   const writes: number[] = []
   const maps: ((error?: Error) => void)[] = []
+  const ranges: { offset: number; size: number }[] = []
   const counts = { pushes: 0, pops: 0 }
   let submitted = false
   const device = {
@@ -92,27 +93,33 @@ function fakeDevice(fail: Failures, holdMaps = false) {
     },
     createBuffer: (descriptor: { label: string; size: number }) => {
       if (fail.readback === true && descriptor.label === 'readback') throw new Error('readback failed')
+      let range = { offset: 0, size: 0 }
       const buffer: FakeBuffer = {
         label: descriptor.label,
         destroyed: false,
         destroy() {
           buffer.destroyed = true
         },
-        mapAsync: () => {
+        mapAsync: (_mode, offset = 0, size = descriptor.size - offset) => {
+          range = { offset, size }
+          ranges.push(range)
           if (fail.map === true) return Promise.reject(new Error('map failed'))
           if (!holdMaps) return Promise.resolve()
           return new Promise((resolve, reject) => {
             maps.push((error) => (error === undefined ? resolve() : reject(error)))
           })
         },
-        getMappedRange: () => new ArrayBuffer(descriptor.size),
+        getMappedRange: (offset = 0, size = descriptor.size - offset) => {
+          if (offset < range.offset || offset + size > range.offset + range.size) throw new Error('range not mapped')
+          return new ArrayBuffer(size)
+        },
         unmap: () => undefined,
       }
       buffers.push(buffer)
       return buffer
     },
   }
-  return { device, buffers, scopes, counts, writes, maps }
+  return { device, buffers, scopes, counts, writes, maps, ranges }
 }
 
 /** Waits, a macrotask at a time, until `done` holds. */
@@ -157,6 +164,15 @@ describe('a program run', () => {
     expect(readbacks[0]?.destroyed).toBe(false)
     await program.destroy()
     expect(readbacks[0]?.destroyed).toBe(true)
+  })
+
+  it('maps only the bytes of its own output, also in a buffer a longer run used', async () => {
+    const { program, buffers, ranges } = await programOn({})
+    const lengths = [4, 1, 0, 3, 4]
+    for (const length of lengths) expect(await program.run(new Float32Array(4), 1, length)).toHaveLength(length)
+    expect(ranges).toEqual(lengths.map((length) => ({ offset: 0, size: length * 4 })))
+    expect(buffers.filter((buffer) => buffer.label === 'readback')).toHaveLength(1)
+    await program.destroy()
   })
 
   it.each(failures)(
