@@ -696,18 +696,14 @@ export function bundle(entry: string, root: string): Bundle {
     for (const [at, record] of parsed.imports.entries()) {
       const target = targetOf(parsed, at)
       const file = order[target]?.file
-      if (record.dynamic !== undefined) use(target, '*')
+      if (record.dynamic !== undefined) useAll(target)
       else if (file !== undefined && !bundler.isPure(file)) keep(target)
-      if (!passes(parsed)) for (const { imported } of record.bindings) use(target, imported)
+      if (!passes(parsed)) for (const item of record.bindings) useBinding(target, item)
     }
     return read
   }
   const use = (index: number, name: string): void => {
     const kept = keep(index)
-    if (name === '*') {
-      for (const each of exportNames(index).keys()) use(index, each)
-      return
-    }
     if (kept.has(name)) return
     kept.add(name)
     const parsed = order[index]
@@ -716,10 +712,17 @@ export function bundle(entry: string, root: string): Bundle {
     for (const [at, record] of parsed.imports.entries()) {
       const target = targetOf(parsed, at)
       if (record.star && held === undefined && exportNames(target).has(name)) use(target, name)
-      for (const item of record.bindings) if (item.local === held) use(target, item.imported)
+      for (const item of record.bindings) if (item.local === held) useBinding(target, item)
     }
   }
-  use(entryIndex, '*')
+  // Apart from `use`, since a module can export a name that is itself `*`.
+  const useAll = (index: number): void => {
+    keep(index)
+    for (const name of exportNames(index).keys()) use(index, name)
+  }
+  const useBinding = (index: number, { imported }: Binding): void =>
+    imported === '*' ? useAll(index) : use(index, imported)
+  useAll(entryIndex)
 
   const chunks = order.flatMap((parsed, index) => {
     const kept = used.get(index)
@@ -727,7 +730,8 @@ export function bundle(entry: string, root: string): Bundle {
     const exported = [...exportNames(index)].filter(([name]) => kept.has(name))
     const held = new Set(exported.map(([, local]) => local))
     const reads = parsed.imports.flatMap((record, at) => {
-      const source = reference(targetOf(parsed, at))
+      const target = targetOf(parsed, at)
+      const source = reference(target)
       if (record.dynamic !== undefined) return [`const ${record.dynamic} = () => ${source};`]
       const bindings = passes(parsed) ? record.bindings.filter((item) => held.has(item.local)) : record.bindings
       const whole = bindings.filter((item) => item.imported === '*')
@@ -736,6 +740,8 @@ export function bundle(entry: string, root: string): Bundle {
       if (named.length > 0) {
         lines.push(`const { ${pairs(named.map((item) => [item.imported, item.local] as const))} } = ${source};`)
       }
+      // A module in the dynamic part runs when it is called, so an import that reads nothing still calls it.
+      if (lines.length === 0 && target >= eager && used.has(target)) lines.push(`${source};`)
       return lines
     })
     return [
