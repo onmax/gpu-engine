@@ -141,6 +141,27 @@ describe('the sliced table encode', () => {
     expect(await encodeInSlices(table)).toEqual(whole)
   })
 
+  it('encodes the rest in one stretch when a channel throws, also for loads that share the encode', async () => {
+    const table = tableOf('throws', 300)
+    const expected = await ranking(loadAlone(bytes, table))
+    let opened = 0
+    const Native = MessageChannel
+    vi.stubGlobal(
+      'MessageChannel',
+      class extends Native {
+        constructor() {
+          super()
+          // Not for ever, so a load that keeps trying fails the test instead of hanging it.
+          if (opened++ < 1000) throw new Error('no channel')
+        }
+      },
+    )
+    steppedClock(SLICE)
+    const loads = [1, 2, 3].map(() => ranking(loadModel(bytes, { backend: 'cpu', table })))
+    expect(await Promise.all(loads)).toEqual([expected, expected, expected])
+    expect(opened).toBeLessThanOrEqual(3)
+  })
+
   it('gives overlapping loads with other tables and weights the results they get alone', async () => {
     const other = seededWeights(retrieveModel, 9).bytes
     const cases = [
