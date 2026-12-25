@@ -1,0 +1,214 @@
+// SPEC.md section 9, Loading and running: `loadModel` encodes a retrieve table in slices and yields between them.
+
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
+import { loadModel } from '../../src/index.ts'
+import { plan } from '../../src/kit/plan.ts'
+import { encodeTable, encodeTableInSlices } from '../../src/runtime/table.ts'
+import type { TableRow } from '../../src/types.ts'
+import { retrieveModel } from '../helpers/retrieve-task.ts'
+import { seededWeights } from './model.ts'
+
+const modelPlan = plan(retrieveModel)
+const { weights, bytes } = seededWeights(retrieveModel, 4)
+const words = ['open', 'save', 'file', 'dark', 'mode', 'zoom', 'print', 'é', '東京', '']
+
+function tableOf(rows: number, shift = 0): TableRow[] {
+  return Array.from({ length: rows }, (_, index) => {
+    const at = index + shift
+    const text = [words[at % 10], words[(at * 7 + 3) % 10], `n${at % 97}`].join(' ')
+    return { id: `row-${index}`, text: at % 13 === 0 ? '' : text }
+  })
+}
+
+/** A step that ends a slice at every reading of the clock. */
+const SLICE = 5
+
+/** A clock that moves `step` ms on each reading, so slices end after a known number of rows on any machine. */
+function steppedClock(step: number): void {
+  let now = 0
+  vi.spyOn(performance, 'now').mockImplementation(() => (now += step))
+}
+
+async function ranking(load: ReturnType<typeof loadModel>) {
+  return (await load).run('open the file')
+}
+
+/** Counts the channels opened and the ports closed. */
+function countChannels(): { opened: number; closed: number } {
+  const count = { opened: 0, closed: 0 }
+  const Native = MessageChannel
+  vi.stubGlobal(
+    'MessageChannel',
+    class extends Native {
+      constructor() {
+        super()
+        count.opened++
+        const close = this.port1.close.bind(this.port1)
+        this.port1.close = () => {
+          count.closed++
+          close()
+        }
+      }
+    },
+  )
+  return count
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+describe('the sliced table encode', () => {
+  it('lets timers and other tasks run during a large load', async () => {
+    steppedClock(SLICE)
+    const events: string[] = []
+    let turns = 0
+    let loading = true
+    const turn = () => {
+      turns++
+      if (loading) setImmediate(turn)
+    }
+    setImmediate(turn)
+    setTimeout(() => events.push('timer'), 1)
+    // Real time passes for the timer in the turns above, whatever the stepped clock says.
+    const model = await loadModel(bytes, { backend: 'cpu', table: tableOf(5000) })
+    loading = false
+    events.push('loaded')
+    expect(events).toEqual(['timer', 'loaded'])
+    expect(turns).toBeGreaterThan(200)
+    expect((await model.run('open file'))[1]).toHaveLength(5000)
+  })
+
+  it('lets another task run during a large load on the real clock', async () => {
+    let ran = false
+    setImmediate(() => {
+      ran = true
+    })
+    await loadModel(bytes, { backend: 'cpu', table: tableOf(50_000) })
+    expect(ran).toBe(true)
+  })
+
+  it('gives the bits of the synchronous encode, and closes each channel it opens', async () => {
+    const table = tableOf(300)
+    const whole = encodeTable(modelPlan, weights, table)
+    const channels = countChannels()
+    steppedClock(SLICE)
+    expect(await encodeTableInSlices(modelPlan, weights, table)).toEqual(whole)
+    expect(channels.opened).toBeGreaterThan(5)
+    expect(channels.closed).toBe(channels.opened)
+  })
+
+  it('never yields when the encode fits one slice or the clock stands still', async () => {
+    const channels = countChannels()
+    const table = tableOf(300)
+    const whole = encodeTable(modelPlan, weights, table)
+    for (const step of [0, 4.9 / 300]) {
+      steppedClock(step)
+      expect(await encodeTableInSlices(modelPlan, weights, table)).toEqual(whole)
+      vi.restoreAllMocks()
+    }
+    expect(channels.opened).toBe(0)
+  })
+
+  it('can end a slice after every long row, and does not yield after the last one', async () => {
+    const channels = countChannels()
+    steppedClock(SLICE)
+    const table = Array.from({ length: 20 }, (_, index) => ({ id: `row-${index}`, text: 'word '.repeat(100) }))
+    await encodeTableInSlices(modelPlan, weights, table)
+    expect(channels.opened).toBe(19)
+  })
+
+  it.each(['MessageChannel', 'performance'])('encodes in one stretch in a runtime without %s', async (name) => {
+    const table = tableOf(300)
+    const whole = encodeTable(modelPlan, weights, table)
+    steppedClock(SLICE)
+    vi.stubGlobal(name, undefined)
+    expect(await encodeTableInSlices(modelPlan, weights, table)).toEqual(whole)
+  })
+
+  it('gives overlapping loads with other tables and weights the results they get alone', async () => {
+    const other = seededWeights(retrieveModel, 9).bytes
+    const cases = [
+      { file: bytes, table: tableOf(200) },
+      { file: other, table: tableOf(150, 5) },
+      { file: bytes, table: tableOf(90, 31) },
+    ]
+    const alone = []
+    for (const { file, table } of cases) alone.push(await ranking(loadModel(file, { backend: 'cpu', table })))
+    steppedClock(SLICE)
+    const together = cases.map(({ file, table }) => ranking(loadModel(file, { backend: 'cpu', table })))
+    expect(await Promise.all(together)).toEqual(alone)
+  })
+
+  it('reads the weights, the options and every row before the first yield', async () => {
+    const expected = await (await loadModel(bytes, { backend: 'cpu', table: tableOf(200) })).run('open the file')
+    const channels = countChannels()
+    steppedClock(SLICE)
+    const file = bytes.slice()
+    const table = tableOf(200).map((row) => ({ ...row }))
+    const requestAdapter = vi.fn(() => Promise.resolve(null))
+    const options = { backend: 'webgpu' as const, table, gpu: { requestAdapter } }
+    const cpu = loadModel(file, { backend: 'cpu', table })
+    const webgpu = loadModel(file, options)
+    file.fill(0)
+    for (const row of table) Object.assign(row, { id: 'changed', text: 'changed' })
+    table.length = 1
+    Object.assign(options, { gpu: undefined, backend: 'cpu', table: [] })
+    expect(await (await cpu).run('open the file')).toEqual(expected)
+    expect((await webgpu).inspect().reason).toContain('found no adapter')
+    expect(requestAdapter).toHaveBeenCalledTimes(1)
+    expect(channels.opened).toBeGreaterThan(5)
+  })
+
+  it('names a bad late row before it encodes or yields', async () => {
+    const channels = countChannels()
+    steppedClock(SLICE)
+    const table = tableOf(500)
+    table[498] = { id: 'row-3', text: 'x' }
+    table[499] = { id: '', text: 'x' }
+    const model = await loadModel(bytes, { backend: 'cpu', table })
+    const [error] = await model.run('open')
+    expect(error).toMatchObject({
+      code: 'RUN_TABLE_MISSING',
+      message: 'table[498] repeats the id of an earlier row',
+    })
+    expect(channels.opened).toBe(0)
+  })
+
+  it('requests the adapter after the encode', async () => {
+    const channels = countChannels()
+    steppedClock(SLICE)
+    let openedBefore = 0
+    const requestAdapter = () => {
+      openedBefore = channels.opened
+      return Promise.resolve(null)
+    }
+    const model = await loadModel(bytes, { backend: 'webgpu', table: tableOf(200), gpu: { requestAdapter } })
+    expect(model.inspect().reason).toContain('RUN_BACKEND_UNAVAILABLE')
+    expect(openedBefore).toBeGreaterThan(5)
+    expect(openedBefore).toBe(channels.opened)
+  })
+
+  it('keeps a Node process alive until the load ends, and no longer', () => {
+    const src = fileURLToPath(new URL('../../src/runtime/table.ts', import.meta.url))
+    const script = `
+      import { encodeTableInSlices } from ${JSON.stringify(src)}
+      let now = 0
+      performance.now = () => (now += 5)
+      const definition = { input: { kind: 'tokens', max: 8, rows: [{ kind: 'shape' }] } }
+      const table = Array.from({ length: 100 }, (_, index) => ({ id: 'r' + index, text: 'a b '.repeat(80) }))
+      const plan = { definition, outWidth: 0, maxTokens: 8, slots: 2, size: 0, ops: [] }
+      const { rows } = await encodeTableInSlices(plan, new Float32Array(0), table)
+      console.log(rows)
+    `
+    // Exit code 13 would mean the process ended before the load; a port left open would run into the timeout.
+    const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+      encoding: 'utf8',
+      timeout: 30_000,
+    })
+    expect({ status: child.status, out: child.stdout.trim() }, child.stderr).toEqual({ status: 0, out: '100' })
+  })
+})

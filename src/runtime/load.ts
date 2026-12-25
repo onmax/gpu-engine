@@ -12,7 +12,7 @@ import { decodeWithPlan } from '../kit/weights.ts'
 import { infoName, thresholdFor } from './adapter.ts'
 import { AUTO_WEBGPU_HARDWARE_MIN_MACS, chooseBackend, type Threshold } from './auto.ts'
 import { runCpu } from './cpu.ts'
-import { checkTable, encodeTable, type EncodedTable } from './table.ts'
+import { checkTable, encodeTableInSlices, type EncodedTable } from './table.ts'
 import type { WebGpuBackend, WebGpuTarget } from './webgpu.ts'
 import type {
   Availability,
@@ -382,11 +382,10 @@ async function load(weights: unknown, options: Partial<LoadOptions> | undefined)
     checkDefinition(settings.definition, hash)
     macs = modelPlan.macsPerToken
     if (requestError) return failed(requestError)
-    const table =
-      modelPlan.definition.head.kind === 'retrieve'
-        ? encodeTable(modelPlan, values, checkTable(settings.table))
-        : undefined
+    const rows = modelPlan.definition.head.kind === 'retrieve' ? checkTable(settings.table) : undefined
     const target = request === 'cpu' ? NO_TARGET : targetOf(settings)
+    // The encode yields, so every option is read above it.
+    const table = rows === undefined ? undefined : await encodeTableInSlices(modelPlan, values, rows)
     const [backendError, runner] = await openBackend(request, target, modelPlan, values, table)
     if (backendError) return failed(backendError)
     const head = modelPlan.definition.head

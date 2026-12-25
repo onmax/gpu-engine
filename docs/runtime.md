@@ -141,6 +141,6 @@ await model.destroy() // frees the model's buffers; `device` stays open
 - The CPU featurizes every input, on both backends. WebGPU receives the feature rows; there is no second featurizer.
 - The CPU backend calls `forward`, the same function the trainer calls, so trainer and CPU logits are bitwise equal.
 - On WebGPU each op runs its own WGSL template, all passes in one command encoder, with one readback of the logits. Weights upload once at load, as the same float32 array the CPU uses; pipelines compile at load. Softmax, argmax and the decode stay on the CPU.
-- A `retrieve` model encodes every table row once at load with the CPU forward pass and uploads the row vectors after the weights.
+- A `retrieve` model encodes every table row once at load with the CPU forward pass and uploads the row vectors after the weights. The encode runs in slices of about 5 ms and yields to other tasks between them, so a large table does not freeze the page. The table check before it does not yield.
 
 `gpu-engine parity` checks a promoted model on both backends: trainer and CPU bitwise identical, CPU and WGSL within the eval's `parity.tolerance` with the same decoded result on every fixture. It writes `parity.json` with the adapter name. Parity runs in Node, so the model card always says the real browser run has not been done. On a software adapter (llvmpipe) `realGpu` is `"not run"`; on any other adapter it holds that adapter's CPU and WGSL result. See [harness.md](./harness.md#parity).
