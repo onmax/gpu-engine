@@ -106,6 +106,17 @@ describe('retrieve gold encoding', () => {
   })
 })
 
+/** The definition of the draw: the first places of a Fisher-Yates shuffle over every row that is not gold. */
+const listed = (gold: readonly number[], rows: number, negatives: number, random: () => number): number[] => {
+  const others = Array.from({ length: rows }, (_, row) => row).filter((row) => !gold.includes(row))
+  const take = Math.min(negatives, others.length)
+  for (let j = 0; j < take; j++) {
+    const k = j + Math.floor(random() * (others.length - j))
+    ;[others[j], others[k]] = [others[k] ?? 0, others[j] ?? 0]
+  }
+  return [...gold, ...others.slice(0, take)]
+}
+
 describe('retrieve negatives', () => {
   it('puts the gold rows first, then distinct other rows, the same for the same seed', () => {
     const a = sampleCandidates(Int32Array.of(4, 1), 10, 5, createRandom(3))
@@ -117,6 +128,27 @@ describe('retrieve negatives', () => {
 
   it('takes every other row when the table has no more', () => {
     expect(sampleCandidates(Int32Array.of(1), 3, 5, createRandom(1)).toSorted((a, b) => a - b)).toEqual([0, 1, 2])
+  })
+
+  it('gives the rows and the generator state of a shuffle over the listed other rows, for any table size', () => {
+    const pick = createRandom(11)
+    const upTo = (limit: number) => Math.floor(pick() * limit)
+    for (let round = 0; round < 3000; round++) {
+      // Small tables, tables near the size where the method changes, and large ones.
+      const rows = 1 + upTo([8, 200, 2000][round % 3] ?? 8)
+      const gold = [...new Set(Array.from({ length: 1 + upTo(5) }, () => upTo(rows)))]
+      const negatives = 1 + upTo(12)
+      const [a, b] = [createRandom(round), createRandom(round)]
+      const label = `gold ${gold.join()} of ${rows}, ${negatives} negatives`
+      expect(sampleCandidates(gold, rows, negatives, a), label).toEqual(listed(gold, rows, negatives, b))
+      expect(a(), label).toBe(b())
+    }
+    // Gold at both ends and in one block, in a table of 100,000 rows.
+    for (const gold of [[0], [99_999], [99_999, 0], [3, 2, 1, 0], [50_000, 50_001, 50_002]]) {
+      const [a, b] = [createRandom(5), createRandom(5)]
+      expect(sampleCandidates(gold, 100_000, 50, a)).toEqual(listed(gold, 100_000, 50, b))
+      expect(a()).toBe(b())
+    }
   })
 
   it('draws every other row about equally often', () => {

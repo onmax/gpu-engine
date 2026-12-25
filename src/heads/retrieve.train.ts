@@ -34,12 +34,21 @@ export function scoreBackward(
   return { dQuery, dTable }
 }
 
+/** Above this many table rows per negative, drawing without listing the other rows is the faster way. */
+const LISTED_ROWS_PER_NEGATIVE = 16
+
 /**
  * An example's candidate rows: its gold rows first, in gold order, then `negatives` other rows drawn without
  * replacement from `random` (every other row when the table has no more).
  */
 export function sampleCandidates(gold: ArrayLike<number>, rows: number, negatives: number, random: Random): number[] {
   const right = Array.from(gold)
+  const draw = rows > LISTED_ROWS_PER_NEGATIVE * negatives ? drawUnlisted : drawListed
+  return [...right, ...draw(right, rows, negatives, random)]
+}
+
+/** The first `negatives` places of a Fisher-Yates shuffle over the list of every row that is not in `right`. */
+function drawListed(right: readonly number[], rows: number, negatives: number, random: Random): number[] {
   const others: number[] = []
   for (let r = 0; r < rows; r++) if (!right.includes(r)) others.push(r)
   const take = Math.min(negatives, others.length)
@@ -49,7 +58,37 @@ export function sampleCandidates(gold: ArrayLike<number>, rows: number, negative
     others[k] = others[j] ?? 0
     others[j] = value
   }
-  return [...right, ...others.slice(0, take)]
+  return others.slice(0, take)
+}
+
+/**
+ * The same draws and the same rows as `drawListed`, in time that does not grow with the table: it keeps only the
+ * places of the list that a swap changed and computes the others.
+ */
+function drawUnlisted(right: readonly number[], rows: number, negatives: number, random: Random): number[] {
+  const skipped = [...new Set(right)].filter((row) => row >= 0 && row < rows).toSorted((a, b) => a - b)
+  const swapped = new Map<number, number>()
+  const at = (place: number): number => {
+    const moved = swapped.get(place)
+    if (moved !== undefined) return moved
+    // The row at a place no swap changed: step over every gold row at or below it.
+    let row = place
+    for (const goldRow of skipped) {
+      if (goldRow > row) break
+      row++
+    }
+    return row
+  }
+  const count = rows - skipped.length
+  const take = Math.min(negatives, count)
+  const drawn: number[] = []
+  for (let j = 0; j < take; j++) {
+    const k = j + Math.floor(random() * (count - j))
+    drawn.push(at(k))
+    // Place `j` is never read again, so only `k` needs its new row.
+    swapped.set(k, at(j))
+  }
+  return drawn
 }
 
 /**
