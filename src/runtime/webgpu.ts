@@ -30,8 +30,8 @@ export interface WebGpuBackend {
    */
   readonly gpu?: GPU
   /**
-   * Raw logits for featurized rows. Never throws: device loss and validation errors are `RUN_GPU_FAILED`. Runs go
-   * one at a time, in call order.
+   * Raw logits for featurized rows. Never throws: device loss and validation errors are `RUN_GPU_FAILED`. Runs
+   * may overlap: they are submitted in call order and each gets the result it gets alone.
    */
   run(rows: FeatureRows): Promise<RunResult<Float32Array>>
   /**

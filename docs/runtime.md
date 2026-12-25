@@ -39,7 +39,7 @@ A model that fails to load still resolves: every `run` returns the load error an
 - `input` is a string or `{ text, flags }`, where `flags` maps each declared `features.flag({ name })` to one boolean per token of `tokenize(text)`. An input of any other shape, an undeclared flag or a flag list of the wrong length is `RUN_INPUT_INVALID`.
 - Empty text runs and gives an empty result. Text longer than `input.max` tokens runs on its first `max` tokens; the tokens after them get no output.
 - `tag` head: one label per kept token. `pooled` head: the label (class form) or the numbers (values form). `retrieve` head: one `{ id, score }` per table row, the highest score first, table order on a tie.
-- Runs may overlap: `Promise.all(inputs.map((input) => model.run(input)))` gives each input the result it gets alone. On WebGPU the runs share the model's buffers, so they go one at a time, in call order.
+- Runs may overlap: `Promise.all(inputs.map((input) => model.run(input)))` gives each input the result it gets alone. On WebGPU the runs are submitted in call order, up to 16 at a time, and later ones wait; one that fails does not affect the others.
 - The decode step is yours: turn this output into your result in plain code. A model package's `src/decode.ts` holds it, and its `src/index.ts` wraps `loadModel` and the decode into `load({ backend, gpu?, device? })` with `run(text)`.
 
 An error is a diagnostic: `{ code, message, why, fix }`. Its type is `RunError`, whose `code` is a `RunCode`, one of the codes below; any other failure inside a run is `RUN_FAILED`, its message starting with the original code. Run-time codes:

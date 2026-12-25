@@ -2,8 +2,10 @@
 // scope it pushed once. A fake device stands in for WebGPU, so this runs without an adapter;
 // test/gpu/program.test.ts runs the program on a real one.
 
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vite-plus/test'
-import { createProgram, type Program, type ProgramOptions } from '../../src/runtime/program.ts'
+import { createProgram, MAX_RUNS_IN_FLIGHT, type Program, type ProgramOptions } from '../../src/runtime/program.ts'
 
 interface FakeBuffer {
   readonly label: string
@@ -34,11 +36,14 @@ interface Failures {
 
 /**
  * A device whose every call succeeds except the ones `fail` breaks; a test changes `fail` between runs. It keeps a
- * real error scope stack: popping an empty one rejects, as WebGPU does. Records every buffer it creates.
+ * real error scope stack: popping an empty one rejects, as WebGPU does. Records every buffer it creates and the
+ * first element of every input written. With `holdMaps` a map waits until the test calls its entry in `maps`.
  */
-function fakeDevice(fail: Failures) {
+function fakeDevice(fail: Failures, holdMaps = false) {
   const buffers: FakeBuffer[] = []
   const scopes: string[] = []
+  const writes: number[] = []
+  const maps: ((error?: Error) => void)[] = []
   const counts = { pushes: 0, pops: 0 }
   let submitted = false
   const device = {
@@ -61,8 +66,10 @@ function fakeDevice(fail: Failures) {
       return Promise.resolve(fail.validation === true ? { message: 'bad' } : null)
     },
     queue: {
-      writeBuffer: (buffer: FakeBuffer) => {
-        if (fail.write === true && buffer.label === 'input') throw new Error('write failed')
+      writeBuffer: (buffer: FakeBuffer, _offset: number, data: ArrayBufferLike) => {
+        if (buffer.label !== 'input') return
+        if (fail.write === true) throw new Error('write failed')
+        writes.push(new Float32Array(data)[0] ?? 0)
       },
       submit: () => {
         submitted = true
@@ -91,7 +98,13 @@ function fakeDevice(fail: Failures) {
         destroy() {
           buffer.destroyed = true
         },
-        mapAsync: () => (fail.map === true ? Promise.reject(new Error('map failed')) : Promise.resolve()),
+        mapAsync: () => {
+          if (fail.map === true) return Promise.reject(new Error('map failed'))
+          if (!holdMaps) return Promise.resolve()
+          return new Promise((resolve, reject) => {
+            maps.push((error) => (error === undefined ? resolve() : reject(error)))
+          })
+        },
         getMappedRange: () => new ArrayBuffer(descriptor.size),
         unmap: () => undefined,
       }
@@ -99,11 +112,16 @@ function fakeDevice(fail: Failures) {
       return buffer
     },
   }
-  return { device, buffers, scopes, counts }
+  return { device, buffers, scopes, counts, writes, maps }
 }
 
-async function programOn(fail: Failures) {
-  const fake = fakeDevice(fail)
+/** Waits, a macrotask at a time, until `done` holds. */
+async function until(done: () => boolean) {
+  while (!done()) await new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+async function programOn(fail: Failures, holdMaps = false) {
+  const fake = fakeDevice(fail, holdMaps)
   const pass = { label: 'pass', code: '', dispatch: () => [1, 1, 1] as const }
   const options: ProgramOptions = { weights: new Float32Array(4), ops: [[pass]], inputLength: 4, scratchLength: 4 }
   // The fake has only what the program calls, so it goes in past the GPUDevice type.
@@ -159,6 +177,87 @@ describe('a program run', () => {
       expect(counts.pops).toBe(counts.pushes)
     },
   )
+
+  it('submits overlapping runs at once up to the limit, then in call order, and reuses their buffers', async () => {
+    const { program, buffers, maps, writes } = await programOn({}, true)
+    const count = 2 * MAX_RUNS_IN_FLIGHT + 3
+    const order: number[] = []
+    const runs = Array.from({ length: count }, async (_, k) => {
+      await program.run(Float32Array.of(k), 1, 4)
+      order.push(k)
+    })
+    expect(maps).toHaveLength(MAX_RUNS_IN_FLIGHT)
+    for (let k = 0; k < count; k++) {
+      await until(() => maps.length > k)
+      maps[k]?.()
+      await runs[k]
+      expect(maps.length).toBeLessThanOrEqual(k + 1 + MAX_RUNS_IN_FLIGHT)
+    }
+    expect(order).toEqual(Array.from({ length: count }, (_, k) => k))
+    expect(writes).toEqual(order)
+    const readbacks = buffers.filter((buffer) => buffer.label === 'readback')
+    expect(readbacks).toHaveLength(MAX_RUNS_IN_FLIGHT)
+    await program.destroy()
+    expect(buffers.every((buffer) => buffer.destroyed)).toBe(true)
+  })
+
+  it('keeps no logits of settled runs while an earlier run is still in flight', async () => {
+    setFlagsFromString('--expose-gc')
+    const collect: unknown = runInNewContext('gc')
+    if (typeof collect !== 'function') throw new Error('no gc')
+    const { program, maps } = await programOn({}, true)
+    const stalled = program.run(Float32Array.of(0), 1, 4)
+    const kept: WeakRef<Float32Array>[] = []
+    for (let k = 1; k <= 20; k++) {
+      const run = program.run(Float32Array.of(k), 1, 4)
+      maps[k]?.()
+      kept.push(new WeakRef(await run))
+    }
+    // A WeakRef holds its target until the end of the task that made it.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    collect()
+    // The loop's last run may still sit in this function's frame.
+    expect(kept.slice(0, -1).filter((logits) => logits.deref() !== undefined)).toHaveLength(0)
+    maps[0]?.()
+    await stalled
+    await program.destroy()
+  })
+
+  it('frees only the readback of a run that fails among others in flight, and refills the pool', async () => {
+    const { program, buffers, maps } = await programOn({}, true)
+    const run = (k: number) =>
+      program.run(Float32Array.of(k), 1, 4).then(
+        () => 'ok',
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      )
+    const runs = Array.from({ length: 5 }, (_, k) => run(k))
+    maps[2]?.(new Error('map lost'))
+    for (const k of [4, 3, 1, 0]) maps[k]?.()
+    expect(await Promise.all(runs)).toEqual(['ok', 'ok', 'map lost', 'ok', 'ok'])
+    const readbacks = () => buffers.filter((buffer) => buffer.label === 'readback')
+    expect(readbacks().map((buffer) => buffer.destroyed)).toEqual([false, false, true, false, false])
+    const again = Array.from({ length: 5 }, (_, k) => run(k))
+    for (const settle of maps.slice(5)) settle()
+    expect(await Promise.all(again)).toEqual(['ok', 'ok', 'ok', 'ok', 'ok'])
+    expect(readbacks()).toHaveLength(6)
+  })
+
+  it('destroy waits for runs in flight and runs that wait, and rejects later ones', async () => {
+    const { program, buffers, maps } = await programOn({}, true)
+    const runs = Array.from({ length: MAX_RUNS_IN_FLIGHT + 1 }, (_, k) => program.run(Float32Array.of(k), 1, 4))
+    let destroyed = false
+    const destroying = program.destroy().then(() => (destroyed = true))
+    await expect(program.run(Float32Array.of(0), 1, 4)).rejects.toThrow('the program was destroyed')
+    for (let k = 0; k < runs.length; k++) {
+      expect(destroyed).toBe(false)
+      expect(buffers.some((buffer) => buffer.destroyed)).toBe(false)
+      await until(() => maps.length > k)
+      maps[k]?.()
+      await runs[k]
+    }
+    await destroying
+    expect(buffers.every((buffer) => buffer.destroyed)).toBe(true)
+  })
 
   it('leaves a scope the caller pushed before the run on the stack', async () => {
     const fail: Failures = { dispatch: true }
