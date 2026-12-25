@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { dense } from '../../src/layers/dense.ts'
 import { createProgram } from '../../src/runtime/program.ts'
 import { planOp, testRandom } from '../helpers/gradcheck.ts'
@@ -11,7 +11,13 @@ describe.skipIf(!rig)('program', () => {
   it('rejects a WGSL compile error with the pass label', async () => {
     const passes = [{ label: 'broken pass', code: 'fn main( {', dispatch: () => [1, 1, 1] as const }]
     await expect(
-      createProgram(rig!.device, { weights: new Float32Array(4), ops: [passes], inputLength: 4, scratchLength: 4 }),
+      createProgram(rig!.device, {
+        weights: new Float32Array(4),
+        ops: [passes],
+        inputLength: 4,
+        scratchLength: 4,
+        maxOutputLength: 4,
+      }),
     ).rejects.toThrow(/broken pass/)
   })
 
@@ -28,6 +34,7 @@ describe.skipIf(!rig)('program', () => {
       ops: [passes],
       inputLength: 4,
       scratchLength: 4,
+      maxOutputLength: 4,
     })
     const callerError = device.popErrorScope()
     await expect(program).rejects.toThrow(/^pipeline 'no entry point' failed validation: /)
@@ -52,6 +59,7 @@ describe.skipIf(!rig)('program', () => {
       ops: [first, second, third].map(({ op }) => dense.wgsl(op, { maxTokens, maxWidth: 7 })),
       inputLength: input.length,
       scratchLength: maxTokens * 7,
+      maxOutputLength: maxTokens * 3,
     })
     try {
       const gpu = await program.run(input, n, n * 3)
@@ -62,6 +70,54 @@ describe.skipIf(!rig)('program', () => {
       expect([...again]).toEqual([...gpu.subarray(0, 3)])
     } finally {
       await program.destroy()
+    }
+  })
+
+  it('maps only its own output and reads the bits a map of the whole buffer reads', async () => {
+    const { device } = rig!
+    const random = testRandom(5)
+    const maxTokens = 512
+    const { op, size } = planOp({ kind: 'dense', size: 3, activation: 'tanh' }, 5)
+    const options = {
+      weights: Float32Array.from({ length: size }, () => random() * 2 - 1),
+      ops: [dense.wgsl(op, { maxTokens, maxWidth: 5 })],
+      inputLength: maxTokens * 5,
+      scratchLength: maxTokens * 5,
+      maxOutputLength: maxTokens * 3,
+    }
+    const input = Float32Array.from({ length: options.inputLength }, () => random() * 2 - 1)
+    const ranges: unknown[] = []
+    let whole = false
+    const createBuffer = device.createBuffer.bind(device)
+    const spy = vi.spyOn(device, 'createBuffer').mockImplementation((descriptor) => {
+      const buffer = createBuffer(descriptor)
+      const mapAsync = buffer.mapAsync.bind(buffer)
+      buffer.mapAsync = (mode, offset, length) => {
+        if (whole) return mapAsync(mode)
+        ranges.push([offset, length])
+        return mapAsync(mode, offset, length)
+      }
+      return buffer
+    })
+    const program = await createProgram(device, options)
+    try {
+      const bits = async (n: number) => {
+        const output = await program.run(input, n, n * 3)
+        return [...new Uint32Array(output.buffer, output.byteOffset, output.length)]
+      }
+      // The longest run comes first, so the shorter ones reuse a buffer that holds its output.
+      const lengths = [maxTokens, 1, maxTokens / 2, 0, maxTokens]
+      for (const n of lengths) {
+        whole = false
+        const own = await bits(n)
+        whole = true
+        expect(own).toEqual(await bits(n))
+        expect(own).toHaveLength(n * 3)
+      }
+      expect(ranges).toEqual(lengths.map((n) => [0, n * 12]))
+    } finally {
+      await program.destroy()
+      spy.mockRestore()
     }
   })
 })

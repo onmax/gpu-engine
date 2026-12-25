@@ -40,6 +40,7 @@ describe.skipIf(!rig)(`retrieve WGSL on ${rig?.adapter ?? 'no adapter'}`, () => 
       ops: [scoreWgsl(size, rows, offset)],
       inputLength: size,
       scratchLength: rows,
+      maxOutputLength: rows,
     })
     try {
       const gpuScores = await program.run(query, 1, rows)
