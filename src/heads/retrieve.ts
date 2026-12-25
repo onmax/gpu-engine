@@ -9,10 +9,10 @@
 import { evalError } from '../runtime-errors.ts'
 import type { HeadForwardOp, WgslPass } from '../kit/ops.ts'
 import type { Gold, RetrieveHead, RetrieveMatch } from '../types.ts'
-import { poolLinear, rankRows, retrieveDecode, scoreRows, tableIds } from './cpu.ts'
+import { poolLinear, rankRows, retrieveDecode, scoreRows, tableIds, topRows } from './cpu.ts'
 import { poolLinearWgsl } from './pooled.ts'
 
-export { rankRows, retrieveDecode, scoreRows, tableIds }
+export { rankRows, retrieveDecode, scoreRows, tableIds, topRows }
 
 const WORKGROUP = 64
 
