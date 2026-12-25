@@ -731,7 +731,7 @@ describe('auto thresholds per adapter', () => {
       ],
       head: { kind: 'tag', labels: ['a', 'b', 'c'] },
     }
-    const { bytes: file } = seededWeights(definition, 2)
+    const { bytes: file } = seededWeights(definition, 4)
     const device = { ...sharedDevice().device, adapterInfo: apple }
     const auto = await loadModel(file, { backend: 'auto', device })
     expect(auto.inspect().backend).toBe('webgpu')
@@ -745,6 +745,8 @@ describe('auto thresholds per adapter', () => {
     expect(tanh).toHaveBeenCalledTimes((40 + 40 + 1 + 28) * 1024)
     tanh.mockRestore()
     expect(auto.inspect().backend).toBe('cpu')
+    // The inputs decode differently, so logits shared between the runs would show.
+    expect(results[0]).not.toEqual(results[4])
     for (const [index, input] of inputs.entries()) {
       expect(results[index]).toEqual(await (await loadModel(file, { backend: 'cpu' })).run(input))
     }
