@@ -41,6 +41,7 @@ Rules for ambiguous input:
 - Seasons are meteorological: spring is March to May, winter December to February.
 - A two-digit year is 20xx. `12/2026` and `2026-12` are a month; `2026-27` is two years. An invalid month at either endpoint, such as `13/2026`, `00/2026` or `2026-13`, invalidates the entire range. A hyphen between two tagged years or after a named month and year separates periods. For example, `Jan 26 - 06/27` spans January 2026 through June 2027.
 - With both a relative phrase and one named period, the named period sets the other end: `last 6 months to dec 2027`.
+- The model reads the first 24 tokens. An invalid month, a decimal count or a count of days or weeks gives null anywhere in the text, also after those tokens. In a longer text, spelling repair and decode read only what can change the result, which is the same as if they read all of it.
 - A range whose start falls after its end, such as `2027 to 2025` or `dec 2026 to jan 2026`, returns null.
 - Shorthand signs `-6m` and `+6m` count back and ahead, and `FY26` / `FY2026` name that year.
 - Spelling repair requires a matching first letter (or a transposition of the first two letters) so unrelated English words such as `bears`, `orange` or `pending` are not rewritten into range keywords. Singular/plural pairs such as `quarter`/`quarters` resolve ties instead of dropping the match.

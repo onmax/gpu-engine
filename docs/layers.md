@@ -226,7 +226,7 @@ head: heads.retrieve({ size: 16 })
 // app:  loadModel(weights, { backend: 'auto', table: [{ id: 'dark-mode', text: 'toggle dark mode' }] })
 ```
 
-What it does: scores the input against every row of a table of `{ id, text }` rows and ranks them. There is one tower, used twice: the `net`, then the head's op, which is the `pooled` pool and linear step with `out = size`, turns any text into a vector of `size` floats. The table's rows go through the same tower once, at load, and each input's score against row `r` is the dot product of the two vectors. `run` returns one `{ id, score }` per row, the highest score first (table order on a tie); the table's ids type `id`.
+What it does: scores the input against every row of a table of `{ id, text }` rows and ranks them. There is one tower, used twice: the `net`, then the head's op, which is the `pooled` pool and linear step with `out = size`, turns any text into a vector of `size` floats. The table's rows go through the same tower once, at load, and each input's score against row `r` is the dot product of the two vectors. `run` returns one `{ id, score }` per row, the highest score first (table order on a tie); the table's ids type `id`. `run(input, { limit: 10 })` returns only the first 10 of them.
 
 Training: gold is the array of ids of the rows that answer the input. Each example is compared with its gold rows and `negatives` other rows drawn from the seed's stream, with softmax cross-entropy over those candidates' scores, every gold row counted as right. The score step's backward pass sends gradient to the input's side and to every candidate row's side, and both walk back through the same weights, so the tower learns from both. A step costs one tower pass per candidate, `2 + negatives` for one gold row.
 
@@ -245,7 +245,7 @@ Initial values: weights uniform in `±sqrt(6 / (2 * in + size))` (Glorot); biase
 When it helps:
 
 - When the answer is one of a known list that changes more often than the model: commands, help articles, settings. The list is data, not labels, so a row can be added or reworded without retraining, and a row the model never trained on still gets a score.
-- When the list is long or its rows share words: the scores rank every row, so the decode step can show the top few.
+- When the list is long or its rows share words: the scores rank every row, so the decode step can show the top few; pass `limit` to `run` when the table is large.
 
 When it does not:
 
