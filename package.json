@@ -1,6 +1,6 @@
 {
   "name": "gpu-engine",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "description": "Build, tune and ship tiny models for the browser and Node",
   "keywords": [
     "machine-learning",
