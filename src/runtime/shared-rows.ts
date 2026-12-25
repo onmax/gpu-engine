@@ -32,7 +32,7 @@ const MAX_TABLES = 64
  */
 const MAX_WEIGHTS_PER_ROW = 1000
 
-/** The shared rows of live models, oldest first. Complete rows only: a load adds them once every row is encoded. */
+/** The shared rows of live models, the latest used by a load last. A load adds them once every row is encoded. */
 let live: WeakRef<SharedRows>[] = []
 /** The running encodes. Only the loads that drive one hold it, so an abandoned one is finished by a later load or lost. */
 let encodings: WeakRef<Encoding>[] = []
@@ -141,7 +141,7 @@ function* takeRows(
 
 /**
  * The shared rows of `texts`: live ones when every text is equal, else new ones that take what a live table holds. The
- * last step makes new rows live, so nobody finds rows that are not complete. `finished` are rows this load just helped
+ * last step makes the rows live, so nobody finds rows that are not complete. `finished` are rows this load just helped
  * to encode, which no model may hold yet.
  * @yields At the pauses of `encodeRows`.
  */
@@ -158,8 +158,13 @@ function* rowsFor(
     rows = { plan: modelPlan, weights, texts, vectors: (yield* encodeRows(modelPlan, weights, table)).vectors }
   } else {
     const found = findRows(from.texts, texts)
-    if (from.texts.length === texts.length && found.every((row, index) => row === index)) return from
-    rows = { ...from, texts, vectors: yield* takeRows(from, found, modelPlan, from.weights, table) }
+    if (from.texts.length === texts.length && found.every((row, index) => row === index)) {
+      // The newest again, so tables loaded since do not push a table still in use out of reach.
+      rows = from
+      live = live.filter((ref) => ref.deref() !== from)
+    } else {
+      rows = { ...from, texts, vectors: yield* takeRows(from, found, modelPlan, from.weights, table) }
+    }
   }
   live.push(new WeakRef(rows))
   return rows
