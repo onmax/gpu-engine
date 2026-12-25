@@ -7,7 +7,7 @@ vi.mock('../../src/runtime/webgpu.ts', () => {
 })
 
 const { bytes } = seededWeights(wideModel)
-const gpu = { requestAdapter: () => Promise.resolve(null) }
+const gpu = { requestAdapter: () => Promise.resolve({ info: { vendor: 'apple' } }) }
 
 describe('a WebGPU chunk that does not load', () => {
   it('auto runs on the CPU and says why', async () => {
@@ -19,6 +19,16 @@ describe('a WebGPU chunk that does not load', () => {
     const [error, tags] = await model.run('one two')
     expect(error).toBeUndefined()
     expect(tags).toHaveLength(2)
+  })
+
+  it('is not needed on a software adapter whose threshold no run can reach', async () => {
+    const { bytes: shorter } = seededWeights({ ...wideModel, input: { ...wideModel.input, max: 256 } })
+    const software = { requestAdapter: () => Promise.resolve({ info: { architecture: 'swiftshader' } }) }
+    const model = await loadModel(shorter, { backend: 'auto', gpu: software })
+    expect(model.inspect()).toMatchObject({
+      backend: 'cpu',
+      reason: expect.stringMatching(/"below the WebGPU threshold": .* at input\.max, .*, on swiftshader$/),
+    })
   })
 
   it('webgpu reports RUN_GPU_FAILED', async () => {
