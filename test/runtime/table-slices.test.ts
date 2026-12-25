@@ -225,10 +225,14 @@ describe('the sliced table encode', () => {
     expect(openedBefore).toBe(channels.opened)
   })
 
-  it('keeps a Node process alive until the load ends, and no longer', () => {
+  it.each([
+    ['', ''],
+    [' when a message cannot be sent', "MessagePort.prototype.postMessage = () => { throw new Error('refused') }"],
+  ])('keeps a Node process alive until the load ends, and no longer%s', (_, setup) => {
     const src = fileURLToPath(new URL('../../src/runtime/table.ts', import.meta.url))
     const script = `
       import { driveJob, encodeRows } from ${JSON.stringify(src)}
+      ${setup}
       let now = 0
       performance.now = () => (now += 5)
       const definition = { input: { kind: 'tokens', max: 8, rows: [{ kind: 'shape' }] } }

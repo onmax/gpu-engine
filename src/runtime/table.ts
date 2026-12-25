@@ -96,7 +96,12 @@ function nextTask(): Promise<void> {
     }
     port1.addEventListener('message', arrive, { once: true })
     port1.start()
-    port2.postMessage(undefined)
+    try {
+      port2.postMessage(undefined)
+    } catch (error) {
+      port1.close()
+      throw error
+    }
   })
 }
 
