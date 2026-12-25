@@ -114,6 +114,26 @@ describe.skipIf(!rig)(`retrieve WGSL on ${rig?.adapter ?? 'no adapter'}`, () => 
       expect(largest).toBeLessThanOrEqual(1e-3)
     })
 
+    it('scores rows taken from a live model bitwise as that model does, also after it is destroyed', async () => {
+      const first = await loadModel(bytes, { backend: 'webgpu', gpu, table })
+      const [error, encoded] = await runLogits(first, 'open the file')
+      if (error) throw new Error(error.message)
+      const again = await loadModel(bytes, { backend: 'webgpu', gpu, table: structuredClone(table) })
+      const longer = await loadModel(bytes, {
+        backend: 'webgpu',
+        gpu,
+        table: [{ id: 'first', text: 'a row inserted first' }, ...table],
+      })
+      await first.destroy()
+      const [againError, same] = await runLogits(again, 'open the file')
+      const [longerError, shifted] = await runLogits(longer, 'open the file')
+      if (againError || longerError) throw new Error(`${againError?.message ?? longerError?.message}`)
+      expect(same.logits).toEqual(encoded.logits)
+      expect(shifted.logits.subarray(1)).toEqual(encoded.logits)
+      await again.destroy()
+      await longer.destroy()
+    })
+
     it('returns RUN_TABLE_MISSING on WebGPU without a table, and never throws', async () => {
       const model = await loadModel(bytes, { backend: 'webgpu', gpu })
       expect((await model.run('open'))[0]?.code).toBe('RUN_TABLE_MISSING')
