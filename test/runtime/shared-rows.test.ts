@@ -145,6 +145,17 @@ describe('rows shared between live models', () => {
     expect(keep).toHaveLength(3)
   })
 
+  it('counts a table loaded again as the newest, so later tables do not push it out of reach', async () => {
+    const table = tableOf('kept')
+    const models = [await load(table)]
+    for (let k = 0; k < 63; k++) models.push(await load(tableOf(`other ${k}`)))
+    models.push(await load(table), await load(tableOf('one more')))
+    const { result, texts } = await counted(() => load(table))
+    expect(texts).toEqual([])
+    await expectFresh(result, table)
+    expect(models).toHaveLength(66)
+  })
+
   it('does not search a large live table by text for a few missing rows', async () => {
     const large = tableOf('large', 100)
     const few = large.slice(0, 20).toReversed()

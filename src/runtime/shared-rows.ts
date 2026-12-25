@@ -25,7 +25,7 @@ const MAX_TABLES = 64
  */
 const MAX_WEIGHTS_PER_ROW = 1000
 
-/** The shared rows of live models, oldest first. */
+/** The shared rows of live models, the latest used by a load last. */
 let live: WeakRef<SharedRows>[] = []
 
 function sameBits(a: Float32Array, b: Float32Array): boolean {
@@ -144,7 +144,12 @@ export function shareTable(
     rows = { plan: modelPlan, weights, texts, vectors: encodeTable(modelPlan, weights, table).vectors }
   } else {
     const found = findRows(from.texts, texts)
-    if (from.texts.length === texts.length && found.every((row, index) => row === index)) return encodedWith(from)
+    if (from.texts.length === texts.length && found.every((row, index) => row === index)) {
+      // The newest again, so tables loaded since do not push a table still in use out of reach.
+      live = live.filter((ref) => ref.deref() !== from)
+      live.push(new WeakRef(from))
+      return encodedWith(from)
+    }
     rows = { ...from, texts, vectors: takeRows(from, found, modelPlan, from.weights, table) }
   }
   if (worthwhile) live.push(new WeakRef(rows))
