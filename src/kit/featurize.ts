@@ -2,6 +2,16 @@
 
 import { engineError } from '../load-errors.ts'
 import type { FeatureBlock, FeatureRow, FeatureRows, ModelInput, RowLayout, Token, TokensInput } from '../types.ts'
+import {
+  CLASS_DIGIT,
+  CLASS_LETTER,
+  CLASS_MARK,
+  classOf,
+  DETAIL_LOWER,
+  DETAIL_PUNCTUATION,
+  DETAIL_UPPER,
+  detailOf,
+} from './chars.ts'
 import { fnv1aAsciiLower, fnv1aAsciiLowerRange, fnv1aBytes, fnvBasis } from './hash.ts'
 import { scanTokenSpans, tokenize } from './tokenize.ts'
 
@@ -19,22 +29,10 @@ export const SHAPE_CLASS = {
 const SHAPE_CLASSES = 8
 const LENGTH_BUCKETS = 5
 
-const LETTER_OR_MARK = /^[\p{L}\p{M}]$/u
-const DIGIT = /^\p{Nd}$/u
-const PUNCTUATION = /^\p{P}$/u
-const UPPER = /^[\p{Lu}\p{Lt}]$/u
-const LOWER = /^\p{Ll}$/u
-
 // ASCII punctuation code points (\p{P} within 0..127).
 const ASCII_PUNCT = new Uint8Array(0x80)
 for (const code of [33, 34, 35, 37, 38, 39, 40, 41, 42, 44, 45, 46, 47, 58, 59, 63, 64, 91, 92, 93, 95, 123, 125]) {
   ASCII_PUNCT[code] = 1
-}
-
-/** 1 for an uppercase letter, -1 for a lowercase one, 0 for anything else. */
-function caseOf(char: string): number {
-  if (UPPER.test(char)) return 1
-  return LOWER.test(char) ? -1 : 0
 }
 
 /** UTF-16 units of the code point at `i`: 2 for a valid surrogate pair, else 1, matching `for...of`. */
@@ -46,6 +44,11 @@ function unitsAt(text: string, i: number): number {
   }
   return 1
 }
+
+// Hiragana, katakana, unified ideographs and Hangul syllables. Lowercasing and NFC change none of them, alone or next to
+// each other: each is its own lowercase and NFC form, and none is the second half of a composition
+// (test/kit/chars.test.ts checks every code point).
+const SETTLED = /^[\u3041-\u3096\u30a1-\u30fe\u4e00-\u9fff\uac00-\ud7a3]+$/
 
 const encoder = new TextEncoder()
 const layouts = new WeakMap<TokensInput, RowLayout>()
@@ -126,9 +129,12 @@ export function shapeClass(text: string): number {
       return ASCII_PUNCT[firstCode] === 1 ? SHAPE_CLASS.punctuation : SHAPE_CLASS.other
     }
   } else {
-    const first = text.slice(0, unitsAt(text, 0))
-    if (DIGIT.test(first)) return SHAPE_CLASS.digits
-    if (!LETTER_OR_MARK.test(first)) return PUNCTUATION.test(first) ? SHAPE_CLASS.punctuation : SHAPE_CLASS.other
+    const first = text.codePointAt(0)!
+    const kind = classOf(first)
+    if (kind === CLASS_DIGIT) return SHAPE_CLASS.digits
+    if (kind !== CLASS_LETTER && kind !== CLASS_MARK) {
+      return detailOf(first) === DETAIL_PUNCTUATION ? SHAPE_CLASS.punctuation : SHAPE_CLASS.other
+    }
   }
   let upper = 0
   let lower = 0
@@ -140,9 +146,10 @@ export function shapeClass(text: string): number {
       cased = code >= 65 && code <= 90 ? 1 : code >= 97 && code <= 122 ? -1 : 0
       i++
     } else {
-      const units = unitsAt(text, i)
-      cased = caseOf(text.slice(i, i + units))
-      i += units
+      const point = text.codePointAt(i)!
+      const detail = detailOf(point)
+      cased = detail === DETAIL_UPPER ? 1 : detail === DETAIL_LOWER ? -1 : 0
+      i += point > 0xffff ? 2 : 1
     }
     if (cased === 0) continue
     if (upper === 0 && lower === 0) firstCasedIsUpper = cased > 0
@@ -228,6 +235,25 @@ function isAscii(text: string): boolean {
   return true
 }
 
+/** UTF-8 of text whose every character is settled: three bytes each. */
+function encodeSettled(text: string): Uint8Array {
+  const bytes = new Uint8Array(text.length * 3)
+  for (let i = 0; i < text.length; i++) {
+    const unit = text.charCodeAt(i)
+    bytes[i * 3] = 0xe0 | (unit >> 12)
+    bytes[i * 3 + 1] = 0x80 | ((unit >> 6) & 0x3f)
+    bytes[i * 3 + 2] = 0x80 | (unit & 0x3f)
+  }
+  return bytes
+}
+
+/** The key a token is hashed by: lowercased, then NFC, then UTF-8. */
+export function keyBytes(text: string): Uint8Array {
+  // The first test spares the scripts below U+3041 the regex.
+  if (text.charCodeAt(0) >= 0x3041 && SETTLED.test(text)) return encodeSettled(text)
+  return encoder.encode(text.toLowerCase().normalize('NFC'))
+}
+
 function writeHashRows(
   rows: Int32Array,
   at: number,
@@ -277,7 +303,7 @@ function writeToken(
       rows[slot + 1] = block.row + SHAPE_CLASSES + lengthBucket(token.text)
     } else if (feature.kind === 'hash') {
       if (key === undefined) {
-        key = isAscii(token.text) ? null : encoder.encode(token.text.toLowerCase().normalize('NFC'))
+        key = isAscii(token.text) ? null : keyBytes(token.text)
       }
       writeHashRows(rows, slot, block, token.text, key ?? undefined, feature.buckets)
     } else if (flags !== undefined && Object.hasOwn(flags, feature.name) && flags[feature.name]?.[t] === true) {
