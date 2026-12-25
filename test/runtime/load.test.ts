@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vite-plus/test'
 import { diagnostics, type DiagnosticCode } from '../../src/errors.ts'
@@ -6,7 +7,7 @@ import { availability, loadModel } from '../../src/index.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { decode, dequantize, encode, toWeightsFile } from '../../src/kit/weights.ts'
 import { runLogits } from '../../src/runtime/load.ts'
-import { AUTO_WEBGPU_MIN_MACS } from '../../src/runtime/auto.ts'
+import { AUTO_WEBGPU_HARDWARE_MIN_MACS, AUTO_WEBGPU_MIN_MACS } from '../../src/runtime/auto.ts'
 import { seededWeights, tagModel, wideModel } from './model.ts'
 
 type Tags = ('amount' | 'unit' | 'none')[]
@@ -566,6 +567,108 @@ describe('shared WebGPU device lifecycle', () => {
     expect(destroyBuffer).toHaveBeenCalledTimes(7)
     expect(device.destroy).not.toHaveBeenCalled()
   }, 5000)
+})
+
+function textOf(tokens: number): string {
+  return Array.from({ length: tokens }, () => 'one').join(' ')
+}
+
+describe('auto thresholds per adapter', () => {
+  /** A model whose longest run is between the hardware and the software threshold. */
+  const middleModel = { ...wideModel, name: 'middle', input: { ...wideModel.input, max: 256 } }
+  const middle = seededWeights(middleModel).bytes
+  const perToken = plan(middleModel).macsPerToken
+  const from = Math.ceil(AUTO_WEBGPU_HARDWARE_MIN_MACS / perToken)
+  const apple = { vendor: 'apple', architecture: 'metal-3', isFallbackAdapter: false }
+
+  it('has a model between the two thresholds to test with', () => {
+    expect(perToken * 256).toBeGreaterThanOrEqual(AUTO_WEBGPU_HARDWARE_MIN_MACS)
+    expect(perToken * 256).toBeLessThan(AUTO_WEBGPU_MIN_MACS)
+  })
+
+  it('opens a device on a hardware adapter, requested once, as availability says', async () => {
+    const { device } = sharedDevice()
+    const requestDevice = vi.fn(() => Promise.resolve(device))
+    const requestAdapter = vi.fn(() => Promise.resolve({ info: apple, requestDevice }))
+    const model = await loadUnchecked(middle, { backend: 'auto', gpu: { requestAdapter } })
+    expect(model.inspect()).toMatchObject({
+      backend: 'webgpu',
+      reason: `auto opened WebGPU on apple metal-3 and picks per run: webgpu when ${perToken} multiply-adds per token * tokens >= AUTO_WEBGPU_HARDWARE_MIN_MACS = ${AUTO_WEBGPU_HARDWARE_MIN_MACS}, else cpu; no run yet`,
+    })
+    expect(requestAdapter).toHaveBeenCalledTimes(1)
+    expect(requestDevice).toHaveBeenCalledTimes(1)
+    expect(
+      await Reflect.apply(availability, undefined, [{ definition: middleModel, gpu: { requestAdapter } }]),
+    ).toEqual({
+      backend: 'webgpu',
+      reason: expect.stringContaining(`webgpu from ${from} tokens (${perToken} multiply-adds per token`),
+    })
+    expect(requestDevice).toHaveBeenCalledTimes(1)
+    await model.destroy()
+    expect(device.destroy).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['a fallback adapter', { info: { ...apple, isFallbackAdapter: true } }, 'apple metal-3'],
+    ['llvmpipe', { info: { vendor: 'mesa', description: 'llvmpipe' } }, 'mesa llvmpipe'],
+    ['an adapter with empty info', { info: {} }, 'unnamed adapter'],
+    ['an adapter without info', {}, 'unnamed adapter'],
+    [
+      'an adapter whose info throws',
+      {
+        get info(): never {
+          throw new Error('no info')
+        },
+      },
+      'unnamed adapter',
+    ],
+  ])('stays on the CPU without opening a device on %s', async (_name, found, name) => {
+    const requestDevice = vi.fn()
+    const adapter = Object.defineProperties({ requestDevice }, Object.getOwnPropertyDescriptors(found))
+    const gpu = { requestAdapter: () => Promise.resolve(adapter) }
+    const expected = {
+      backend: 'cpu',
+      reason: `auto chose cpu by the rule "below the WebGPU threshold": ${perToken} multiply-adds per token * 256 tokens = ${perToken * 256} < AUTO_WEBGPU_MIN_MACS = ${AUTO_WEBGPU_MIN_MACS}, at input.max, the most tokens a run can have, on ${name}`,
+    }
+    const model = await loadUnchecked(middle, { backend: 'auto', gpu })
+    expect(model.inspect()).toMatchObject(expected)
+    expect(await Reflect.apply(availability, undefined, [{ definition: middleModel, gpu }])).toEqual(expected)
+    expect(requestDevice).not.toHaveBeenCalled()
+    expect((await model.run('one two'))[0]).toBeUndefined()
+  })
+
+  it("reads a caller's device the same way", async () => {
+    const hardware = { ...sharedDevice().device, adapterInfo: apple }
+    expect((await loadModel(middle, { backend: 'auto', device: hardware })).inspect().backend).toBe('webgpu')
+    const software = { ...sharedDevice().device, adapterInfo: { ...apple, isFallbackAdapter: true } }
+    const model = await loadModel(middle, { backend: 'auto', device: software })
+    expect(model.inspect()).toMatchObject({ backend: 'cpu', reason: expect.stringMatching(/, on apple metal-3$/) })
+  })
+
+  it('after a lost device fails the runs from the threshold and keeps the shorter ones on the CPU', async () => {
+    const { device, loss } = sharedDevice()
+    const named = { ...device, adapterInfo: apple }
+    const model = await loadModel(middle, { backend: 'auto', device: named })
+    loss.resolve({ reason: 'unknown', message: 'driver reset' })
+    await loss.promise
+    await expectRunError(model, 'RUN_GPU_FAILED', textOf(from))
+    expect(model.inspect().reason).toContain('AUTO_WEBGPU_HARDWARE_MIN_MACS')
+    expect((await model.run(textOf(from - 1)))[0]).toBeUndefined()
+    expect(model.inspect()).toMatchObject({ backend: 'cpu', reason: expect.stringContaining('below') })
+  })
+
+  it.each([
+    'examples/pooled/weights/note-kind.bin',
+    'examples/retrieve/weights/command-lookup.bin',
+    'examples/tag/weights/unit-phrases.bin',
+    'models/month-range/weights/month-range.bin',
+  ])('requests no adapter for the shipped weights %s', async (file) => {
+    const { definition } = decode(readFileSync(new URL(`../../${file}`, import.meta.url)))
+    const requestAdapter = vi.fn(() => Promise.resolve({ info: apple }))
+    const answer = await Reflect.apply(availability, undefined, [{ definition, gpu: { requestAdapter } }])
+    expect(answer).toMatchObject({ backend: 'cpu', reason: expect.stringContaining('below the WebGPU threshold') })
+    expect(requestAdapter).not.toHaveBeenCalled()
+  })
 })
 
 describe('non-finite outputs', () => {

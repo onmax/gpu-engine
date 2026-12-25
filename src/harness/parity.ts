@@ -13,7 +13,7 @@ import { forward } from '../kit/forward.ts'
 import { plan as planOf } from '../kit/plan.ts'
 import { decode, dequantize } from '../kit/weights.ts'
 import { loadModel, runLogits } from '../runtime/load.ts'
-import { adapterName } from '../runtime/webgpu.ts'
+import { adapterName, softwareAdapter } from '../runtime/adapter.ts'
 import type {
   CommandContext,
   Diagnostic,
@@ -37,7 +37,6 @@ import {
   parseReport,
   renderModelCard,
   REPORT_FILE,
-  softwareAdapter,
   weightsPath,
 } from './report.ts'
 import { sameResult } from './same-result.ts'

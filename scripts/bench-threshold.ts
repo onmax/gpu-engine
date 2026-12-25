@@ -1,10 +1,13 @@
-// `node scripts/bench-threshold.ts`: measures AUTO_WEBGPU_MIN_MACS (SPEC.md section 9, Backend rules).
+// `node scripts/bench-threshold.ts`: measures the `auto` threshold of this adapter's class (SPEC.md section 9, Backend
+// rules): AUTO_WEBGPU_MIN_MACS on a software adapter, AUTO_WEBGPU_HARDWARE_MIN_MACS on a hardware adapter.
 // One fixed sweep over model widths and token counts, run on the CPU and on WebGPU through `loadModel`, with Dawn
 // (the `webgpu` package) as the WebGPU entry point. Warm runs, then the median latency of RUNS timed runs per cell.
 // The whole sweep runs SWEEPS times, and each cell takes the median of its SWEEPS medians, so one burst of load from
 // other jobs moves no cell on its own. The threshold is the smallest multiply-add count (macsPerToken * tokens) from which WebGPU beats the CPU in every
-// measured cell; when no such count exists the threshold is the largest count measured. The sweep is fixed: do not
-// retune it to move the result. Writes docs/measurements/auto-threshold.json and auto-threshold.md.
+// measured cell; when no such count exists the threshold is the largest count measured. On a hardware
+// adapter WebGPU must win every sweep of those cells, not only their medians, and that crossover times HARDWARE_MARGIN
+// is the threshold. The sweep and the margin are fixed: do not retune them
+// to move the result. Writes docs/measurements/auto-threshold.json and .md, or auto-threshold-hardware.json and .md.
 
 import { spawnSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
@@ -16,6 +19,7 @@ import { createRandom } from '../src/kit/rng.ts'
 import { plan } from '../src/kit/plan.ts'
 import { quantizeInto } from '../src/kit/quant.ts'
 import { encode, toWeightsFile } from '../src/kit/weights.ts'
+import { adapterName, softwareAdapter, thresholdFor } from '../src/runtime/adapter.ts'
 import { loadModel } from '../src/runtime/load.ts'
 import type { Model, ModelDefinition } from '../src/types.ts'
 
@@ -25,6 +29,12 @@ const WARM_RUNS = 5
 const RUNS = 15
 const SWEEPS = 5
 const MAX_TOKENS = 256
+/**
+ * One GPU stands for every hardware adapter, so its crossover is multiplied by this. A CPU run grows with the
+ * multiply-adds while a WebGPU run near the crossover is mostly fixed cost, so at four times the crossover a GPU can be
+ * several times slower next to its CPU than the measured one and still break even.
+ */
+const HARDWARE_MARGIN = 4
 
 const repo = resolve(import.meta.dirname, '..')
 const outDir = join(repo, 'docs/measurements')
@@ -102,10 +112,20 @@ interface Row {
   readonly webgpuMsBySweep: readonly number[]
 }
 
-/** Smallest measured `macs` from which WebGPU is faster in every row, or undefined when no such count exists. */
-function threshold(rows: readonly Row[]): number | undefined {
+/** WebGPU's median beat the CPU's in this cell. */
+function wonMedian(row: Row): boolean {
+  return row.webgpuMs < row.cpuMs
+}
+
+/** WebGPU beat the CPU in each sweep of this cell. */
+function wonEverySweep(row: Row): boolean {
+  return row.webgpuMsBySweep.every((ms, sweep) => ms < (row.cpuMsBySweep[sweep] ?? 0))
+}
+
+/** Smallest measured `macs` from which WebGPU won every row, or undefined when no such count exists. */
+function threshold(rows: readonly Row[], won: (row: Row) => boolean): number | undefined {
   const counts = [...new Set(rows.map((row) => row.macs))].toSorted((a, b) => a - b)
-  return counts.find((count) => rows.every((row) => row.macs < count || row.webgpuMs < row.cpuMs))
+  return counts.find((count) => rows.every((row) => row.macs < count || won(row)))
 }
 
 function round(ms: number): number {
@@ -120,7 +140,10 @@ if (!adapter) {
     'WebGPU found no adapter. On Linux without a GPU install Mesa lavapipe: apt-get install mesa-vulkan-drivers',
   )
 }
-const adapterName = [adapter.info.vendor, adapter.info.architecture, adapter.info.description].filter(Boolean).join(' ')
+const name = adapterName(adapter)
+const constant = thresholdFor(adapter.info).name
+const hardware = constant === 'AUTO_WEBGPU_HARDWARE_MIN_MACS'
+const adapterKind = hardware ? 'hardware adapter' : (softwareAdapter(name) ?? name)
 interface Cell {
   readonly width: number
   readonly macsPerToken: number
@@ -167,21 +190,27 @@ const rows: Row[] = cells.map((cell) => ({
 }))
 
 const loadEnd = loadavg()
-const measured = threshold(rows)
+const measured = threshold(rows, hardware ? wonEverySweep : wonMedian)
 const largest = Math.max(...rows.map((row) => row.macs))
-const chosen = measured ?? largest
+const crossoverMacs = measured ?? largest
+const margin = hardware ? HARDWARE_MARGIN : 1
+const chosen = crossoverMacs * margin
 const rule =
   measured === undefined
-    ? 'WebGPU did not beat the CPU from any multiply-add count up to the largest measured, so the threshold is the largest multiply-add count measured'
+    ? 'WebGPU did not beat the CPU from any multiply-add count up to the largest measured, so the crossover is the largest multiply-add count measured'
     : 'the smallest multiply-add count from which WebGPU beat the CPU in every measured cell'
+const everySweep = hardware && measured !== undefined ? ' and every sweep of it' : ''
+const marginRule = hardware ? `, ${crossoverMacs}, times a safety margin of ${margin}, since one GPU was measured` : ''
 
 const result = {
   chosen,
-  rule,
+  crossover: crossoverMacs,
+  margin,
+  rule: `${rule}${everySweep}${marginRule}`,
   cpuWinsAtLargest: measured === undefined,
-  adapter: adapterName,
-  adapterKind: 'software adapter (llvmpipe)',
-  realGpu: 'not run',
+  adapter: name,
+  adapterKind,
+  realGpu: hardware ? name : 'not run',
   realBrowser: 'not run',
   cpu: cpus()[0]?.model ?? 'unknown',
   cores: availableParallelism(),
@@ -200,11 +229,11 @@ const result = {
   rows,
 }
 
-const belowWins = rows.filter((row) => row.macs < chosen && row.webgpuMs < row.cpuMs).length
+const belowWins = rows.filter((row) => row.macs < crossoverMacs && row.webgpuMs < row.cpuMs).length
 const crossover =
   belowWins === 0
-    ? 'No cell below the threshold ran faster on WebGPU.'
-    : `${belowWins} ${belowWins === 1 ? 'cell' : 'cells'} below the threshold ran faster on WebGPU, but a larger cell went back to the CPU, so the crossover is not monotonic on this machine and the rule waits until every larger cell agrees.`
+    ? 'No cell below the crossover ran faster on WebGPU.'
+    : `${belowWins} ${belowWins === 1 ? 'cell' : 'cells'} below the crossover ran faster on WebGPU, but WebGPU did not win every ${hardware ? 'sweep of every ' : ''}larger cell, so the crossover is not monotonic on this machine and the rule waits until they all agree.`
 
 const table = [
   '| Width | Multiply-adds per token | Tokens | Multiply-adds | CPU ms | WebGPU ms | Faster | CPU ms by sweep | WebGPU ms by sweep |',
@@ -215,17 +244,22 @@ const table = [
   ),
 ]
 
+const wins = rows.filter((row) => row.macs >= chosen).map((row) => row.cpuMs / row.webgpuMs)
+const context = hardware
+  ? `Measured on a hardware adapter, ${name}, on a shared machine under load from other jobs. Real browser: not run. ${wins.length} ${wins.length === 1 ? 'cell is' : 'cells are'} at or above the threshold, and there WebGPU was ${Math.min(...wins).toFixed(1)} to ${Math.max(...wins).toFixed(1)} times faster than the CPU, so a GPU up to ${Math.min(...wins).toFixed(1)} times slower than this one next to the same CPU still breaks even there. That is arithmetic on this table, not a measurement of another GPU.`
+  : `Measured on a ${adapterKind} on a shared ${result.cores}-core machine under load from other jobs. Real GPU: not run. Real browser: not run.`
+
 const markdown = `# Auto threshold measurement
 
 Generated by \`node scripts/bench-threshold.ts\` on ${result.date}. Do not edit by hand; rerun the script.
 
-\`AUTO_WEBGPU_MIN_MACS = ${chosen}\` (\`src/runtime/auto.ts\`, SPEC.md section 9). Rule: ${rule}. ${crossover}
+\`${constant} = ${chosen}\` (\`src/runtime/auto.ts\`, SPEC.md section 9). Rule: ${result.rule}. ${crossover}
 
-Measured on a software adapter (llvmpipe) on a shared ${result.cores}-core VM under load from other jobs. Real GPU: not run. Real browser: not run. The number is a placeholder for real devices.
+${context}
 
 | Field | Value |
 | ----- | ----- |
-| Adapter | ${adapterName} |
+| Adapter | ${name} |
 | CPU | ${result.cpu}, ${result.cores} cores visible |
 | Node | ${result.node} |
 | Date | ${result.date} |
@@ -238,10 +272,11 @@ Sweep, fixed before measuring: tag models of widths ${WIDTHS.join(', ')} (embed 
 ${table.join('\n')}
 `
 
-const outputs = [join(outDir, 'auto-threshold.json'), join(outDir, 'auto-threshold.md')] as const
+const file = hardware ? 'auto-threshold-hardware' : 'auto-threshold'
+const outputs = [join(outDir, `${file}.json`), join(outDir, `${file}.md`)] as const
 writeFileSync(outputs[0], `${JSON.stringify(result, null, 2)}\n`)
 writeFileSync(outputs[1], markdown)
 // The repository formatter owns the layout of committed files, so `pnpm check` passes on a fresh run.
 const formatted = spawnSync('pnpm', ['exec', 'vp', 'fmt', ...outputs], { cwd: repo, stdio: 'inherit' })
 if (formatted.status !== 0) throw new Error(`vp fmt exited ${formatted.status} on the measurement files`)
-console.log(`AUTO_WEBGPU_MIN_MACS = ${chosen} (${rule})`)
+console.log(`${constant} = ${chosen} (${result.rule})`)
