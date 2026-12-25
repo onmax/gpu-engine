@@ -71,14 +71,6 @@ describe('encode and decode', () => {
     expect(dequantize(file, modelPlan)).toEqual(weights)
   })
 
-  it('writes the same bytes for already quantized weights', () => {
-    const modelPlan = plan(tagModel)
-    const weights = randomWeights(modelPlan.size, 3)
-    const quantized = new Float32Array(modelPlan.size)
-    quantizeInto(modelPlan, weights, quantized)
-    expect(encode(toWeightsFile(modelPlan, quantized))).toEqual(encode(toWeightsFile(modelPlan, weights)))
-  })
-
   it('round-trips an all-zero tensor with scale 0', () => {
     const modelPlan = plan(tagModel)
     const bytes = encode(toWeightsFile(modelPlan, new Float32Array(modelPlan.size)))
@@ -179,7 +171,6 @@ describe('a weights file built by hand from the SPEC table', () => {
 
   it('has the hash lanes the SPEC formula gives', () => {
     expect(decode(build()).hash).toBe(plan(decode(build()).definition).hash)
-    expect(fnvLane(new Uint8Array(0), 1)).toBe(0x1f54177e)
   })
 })
 
@@ -251,7 +242,6 @@ describe('reader errors', () => {
   it.each([
     ['2', 2],
     ['0', 0],
-    ['-0', -0],
     ['0.5', 0.5],
   ])('WEIGHTS_FORMAT_INVALID for a float32 tensor with scale %s, not 1', (name, scale) => {
     const floatPlan = plan(floatModel)

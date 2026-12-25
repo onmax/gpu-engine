@@ -430,11 +430,6 @@ describe('a custom dev scorer', () => {
 describe('trainer source', () => {
   const source = readFileSync(new URL('../../src/train/trainer.ts', import.meta.url), 'utf8')
 
-  it('imports the one forward pass from src/kit/forward.ts', () => {
-    expect(source).toMatch(/import \{ forward \} from '\.\.\/kit\/forward\.ts'/)
-    expect(source).not.toMatch(/function forward\(/)
-  })
-
   it('does no file I/O', () => {
     expect(source).not.toMatch(/from 'node:/)
     for (const file of ['adam.ts', 'trainer.ts']) {

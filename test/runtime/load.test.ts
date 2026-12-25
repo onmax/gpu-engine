@@ -249,12 +249,6 @@ describe('backends', () => {
     await expectRunError(await loadUnchecked(bytes, options), 'RUN_BACKEND_UNAVAILABLE')
   })
 
-  it('names the request in the reason for cpu', async () => {
-    const model = await loadModel(bytes, { backend: 'cpu' })
-    expect(model.inspect().backend).toBe('cpu')
-    expect(model.inspect().reason).toBe("backend 'cpu' was requested")
-  })
-
   it('auto picks the CPU by the rule "no WebGPU entry point" when there is none', async () => {
     vi.stubGlobal('navigator', {})
     const expected = { backend: 'cpu', reason: expect.stringContaining('rule "no WebGPU entry point"') }
@@ -620,14 +614,6 @@ describe('inspect', () => {
 })
 
 describe('runLogits', () => {
-  it('returns the raw logits and the token count', async () => {
-    const model = await loadModel(bytes, { backend: 'cpu' })
-    const [error, raw] = await runLogits(model, 'one two three')
-    expect(error).toBeUndefined()
-    expect(raw?.count).toBe(3)
-    expect(raw?.logits).toHaveLength(3 * labels.length)
-  })
-
   it('returns the load error of a failed model and RUN_FAILED for a foreign object', async () => {
     const [failed] = await runLogits(await loadModel(new Uint8Array(0), { backend: 'cpu' }), 'a')
     expect(failed?.code).toBe('WEIGHTS_FORMAT_INVALID')

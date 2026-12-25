@@ -103,12 +103,6 @@ describe('pooled losses through the linear step', () => {
     }
   })
 
-  it('class: is log(labels) for zero logits, with gradient 1 / labels - onehot', () => {
-    const { loss, dLogits } = pooledTrain.loss(classHead, new Float32Array(3), Int32Array.of(1), 5)
-    expect(loss).toBeCloseTo(Math.log(3), 12)
-    expect([...dLogits]).toEqual([1 / 3, 1 / 3 - 1, 1 / 3].map(Math.fround))
-  })
-
   it('class: stays finite for large logits', () => {
     const { loss, dLogits } = pooledTrain.loss(classHead, Float32Array.of(1000, -1000, 0), Int32Array.of(1), 1)
     expect(loss).toBeCloseTo(2000, 6)

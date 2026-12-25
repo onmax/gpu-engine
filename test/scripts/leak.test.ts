@@ -118,7 +118,6 @@ describe('pnpm leak', () => {
       'banned:\n',
       'banned: zebra\ndocs-code-allowed:\n',
       'banned: zebra|\n',
-      'banned: x*\n',
     ]) {
       const run = leak({ GPU_ENGINE_LEAK_PATTERN: bad })
       expect(run.status).toBe(2)

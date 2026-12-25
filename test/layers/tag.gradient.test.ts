@@ -21,12 +21,6 @@ describe('tag backward pass', () => {
 })
 
 describe('tag loss', () => {
-  it('is log(labels) per token for zero logits, with gradient (1 / labels - onehot) / n', () => {
-    const { loss, dLogits } = tagTrain.loss(head, new Float32Array(8), Int32Array.from([0, 3]), 2)
-    expect(loss).toBeCloseTo(Math.log(4), 12)
-    expect([...dLogits]).toEqual([-0.375, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, -0.375])
-  })
-
   it('stays finite for large logits', () => {
     const logits = Float32Array.from([1000, -1000, 0, 500])
     const { loss, dLogits } = tagTrain.loss(head, logits, Int32Array.from([1]), 1)

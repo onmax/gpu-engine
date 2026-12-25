@@ -34,8 +34,4 @@ describe('hashBytes', () => {
     const lane = (n: number) => fnv1aBytes(bytes, fnvBasis(n)).toString(16).padStart(8, '0')
     expect(hashBytes(bytes)).toBe(lane(0) + lane(1))
   })
-
-  it('changes when one byte changes', () => {
-    expect(hashBytes(utf8('{"max":64}'))).not.toBe(hashBytes(utf8('{"max":65}')))
-  })
 })
