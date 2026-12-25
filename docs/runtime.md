@@ -2,7 +2,7 @@
 
 The runtime loads a weights file and runs it on WebGPU or on the CPU. It lives in the `gpu-engine` entry, which imports no `node:` module, so it runs in browsers, workers and Node. [SPEC.md](../SPEC.md) section 9 is the normative text.
 
-Measured so far: WebGPU parity and the `auto` threshold were measured on a software adapter (Mesa llvmpipe through Dawn, the `webgpu` package, in Node). One real GPU in a real browser: `examples/browser-demo` in Chrome 155 on an Apple M1 (Metal 3) matched the CPU within 5.72e-6 and decoded the same on every input ([measurement](./measurements/real-gpu-2026-11-22.md)). The threshold on real devices: not measured.
+Measured so far: WebGPU parity was measured on a software adapter (Mesa llvmpipe through Dawn, the `webgpu` package, in Node), and the `auto` threshold on that adapter and on one GPU (apple metal-3, Apple M4, through Dawn in Node). One real GPU in a real browser: `examples/browser-demo` in Chrome 155 on an Apple M1 (Metal 3) matched the CPU within 5.72e-6 and decoded the same on every input ([measurement](./measurements/real-gpu-2026-11-22.md)). The threshold on other GPUs and in a real browser: not measured.
 
 ## Load and run
 
@@ -80,17 +80,32 @@ An error is a diagnostic: `{ code, message, why, fix }`. Its type is `RunError`,
 `auto` rules, in order:
 
 1. No WebGPU device and no entry point (no valid `device`, no `gpu` option and no `navigator.gpu`): CPU.
-2. `macsPerToken * input.max < AUTO_WEBGPU_MIN_MACS`: CPU, without opening a device, since no run of this model can reach the threshold.
-3. The entry point finds no adapter, or the device or a pipeline fails to start: CPU. A `device` skips the adapter half.
-4. Otherwise the model opens WebGPU and picks per run: the CPU when `macsPerToken * tokens < AUTO_WEBGPU_MIN_MACS`, WebGPU from there.
+2. `macsPerToken * input.max < AUTO_WEBGPU_HARDWARE_MIN_MACS`: CPU, without requesting an adapter, since no run of this model can reach either [threshold](#the-threshold).
+3. The entry point finds no adapter: CPU. A `device` skips this rule.
+4. `macsPerToken * input.max` is below the threshold of the adapter found (or the one the `device` came from): CPU, without opening a device.
+5. The WebGPU code does not load, or the device or a pipeline fails to start: CPU.
+6. Otherwise the model opens WebGPU and picks per run: the CPU when `macsPerToken * tokens` is below that threshold, WebGPU from there.
 
-`inspect()` returns the backend of the latest run (before any run, of the load), the rule that chose it with its numbers, the byte length of the weights file, the multiply-adds per token, `inputMax`, the loaded definition's token limit (`input.max`), and `head`, its head kind (`tag`, `pooled` or `retrieve`); both are absent when loading failed. `availability({ definition, gpu?, device? })` answers what `auto` would choose for a model of that definition before its weights load: it applies rules 1 and 2 and the adapter half of rule 3, without opening a device. For every model trained here rule 2 applies, so it answers `cpu`, as `auto` runs it. When it answers `webgpu`, its reason names the token count from which a run reaches the threshold; shorter runs still use the CPU.
+`inspect()` returns the backend of the latest run (before any run, of the load), the rule that chose it with its numbers, the byte length of the weights file, the multiply-adds per token, `inputMax`, the loaded definition's token limit (`input.max`), and `head`, its head kind (`tag`, `pooled` or `retrieve`); both are absent when loading failed. `availability({ definition, gpu?, device? })` answers what `auto` would choose for a model of that definition before its weights load: it applies rules 1 to 4, without opening a device. For every model trained here rule 2 applies, so it answers `cpu`, as `auto` runs it. When it answers `webgpu`, its reason names the token count from which a run reaches the threshold; shorter runs still use the CPU.
 
 ### The threshold
 
-`AUTO_WEBGPU_MIN_MACS` is 51,314,688 multiply-adds per run (`src/runtime/auto.ts`). It was measured by `scripts/bench-threshold.ts`, which runs tag models of widths 8 to 256 on inputs of 1 to 256 tokens through `loadModel` on both backends and takes the smallest count from which WebGPU won every measured cell. [measurements/auto-threshold.md](./measurements/auto-threshold.md) has the table.
+The threshold is a number of multiply-adds per run, and the adapter picks which of two applies (`src/runtime/auto.ts`):
 
-That number comes from a software adapter (llvmpipe) on a shared 4-core VM, so it says nothing about a real GPU. On that machine it is the largest count measured, so `auto` runs almost every input on the CPU. Real GPU: not run. Real browser: not run. Treat it as a placeholder until someone measures real devices; use `backend: 'webgpu'` or `'cpu'` when you know which one you want.
+| Constant                        |      Value | Applies to                                                                                                             | Measured on                                                                                                  |
+| ------------------------------- | ---------: | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `AUTO_WEBGPU_MIN_MACS`          | 51,314,688 | A software adapter (`info.isFallbackAdapter`, or a name such as llvmpipe or SwiftShader) and an adapter without a name | A software adapter (llvmpipe) on a shared 4-core VM ([table](./measurements/auto-threshold.md))              |
+| `AUTO_WEBGPU_HARDWARE_MIN_MACS` | 12,828,672 | Every other adapter                                                                                                    | One GPU, apple metal-3 (Apple M4), through Dawn in Node ([table](./measurements/auto-threshold-hardware.md)) |
+
+`scripts/bench-threshold.ts` measured both. It runs tag models of widths 8 to 256 on inputs of 1 to 256 tokens through `loadModel` on both backends and takes the smallest count from which WebGPU won every measured cell. On the M4 that was 3,207,168, and the hardware threshold is four times that, because one GPU stands for all of them: at the threshold WebGPU was 3.6 to 9.4 times faster than the CPU, so a GPU up to 3.6 times slower next to the same CPU would still break even (modelled, not measured). Real browser: not run.
+
+What `auto` does not weigh:
+
+- **Load time.** The threshold compares warm runs. Opening the device and compiling the pipelines took 7 to 10 ms with cached shaders and 94 to 659 ms with new ones, and 3.2 s in the worst load seen on a busy machine. A model at the threshold earns that back after up to about 60 full-length runs (about 260 for the worst load). For a model you run once, ask for `'cpu'`.
+- **Short inputs on a long model.** `input.max` decides whether a device opens. When most runs are far shorter, they stay on the CPU and the device was opened for nothing.
+- **A lost device.** From then on every run at or above the threshold returns `RUN_GPU_FAILED`, while shorter ones still run on the CPU. Load the model again to recover.
+
+Use `backend: 'webgpu'` or `'cpu'` when you know which one you want.
 
 ## WebGPU in Node
 

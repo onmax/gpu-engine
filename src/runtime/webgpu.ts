@@ -15,6 +15,7 @@ import type { OpRegistry } from '../kit/forward.ts'
 import type { ForwardOp, WgslPass, WgslIo } from '../kit/ops.ts'
 import { kindOf } from '../kit/plan.ts'
 import type { FeatureRows, ModelPlan, OpSpec, RunError, RunResult } from '../types.ts'
+import { adapterName, infoName } from './adapter.ts'
 import { createProgram, scopedGpuWork, type Program } from './program.ts'
 import type { EncodedTable } from './table.ts'
 
@@ -97,17 +98,6 @@ function logitCount(plan: ModelPlan, n: number, tail: WgslTail | undefined): num
   return kind === 'pooled' || kind === 'retrieve' ? plan.outWidth : n * plan.outWidth
 }
 
-/** Vendor, architecture and description from adapter info, or `unnamed adapter` without it, as in some browsers. */
-function infoName(info: Partial<GPUAdapterInfo> | undefined | null): string {
-  if (info === undefined || info === null) return 'unnamed adapter'
-  return [info.vendor, info.architecture, info.description].filter(Boolean).join(' ') || 'unnamed adapter'
-}
-
-/** The name of an adapter, from `adapter.info`. */
-export function adapterName(adapter: { readonly info?: Partial<GPUAdapterInfo> | null }): string {
-  return infoName(adapter.info)
-}
-
 /** The name of the adapter a device came from, from `device.adapterInfo`. */
 function deviceAdapterName(device: GPUDevice): string {
   return infoName(device.adapterInfo)
@@ -171,6 +161,18 @@ export async function createWebGpuBackend(
   if (!adapter) {
     return [diagnostic('RUN_BACKEND_UNAVAILABLE', 'the WebGPU entry point found no adapter'), undefined]
   }
+  return createWebGpuBackendFrom(adapter, gpu, plan, weights, ops, tail)
+}
+
+/** Opens a device on an adapter already found on `gpu` and compiles the model. Never throws. */
+async function createWebGpuBackendFrom(
+  adapter: GPUAdapter,
+  gpu: GPU,
+  plan: ModelPlan,
+  weights: Float32Array,
+  ops: OpRegistry = defaultOps,
+  tail?: WgslTail,
+): Promise<RunResult<WebGpuBackend>> {
   let device: GPUDevice
   let name: string
   try {
@@ -205,6 +207,7 @@ export async function createWebGpuBackendOn(
 export type WebGpuTarget =
   | { readonly kind: 'device'; readonly device: GPUDevice }
   | { readonly kind: 'entry'; readonly entry: GPU }
+  | { readonly kind: 'adapter'; readonly adapter: GPUAdapter; readonly entry: GPU }
 
 const ON_DEVICE = 'the device passed as `device`'
 
@@ -219,10 +222,12 @@ export async function openWebGpuTarget(
     table === undefined
       ? undefined
       : { weights: table.vectors, passes: scoreWgsl(table.size, table.rows, weights.length), outputs: table.rows }
-  const [error, backend] =
-    target.kind === 'device'
-      ? await createWebGpuBackendOn(target.device, modelPlan, weights, undefined, tail)
-      : await createWebGpuBackend(target.entry, modelPlan, weights, undefined, tail)
+  const open = (): Promise<RunResult<WebGpuBackend>> => {
+    if (target.kind === 'device') return createWebGpuBackendOn(target.device, modelPlan, weights, undefined, tail)
+    if (target.kind === 'entry') return createWebGpuBackend(target.entry, modelPlan, weights, undefined, tail)
+    return createWebGpuBackendFrom(target.adapter, target.entry, modelPlan, weights, undefined, tail)
+  }
+  const [error, backend] = await open()
   if (error) return [error, undefined]
   const where = target.kind === 'device' ? `${ON_DEVICE}, on ${backend.adapter}` : backend.adapter
   return [undefined, { backend, where }]

@@ -11,6 +11,7 @@ import type { ForwardOp } from '../../src/kit/ops.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { tokenize } from '../../src/kit/tokenize.ts'
 import { AUTO_WEBGPU_MIN_MACS, chooseBackend } from '../../src/runtime/auto.ts'
+import { thresholdFor } from '../../src/runtime/adapter.ts'
 import { loadModel, runLogits } from '../../src/runtime/load.ts'
 import { createWebGpuBackend } from '../../src/runtime/webgpu.ts'
 import type { DenseLayer, Model, ModelInput } from '../../src/types.ts'
@@ -22,6 +23,7 @@ import { seededWeights } from '../runtime/model.ts'
 vi.mock('../../src/runtime/auto.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/runtime/auto.ts')>()),
   AUTO_WEBGPU_MIN_MACS: 30_000,
+  AUTO_WEBGPU_HARDWARE_MIN_MACS: 30_000,
 }))
 
 const rig = await gpuRig()
@@ -191,11 +193,12 @@ describe.skipIf(!rig)(`whole tag model on WebGPU, ${rig?.adapter ?? 'no adapter'
     const cpu = await loadModel(bytes, { backend: 'cpu', definition })
     const auto = await loadModel(bytes, { backend: 'auto', definition, gpu })
     expect(auto.inspect()).toMatchObject({ backend: 'webgpu', reason: expect.stringContaining('no run yet') })
+    const threshold = thresholdFor((await gpu.requestAdapter())?.info)
     const seen = new Set<string>()
     for (const input of randomInputs(12, 5)) {
       const count = featurize(modelPlan.definition.input, input).count
       expect(await auto.run(input)).toEqual(await cpu.run(input))
-      expect(auto.inspect()).toMatchObject(chooseBackend(modelPlan.macsPerToken, count, AUTO_WEBGPU_MIN_MACS))
+      expect(auto.inspect()).toMatchObject(chooseBackend(modelPlan.macsPerToken, count, threshold))
       seen.add(auto.inspect().backend)
     }
     expect([...seen].toSorted()).toEqual(['cpu', 'webgpu'])
@@ -267,9 +270,8 @@ describe.skipIf(!rig)(`whole tag model on WebGPU, ${rig?.adapter ?? 'no adapter'
     const device = await adapter.requestDevice()
     device.destroy()
     await device.lost
-    expect(chooseBackend(plan(definition).macsPerToken, definition.input.max, AUTO_WEBGPU_MIN_MACS).backend).toBe(
-      'webgpu',
-    )
+    const threshold = thresholdFor(device.adapterInfo)
+    expect(chooseBackend(modelPlan.macsPerToken, modelPlan.maxTokens, threshold).backend).toBe('webgpu')
     const forced = await loadModel(bytes, { backend: 'webgpu', definition, device })
     expect((await forced.run('12 kg to pounds'))[0]).toMatchObject({ code: 'RUN_GPU_FAILED' })
     const auto = await loadModel(bytes, { backend: 'auto', definition, device })

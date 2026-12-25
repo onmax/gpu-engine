@@ -75,11 +75,11 @@ export interface ForwardScratch {
 /** Whether an op returns one row for the whole input, not one per token. */
 const isPerInput = ({ spec }: OpPlan): boolean => spec.kind === 'pooled' || spec.kind === 'retrieve'
 
-/** Allocates two activation buffers large enough for every op in `modelPlan`. */
-export function createForwardScratch(modelPlan: ModelPlan): ForwardScratch {
+/** Allocates two activation buffers large enough for every op in `modelPlan` on inputs of at most `maxTokens` tokens. */
+export function createForwardScratch(modelPlan: ModelPlan, maxTokens = modelPlan.maxTokens): ForwardScratch {
   let size = 0
   for (const op of modelPlan.ops) {
-    size = Math.max(size, isPerInput(op) ? op.outWidth : modelPlan.maxTokens * op.outWidth)
+    size = Math.max(size, isPerInput(op) ? op.outWidth : maxTokens * op.outWidth)
   }
   return { a: new Float32Array(size), b: new Float32Array(size) }
 }
