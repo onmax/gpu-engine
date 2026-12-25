@@ -286,6 +286,11 @@ async function openOn(
             const next = scoreTail(table, weights.length)
             const replacement = await compile(next)
             await program.destroy()
+            // The device can be lost while the runs called before finish. The old table stays then, for `auto` CPU runs.
+            if (loss.error) {
+              await replacement.destroy()
+              return [loss.error, undefined]
+            }
             return [undefined, backendOf(replacement, next)]
           } catch (error) {
             return [failedOn(error), undefined]

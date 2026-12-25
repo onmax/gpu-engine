@@ -403,7 +403,8 @@ async function logitsOf(state: LoadState, input: ModelInput): Promise<RunResult<
         ? chooseBackend(state.plan.macsPerToken, rows.count, AUTO_WEBGPU_MIN_MACS)
         : runner.chosen
     runner.chosen = choice
-    const serving = await runner.gpu
+    // Without WebGPU nothing is awaited: a `replaceTable` called after this run must not change the table it reads.
+    const serving = runner.gpu === undefined ? undefined : await runner.gpu
     const table = serving === undefined ? state.table : serving.table
     const ids = table === undefined ? {} : { ids: table.ids }
     if (serving === undefined || choice.backend === 'cpu') {

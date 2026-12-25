@@ -24,15 +24,38 @@ function maxDifference(a: ArrayLike<number>, b: ArrayLike<number>): number {
   return largest
 }
 
-/** A real device whose live buffers are counted, and whose shaders stop compiling while `broken` is set. */
+/** A promise and the function that settles it. */
+function deferred<T>() {
+  const settle: { with?: (value: T) => void } = {}
+  const promise = new Promise<T>((resolve) => {
+    settle.with = resolve
+  })
+  return { promise, resolve: (value: T) => settle.with?.(value) }
+}
+
+/**
+ * A real device whose live buffers are counted, whose shaders stop compiling while `broken` is set, whose readbacks
+ * wait for `held`, and which reports its loss when `lose` is called.
+ */
 async function watchedDevice() {
   const adapter = await gpu.requestAdapter()
   if (!adapter) throw new Error('no adapter')
   const device = await adapter.requestDevice()
-  const watch = { live: 0, broken: false }
+  const watch: { live: number; broken: boolean; held?: Promise<void> } = { live: 0, broken: false }
+  const loss = deferred<GPUDeviceLostInfo>()
+  const lose = () => {
+    device.destroy()
+    void device.lost.then(loss.resolve)
+  }
   const createBuffer = (descriptor: GPUBufferDescriptor): GPUBuffer => {
     const buffer = device.createBuffer(descriptor)
     const free = buffer.destroy.bind(buffer)
+    const map = buffer.mapAsync.bind(buffer)
+    buffer.mapAsync = async (...range) => {
+      await map(...range)
+      await watch.held
+      return undefined
+    }
     let open = true
     watch.live += 1
     buffer.destroy = () => {
@@ -48,11 +71,12 @@ async function watchedDevice() {
     get(target, key) {
       if (key === 'createBuffer') return createBuffer
       if (key === 'createShaderModule') return createShaderModule
+      if (key === 'lost') return loss.promise
       const value: unknown = Reflect.get(target, key, target)
       return typeof value === 'function' ? value.bind(target) : value
     },
   })
-  return { device, proxy, watch }
+  return { device, proxy, watch, lose, lost: loss.promise }
 }
 
 describe.skipIf(!rig)(`retrieve WGSL on ${rig?.adapter ?? 'no adapter'}`, () => {
@@ -245,6 +269,27 @@ describe.skipIf(!rig)(`retrieve WGSL on ${rig?.adapter ?? 'no adapter'}`, () => 
         await ended
         expect((await model.replaceTable(table))[0]?.code).toBe('RUN_MODEL_DESTROYED')
         expect((await model.run('open'))[0]?.code).toBe('RUN_MODEL_DESTROYED')
+      })
+
+      it('keeps the old table when the device is lost while the runs called before finish', async () => {
+        const wide: ModelDefinition = { ...wideModel, head: { kind: 'retrieve', size: 2 } }
+        const { proxy, watch, lose, lost } = await watchedDevice()
+        const hold = deferred<void>()
+        const model = await loadModel(seededWeights(wide, 3).bytes, { backend: 'auto', device: proxy, table })
+        const expected = await model.run('open file')
+        watch.held = hold.promise
+        const old = model.run('open '.repeat(1024))
+        const replaced = model.replaceTable(shorter)
+        // Time for the new program to compile: from then on the replacement waits only for the held run.
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        lose()
+        await lost
+        hold.resolve()
+        expect((await replaced)[0]?.code).toBe('RUN_GPU_FAILED')
+        expect((await old)[0]?.code).toBe('RUN_GPU_FAILED')
+        expect(await model.run('open file')).toEqual(expected)
+        await model.destroy()
+        expect(watch.live).toBe(0)
       })
 
       it('returns RUN_GPU_FAILED on a lost device, before or during the call', async () => {

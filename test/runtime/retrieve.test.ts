@@ -199,6 +199,17 @@ describe('replaceTable', () => {
     for (const run of after) expect(await run).toEqual(newAnswer)
   })
 
+  it('scores a runLogits called before a replacement against the old table', async () => {
+    const model = await loadModel(bytes, { backend: 'cpu', table })
+    const [, expected] = await runLogits(model, 'open my file')
+    const before = runLogits(model, 'open my file')
+    const replaced = model.replaceTable(long)
+    const after = runLogits(model, 'open my file')
+    expect(await replaced).toEqual([undefined, undefined])
+    expect((await before)[1]).toEqual(expected)
+    expect((await after)[1]?.logits).toHaveLength(long.length)
+  })
+
   it('returns a code for another head, a failed load and a destroyed model', async () => {
     const tag = await loadModel(seededWeights(tagModel, 2).bytes, { backend: 'cpu' })
     const [headError] = await tag.replaceTable(table)
