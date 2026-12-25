@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { GpuEngineError } from '../../src/errors.ts'
-import { goldRanking, rankRows, retrieve } from '../../src/heads/retrieve.ts'
+import { goldRanking, rankRows, retrieve, topRows } from '../../src/heads/retrieve.ts'
 import { retrieveTrain, sampleCandidates } from '../../src/heads/retrieve.train.ts'
 import { loadModel } from '../../src/index.ts'
 import { plan } from '../../src/kit/plan.ts'
@@ -47,6 +47,37 @@ describe('retrieve decode', () => {
     const scores = Float32Array.from(many, (_, row) => (row * 7) % 3)
     const expected = [2, 1, 0].flatMap((score) => many.filter((_, row) => (row * 7) % 3 === score))
     expect(rankRows(many, scores).map((match) => match.id)).toEqual(expected)
+  })
+
+  it('gives the first rows of the full ranking at any limit, table size and score order', () => {
+    const random = createRandom(9)
+    const orders: Readonly<Record<string, (row: number, rows: number) => number>> = {
+      random: () => random() * 20 - 10,
+      rising: (row) => row / 7,
+      falling: (row) => -row / 7,
+      tied: () => 1.5,
+      'few values': () => Math.floor(random() * 5) - 2,
+      'zeros of both signs': (row) => (row % 3 === 0 ? -0 : 0),
+      'rising, then tied': (row, rows) => Math.min(row, rows >> 1),
+      extremes: () => (random() < 0.5 ? -1 : 1) * (random() < 0.5 ? 3.4028234663852886e38 : 1e-45),
+    }
+    for (const rows of [1, 2, 3, 20, 63, 64, 65, 200, 1024, 1025, 5000]) {
+      const many = Array.from({ length: rows }, (_, row) => `row-${row}`)
+      for (const [name, score] of Object.entries(orders)) {
+        const scores = Float32Array.from({ length: rows }, (_, row) => score(row, rows))
+        const full = rankRows(many, scores)
+        const limits = [1, 2, 3, 10, 64, 65, rows >> 6, (rows >> 6) + 1, rows >> 1, (rows >> 1) + 1, rows - 1, rows]
+        for (const limit of new Set([...limits, rows + 1, Number.MAX_SAFE_INTEGER])) {
+          if (limit < 1) continue
+          const top = topRows(many, scores, limit)
+          const at = `${rows} rows, ${name}, limit ${limit}`
+          expect(top.length, at).toBe(Math.min(limit, rows))
+          // `Object.is` tells -0 from 0: a kept row reports its own score.
+          const same = top.every((match, k) => match.id === full[k]?.id && Object.is(match.score, full[k]?.score))
+          expect(same, at).toBe(true)
+        }
+      }
+    }
   })
 
   it('puts the gold rows first in gold order, then the rest in table order', () => {
