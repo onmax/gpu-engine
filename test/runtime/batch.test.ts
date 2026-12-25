@@ -13,7 +13,7 @@ interface FakeBuffer {
 }
 
 interface Failures {
-  /** The first scope of each batch submit reports a validation error. */
+  /** The first scope of each batch submit reports a validation error, and its readback never settles. */
   batchScope?: boolean
   /** Mapping a batch readback rejects. */
   batchMap?: boolean
@@ -97,6 +97,7 @@ function fakeDevice(fail: Failures) {
         mapAsync: async () => {
           await new Promise((resolve) => setImmediate(resolve))
           flying.now -= 1
+          if (label === 'batch readback' && fail.batchScope === true) await new Promise(() => undefined)
           if (fail.lost === true || (label === 'batch readback' && fail.batchMap === true))
             throw new Error('map failed')
         },

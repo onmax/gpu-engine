@@ -169,8 +169,9 @@ export function createBatcher(
       return readback.mapAsync(MAP_MODE_READ, 0, used).then(() => readback)
     })
     const scopeError = await error
-    const mapped = await work
-    if (scopeError !== undefined || mapped.status === 'rejected') {
+    // A failed scope does not wait for the readback, which may never settle.
+    const mapped = scopeError === undefined ? await work : undefined
+    if (mapped?.status !== 'fulfilled') {
       off = true
       throw new Error('batch failed')
     }
