@@ -30,8 +30,19 @@ async function builtEntry(dir: string, example: string): Promise<ShippedEntry> {
   return built
 }
 
-/** Bundles both examples into a temporary folder, imports them, and removes the folder. */
-export async function builtExamples(): Promise<{ readonly tag: ShippedEntry; readonly retrieve: ShippedEntry }> {
+type Built = { readonly tag: ShippedEntry; readonly retrieve: ShippedEntry }
+
+let built: Promise<Built> | undefined
+
+/**
+ * Bundles both examples into a temporary folder, imports them, and removes the folder. The result is shared by every
+ * test in a file (a test file has its own module registry); the entries keep no state between `load` calls.
+ */
+export function builtExamples(): Promise<Built> {
+  return (built ??= bundleExamples())
+}
+
+async function bundleExamples(): Promise<Built> {
   const dir = await mkdtemp(join(tmpdir(), 'gpu-engine-demo-'))
   try {
     return { tag: await builtEntry(dir, 'tag'), retrieve: await builtEntry(dir, 'retrieve') }
