@@ -359,13 +359,15 @@ function rankFloat32Radix(ids: readonly string[], scores: Float32Array): Retriev
     }
   }
   const out: RetrieveMatch[] = []
+  // Sized once, so a large table's ranking is not copied each time the array grows. Every entry is written below.
+  out.length = n
   if (initialized) {
     for (let i = 0; i < n; i++) {
       const idx = src[i]!
-      out.push({ id: ids[idx]!, score: scores[idx]! })
+      out[i] = { id: ids[idx]!, score: scores[idx]! }
     }
   } else {
-    for (let i = 0; i < n; i++) out.push({ id: ids[i]!, score: scores[i]! })
+    for (let i = 0; i < n; i++) out[i] = { id: ids[i]!, score: scores[i]! }
   }
   return out
 }
