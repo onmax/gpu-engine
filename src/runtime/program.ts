@@ -176,13 +176,13 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
     throw error
   }
   // The first failing pass in plan order reports, whichever compile settles first.
-  const settled = await Promise.allSettled(compiles)
-  const failed = settled.find((result) => result.status === 'rejected')
+  const compiled = await Promise.allSettled(compiles)
+  const failed = compiled.find((result) => result.status === 'rejected')
   if (failed !== undefined) {
     free()
     throw failed.reason
   }
-  const steps = settled.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
+  const steps = compiled.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
   const output = outputOf(ops.length - 1)
 
   async function runOnce(data: Int32Array | Float32Array, n: number, outputLength: number): Promise<Float32Array> {
