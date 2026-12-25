@@ -26,7 +26,7 @@ await model.destroy() // when the model is no longer needed
 | `definition` | no                   | The model definition the weights were trained from. It types the result (the head's labels type the tags or the class) and must hash to the file's hash, else `WEIGHTS_DEFINITION_MISMATCH`           |
 | `gpu`        | no                   | A WebGPU entry point for hosts without `navigator.gpu`. In Node it is `create([])` from the `webgpu` package; keep it referenced while the model lives. Typed `GpuEntryPoint`                         |
 | `device`     | no                   | A `GPUDevice` the app already opened, to share one device with the rest of the app. No adapter is requested, `gpu` and `navigator.gpu` are ignored, and `destroy()` leaves it open. Typed `GpuDevice` |
-| `table`      | for `retrieve` heads | The `{ id, text }` rows the model scores against, encoded once at load. Without it every `run` is `RUN_TABLE_MISSING`. Other heads ignore it                                                          |
+| `table`      | for `retrieve` heads | The `{ id, text }` rows the model scores against, encoded at load. Without it every `run` is `RUN_TABLE_MISSING`. Other heads ignore it                                                               |
 
 `weights` is a `Uint8Array` or an `ArrayBuffer` in the [weights format](./weights-format.md). The file carries the definition, so nothing else is needed to run it.
 
@@ -68,7 +68,7 @@ An error is a diagnostic: `{ code, message, why, fix }`. Its type is `RunError`,
 
 ## Destroy
 
-`await model.destroy()` frees the model's WebGPU buffers once the runs already called have finished, and destroys the device if the model opened it. A device passed as `device` stays open for its owner. It never rejects, and a second call does nothing more. Every `run` called after it returns `RUN_MODEL_DESTROYED`; load the weights again to run the model. A CPU model holds no GPU resources, so `destroy()` only ends its runs.
+`await model.destroy()` frees the model's WebGPU buffers once the runs already called have finished, and destroys the device if the model opened it. A device passed as `device` stays open for its owner. It never rejects, and a second call does nothing more. Every `run` called after it returns `RUN_MODEL_DESTROYED`; load the weights again to run the model. A CPU model holds no GPU resources, so `destroy()` frees what it kept of its previous run and ends its runs.
 
 ## Backends
 
@@ -140,7 +140,9 @@ await model.destroy() // frees the model's buffers; `device` stays open
 
 - The CPU featurizes every input, on both backends. WebGPU receives the feature rows; there is no second featurizer.
 - The CPU backend calls `forward`, the same function the trainer calls, so trainer and CPU logits are bitwise equal.
+- On the CPU a model keeps its previous run and recomputes only what the changed tokens reach, so an edit to a long text costs a part of a full run. The output is bitwise the same. It keeps at most 32 MiB, until `destroy()`.
 - On WebGPU each op runs its own WGSL template, all passes in one command encoder, with one readback of the logits. Weights upload once at load, as the same float32 array the CPU uses; pipelines compile at load. Softmax, argmax and the decode stay on the CPU.
-- A `retrieve` model encodes every table row once at load with the CPU forward pass and uploads the row vectors after the weights.
+- A `retrieve` model encodes its table rows at load with the CPU forward pass and uploads the row vectors after the weights. A row whose text a live model with the same definition and weights already encoded is copied instead, with the same bits, so loading again with a table that changed little takes less time while the old model is still referenced and not destroyed. There is nothing to configure. A model keeps the texts of its table in memory for this until `destroy()`.
+- That encode runs in slices of about 5 ms and yields to other tasks between them, so a large table does not freeze the page. The table check before it does not yield. Models loaded together with the same weights and table encode it once: each load works on the same encode, so none depends on another one finishing.
 
 `gpu-engine parity` checks a promoted model on both backends: trainer and CPU bitwise identical, CPU and WGSL within the eval's `parity.tolerance` with the same decoded result on every fixture. It writes `parity.json` with the adapter name. Parity runs in Node, so the model card always says the real browser run has not been done. On a software adapter (llvmpipe) `realGpu` is `"not run"`; on any other adapter it holds that adapter's CPU and WGSL result. See [harness.md](./harness.md#parity).

@@ -9,7 +9,7 @@ import { plan } from '../../src/kit/plan.ts'
 import { quantizeInto } from '../../src/kit/quant.ts'
 import { createRandom } from '../../src/kit/rng.ts'
 import { encode, toWeightsFile } from '../../src/kit/weights.ts'
-import { encodeTable } from '../../src/runtime/table.ts'
+import { encodeTable } from '../../src/runtime/encode-table.ts'
 import { adamStep, createAdam, scheduledRate } from '../../src/train/adam.ts'
 import {
   backwardWalk,

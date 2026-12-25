@@ -115,7 +115,7 @@ describe('forward', () => {
     const labels = Array.from({ length: 100 }, (_, index) => `l${index}`)
     const modelPlan = plan({ ...definition, head: { kind: 'pooled', labels } })
     const widest = Math.max(...modelPlan.ops.slice(0, -1).map((op) => op.outWidth))
-    expect(createForwardScratch(modelPlan).a).toHaveLength(Math.max(modelPlan.maxTokens * widest, 100))
+    expect(createForwardScratch(modelPlan).outputs[0]).toHaveLength(Math.max(modelPlan.maxTokens * widest, 100))
   })
 
   it('runs zero tokens', () => {
