@@ -14,12 +14,13 @@ interface Reached {
 
 /**
  * Every weight except the `embed` table rows that none of `inputs` reaches, as ascending `from, end` pairs: the range
- * `k` covers the weights from `ranges[2 * k]` up to, not including, `ranges[2 * k + 1]`.
+ * `k` covers the weights from `ranges[2 * k]` up to, not including, `ranges[2 * k + 1]`. Plain numbers, since a large
+ * table has offsets past the 2^31 an `Int32Array` holds.
  */
-export function liveRanges(modelPlan: ModelPlan, inputs: Iterable<Reached>): Int32Array {
+export function liveRanges(modelPlan: ModelPlan, inputs: Iterable<Reached>): readonly number[] {
   const [embed] = modelPlan.ops
   const table = embed?.tensors[0]
-  if (embed?.spec.kind !== 'embed' || table === undefined) return Int32Array.of(0, modelPlan.size)
+  if (embed?.spec.kind !== 'embed' || table === undefined) return [0, modelPlan.size]
   const { inWidth: slots, outWidth: size } = embed
   const reached = new Uint8Array(modelPlan.rows)
   for (const { rows, n } of inputs) {
@@ -40,5 +41,5 @@ export function liveRanges(modelPlan: ModelPlan, inputs: Iterable<Reached>): Int
     }
   }
   ranges.push(from < 0 ? table.offset + table.length : from, modelPlan.size)
-  return Int32Array.from(ranges)
+  return ranges
 }

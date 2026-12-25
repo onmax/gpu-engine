@@ -150,6 +150,18 @@ describe('live ranges', () => {
     expect([...liveRanges(modelPlan, [{ rows, n: 1 }])]).toEqual([120, modelPlan.size])
   })
 
+  it('keeps offsets past 2^31, which a table of 2^24 buckets and size 128 reaches', () => {
+    const large = plan({
+      ...model({ kind: 'pooled', labels: ['a', 'b'] }, 2 ** 24),
+      net: [{ kind: 'embed', size: 128 }],
+    })
+    const tableEnd = large.rows * 128
+    expect(tableEnd).toBeGreaterThan(2 ** 31)
+    const rows = new Int32Array(large.slots).fill(-1)
+    rows[0] = large.rows - 2
+    expect([...liveRanges(large, [{ rows, n: 1 }])]).toEqual([tableEnd - 256, tableEnd - 128, tableEnd, large.size])
+  })
+
   it('gives the full result of quantizeInto and adamStepChecked, also when a range spans tensors', () => {
     const rows = new Int32Array(2 * slots).fill(-1)
     rows.set([3, 4, 20])

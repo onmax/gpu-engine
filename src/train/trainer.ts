@@ -309,7 +309,7 @@ interface RunContext {
   readonly score: DevScorer
   readonly table?: PreparedTable
   /** The weights a step can move, as `from, end` pairs. The steps skip every other weight, which stays zero. */
-  readonly live: Int32Array
+  readonly live: readonly number[]
 }
 
 async function runSeed(context: RunContext, seed: number, deadline: number): Promise<SeedRun> {

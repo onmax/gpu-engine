@@ -43,7 +43,7 @@ export function adamStepChecked(
   grads: Float32Array,
   step: number,
   rate: number,
-  ranges: Int32Array = Int32Array.of(0, weights.length),
+  ranges: readonly number[] = [0, weights.length],
 ): boolean {
   const { m, v } = state
   const correction1 = 1 - ADAM_BETA1 ** step

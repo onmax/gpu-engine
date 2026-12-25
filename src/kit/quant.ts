@@ -72,7 +72,7 @@ export function quantizeInto(
   modelPlan: ModelPlan,
   source: Float32Array,
   target: Float32Array,
-  ranges: Int32Array = Int32Array.of(0, modelPlan.size),
+  ranges: readonly number[] = [0, modelPlan.size],
 ): void {
   if (source.length !== modelPlan.size || target.length !== modelPlan.size) {
     throw new RangeError(`expected ${modelPlan.size} weights, got ${source.length} and ${target.length}`)
