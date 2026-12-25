@@ -52,12 +52,28 @@ An error is a diagnostic: `{ code, message, why, fix }`. Its type is `RunError`,
 | `RUN_BACKEND_UNAVAILABLE`     | No or an unknown `backend`, or `'webgpu'` without an entry point or adapter |
 | `RUN_GPU_FAILED`              | A device or pipeline failed at load, a validation error, a lost device      |
 | `RUN_INPUT_INVALID`           | The input or its flags have the wrong shape                                 |
-| `RUN_TABLE_MISSING`           | A `retrieve` model without a valid `table`                                  |
-| `RUN_MODEL_DESTROYED`         | A `run` called after `destroy()`                                            |
+| `RUN_TABLE_MISSING`           | A `retrieve` model or `replaceTable` without a valid table                  |
+| `RUN_MODEL_DESTROYED`         | A `run` or `replaceTable` called after `destroy()`                          |
 | `RUN_OUTPUT_NONFINITE`        | A logit or a retrieve score is not finite, so the head does not decode it   |
 | `RUN_FAILED`                  | Any other failure inside a backend                                          |
 
 [diagnostics.md](./diagnostics.md) has the why and fix of each.
+
+## Replace the table
+
+A `retrieve` model takes a new table without loading again:
+
+```ts
+const [error] = await model.replaceTable(rows) // every { id, text } row of the new table
+if (error) console.error(error.code, error.message, error.fix) // the model still answers from the old table
+```
+
+- `rows` is the whole new table, not a patch: rows may be added, removed, reordered or changed, and a row left out is gone. Results are those of a fresh `loadModel` with the same rows.
+- Only texts the current table does not hold are encoded, so the cost follows the number of new texts. Encoding runs synchronously on the CPU, as at load, and replacing every text costs about as much as a load.
+- Runs called before `replaceTable` answer from the old table and runs called after it from the new one, awaited or not. On WebGPU the later runs wait while the model compiles again for the new rows, and the device holds both tables until the earlier runs finish.
+- It never throws. On an error nothing changes: `RUN_TABLE_MISSING` for a bad table, `RUN_FAILED` for a model with another head, `RUN_GPU_FAILED` when the device is lost or cannot take the new rows, `RUN_MODEL_DESTROYED` after `destroy()`, and the load error of a model that did not load.
+- The model keeps a reference to every row's text to compare against, so those strings stay in memory while it holds the table.
+- A table written inline or `as const` types the ids, and `replaceTable` then takes only those ids. When ids change, load with a table typed `TableRow[]`.
 
 ## Types
 
@@ -125,6 +141,6 @@ await model.destroy() // frees the model's buffers; `device` stays open
 - The CPU featurizes every input, on both backends. WebGPU receives the feature rows; there is no second featurizer.
 - The CPU backend calls `forward`, the same function the trainer calls, so trainer and CPU logits are bitwise equal.
 - On WebGPU each op runs its own WGSL template, all passes in one command encoder, with one readback of the logits. Weights upload once at load, as the same float32 array the CPU uses; pipelines compile at load. Softmax, argmax and the decode stay on the CPU.
-- A `retrieve` model encodes every table row once at load with the CPU forward pass and uploads the row vectors after the weights.
+- A `retrieve` model encodes every table row once at load with the CPU forward pass and uploads the row vectors after the weights. `replaceTable` encodes only new texts and compiles the model again on the same device.
 
 `gpu-engine parity` checks a promoted model on both backends: trainer and CPU bitwise identical, CPU and WGSL within the eval's `parity.tolerance` with the same decoded result on every fixture. It writes `parity.json` with the adapter name. Parity runs in Node, so the model card always says the real browser run has not been done. On a software adapter (llvmpipe) `realGpu` is `"not run"`; on any other adapter it holds that adapter's CPU and WGSL result. See [harness.md](./harness.md#parity).

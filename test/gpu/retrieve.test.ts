@@ -7,10 +7,10 @@ import { defineModel } from '../../src/define.ts'
 import { retrieve, scoreRows, scoreWgsl } from '../../src/heads/retrieve.ts'
 import { createProgram } from '../../src/runtime/program.ts'
 import { loadModel, runLogits } from '../../src/runtime/load.ts'
-import type { RetrieveHead, TableRow } from '../../src/types.ts'
+import type { ModelDefinition, RetrieveHead, TableRow } from '../../src/types.ts'
 import { planOp, testRandom } from '../helpers/gradcheck.ts'
 import { gpuRig } from '../helpers/gpu-rig.ts'
-import { seededWeights } from '../runtime/model.ts'
+import { seededWeights, wideModel } from '../runtime/model.ts'
 
 const rig = await gpuRig()
 // The entry point a Node host passes as `gpu`. Kept referenced: Dawn crashes when its instance is collected.
@@ -22,6 +22,37 @@ function maxDifference(a: ArrayLike<number>, b: ArrayLike<number>): number {
   for (let k = 0; k < Math.max(a.length, b.length); k++)
     largest = Math.max(largest, Math.abs((a[k] ?? 0) - (b[k] ?? 0)))
   return largest
+}
+
+/** A real device whose live buffers are counted, and whose shaders stop compiling while `broken` is set. */
+async function watchedDevice() {
+  const adapter = await gpu.requestAdapter()
+  if (!adapter) throw new Error('no adapter')
+  const device = await adapter.requestDevice()
+  const watch = { live: 0, broken: false }
+  const createBuffer = (descriptor: GPUBufferDescriptor): GPUBuffer => {
+    const buffer = device.createBuffer(descriptor)
+    const free = buffer.destroy.bind(buffer)
+    let open = true
+    watch.live += 1
+    buffer.destroy = () => {
+      if (open) watch.live -= 1
+      open = false
+      return free()
+    }
+    return buffer
+  }
+  const createShaderModule = (descriptor: GPUShaderModuleDescriptor): GPUShaderModule =>
+    device.createShaderModule(watch.broken ? { ...descriptor, code: 'fn main( {' } : descriptor)
+  const proxy = new Proxy(device, {
+    get(target, key) {
+      if (key === 'createBuffer') return createBuffer
+      if (key === 'createShaderModule') return createShaderModule
+      const value: unknown = Reflect.get(target, key, target)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  return { device, proxy, watch }
 }
 
 describe.skipIf(!rig)(`retrieve WGSL on ${rig?.adapter ?? 'no adapter'}`, () => {
@@ -108,6 +139,125 @@ describe.skipIf(!rig)(`retrieve WGSL on ${rig?.adapter ?? 'no adapter'}`, () => 
         }
       }
       expect(largest).toBeLessThanOrEqual(1e-3)
+    })
+
+    describe('replaceTable', () => {
+      const shorter = [...table.slice(3, 60).toReversed(), { id: 'new', text: 'print new tab' }]
+
+      it('answers exactly like a fresh load after rows are added, removed and reordered', async () => {
+        const model = await loadModel(bytes, { backend: 'webgpu', gpu, table: table.slice(0, 1) })
+        for (const rows of [table, shorter, table.slice(4, 5), table.toReversed()]) {
+          expect(await model.replaceTable(rows)).toEqual([undefined, undefined])
+          const fresh = await loadModel(bytes, { backend: 'webgpu', gpu, table: rows })
+          for (const input of inputs.slice(0, 8)) expect(await model.run(input)).toEqual(await fresh.run(input))
+          await fresh.destroy()
+        }
+        await model.destroy()
+      })
+
+      it('splits 50 overlapping runs between two replacements by call order', async () => {
+        const model = await loadModel(bytes, { backend: 'webgpu', gpu, table })
+        const tables = [table, shorter, table.slice(0, 7)]
+        const batch = (count: number) =>
+          Array.from({ length: count }, (_, k) => model.run(inputs[k % inputs.length] ?? ''))
+        const old = batch(20)
+        const first = model.replaceTable(shorter)
+        const middle = batch(20)
+        const bad = model.replaceTable([])
+        const last = model.replaceTable(table.slice(0, 7))
+        const latest = batch(10)
+        expect(await first).toEqual([undefined, undefined])
+        expect((await bad)[0]?.code).toBe('RUN_TABLE_MISSING')
+        expect(await last).toEqual([undefined, undefined])
+        for (const [index, runs] of [old, middle, latest].entries()) {
+          const fresh = await loadModel(bytes, { backend: 'webgpu', gpu, table: tables[index] ?? [] })
+          for (const [k, run] of runs.entries()) {
+            expect(await run).toEqual(await fresh.run(inputs[k % inputs.length] ?? ''))
+          }
+          await fresh.destroy()
+        }
+        await model.destroy()
+      })
+
+      it('frees every buffer of the tables it replaced, over 100 replacements', async () => {
+        const { device, proxy, watch } = await watchedDevice()
+        const model = await loadModel(bytes, { backend: 'webgpu', device: proxy, table })
+        await model.run('open')
+        const held = watch.live
+        for (let round = 0; round < 100; round++) {
+          const [error] = await model.replaceTable(round % 2 === 0 ? shorter : table)
+          expect(error).toBeUndefined()
+          await model.run('open')
+          expect(watch.live).toBe(held)
+        }
+        await model.destroy()
+        expect(watch.live).toBe(0)
+        device.destroy()
+      })
+
+      it('keeps the old table, for the runs already waiting too, when the new program does not compile', async () => {
+        const { device, proxy, watch } = await watchedDevice()
+        const model = await loadModel(bytes, { backend: 'webgpu', device: proxy, table })
+        const expected = await model.run('open file')
+        const held = watch.live
+        watch.broken = true
+        const replaced = model.replaceTable(shorter)
+        const waiting = model.run('open file')
+        expect((await replaced)[0]?.code).toBe('RUN_GPU_FAILED')
+        expect(await waiting).toEqual(expected)
+        expect(watch.live).toBe(held)
+        watch.broken = false
+        expect(await model.replaceTable(shorter)).toEqual([undefined, undefined])
+        expect((await model.run('open file'))[1]).toHaveLength(shorter.length)
+        await model.destroy()
+        device.destroy()
+      })
+
+      it('gives both backends of an auto model the new table', async () => {
+        const wide: ModelDefinition = { ...wideModel, head: { kind: 'retrieve', size: 2 } }
+        const file = seededWeights(wide, 3).bytes
+        const model = await loadModel(file, { backend: 'auto', gpu, table })
+        const fresh = await loadModel(file, { backend: 'auto', gpu, table: shorter })
+        const replaced = model.replaceTable(shorter)
+        for (const [input, backend] of [
+          ['open file', 'cpu'],
+          ['open '.repeat(1024), 'webgpu'],
+        ] as const) {
+          const answer = await model.run(input)
+          expect(model.inspect().backend).toBe(backend)
+          expect(answer[1]).toHaveLength(shorter.length)
+          expect(answer).toEqual(await fresh.run(input))
+        }
+        expect(await replaced).toEqual([undefined, undefined])
+        await fresh.destroy()
+        await model.destroy()
+      })
+
+      it('finishes what was called before destroy, then frees the device', async () => {
+        const model = await loadModel(bytes, { backend: 'webgpu', gpu, table })
+        const old = model.run('open')
+        const replaced = model.replaceTable(shorter)
+        const next = model.run('open')
+        const ended = model.destroy()
+        expect((await old)[1]).toHaveLength(table.length)
+        expect(await replaced).toEqual([undefined, undefined])
+        expect((await next)[1]).toHaveLength(shorter.length)
+        await ended
+        expect((await model.replaceTable(table))[0]?.code).toBe('RUN_MODEL_DESTROYED')
+        expect((await model.run('open'))[0]?.code).toBe('RUN_MODEL_DESTROYED')
+      })
+
+      it('returns RUN_GPU_FAILED on a lost device, before or during the call', async () => {
+        const { device } = await watchedDevice()
+        const model = await loadModel(bytes, { backend: 'webgpu', device: device, table })
+        const during = model.replaceTable(shorter)
+        device.destroy()
+        expect((await during)[0]?.code).toBe('RUN_GPU_FAILED')
+        await device.lost
+        expect((await model.replaceTable(shorter))[0]?.code).toBe('RUN_GPU_FAILED')
+        expect((await model.run('open'))[0]?.code).toBe('RUN_GPU_FAILED')
+        await model.destroy()
+      })
     })
 
     it('returns RUN_TABLE_MISSING on WebGPU without a table, and never throws', async () => {

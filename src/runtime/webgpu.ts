@@ -34,6 +34,12 @@ export interface WebGpuBackend {
    */
   run(rows: FeatureRows): Promise<RunResult<Float32Array>>
   /**
+   * A backend on the same device whose score step holds `table`. It takes this backend's place: this one's buffers are
+   * freed once the runs already called have finished, and then it resolves. On an error, `RUN_GPU_FAILED`, this
+   * backend keeps running. Never throws.
+   */
+  replaceTable(table: EncodedTable): Promise<RunResult<WebGpuBackend>>
+  /**
    * Frees the buffers once the runs already called have finished, and destroys the device when the backend opened
    * it. Never rejects.
    */
@@ -206,6 +212,11 @@ export type WebGpuTarget =
   | { readonly kind: 'device'; readonly device: GPUDevice }
   | { readonly kind: 'entry'; readonly entry: GPU }
 
+/** The score step over a table whose row vectors start after `tableOffset` weights. */
+function scoreTail(table: EncodedTable, tableOffset: number): WgslTail {
+  return { weights: table.vectors, passes: scoreWgsl(table.size, table.rows, tableOffset), outputs: table.rows }
+}
+
 const ON_DEVICE = 'the device passed as `device`'
 
 /** Opens WebGPU on the target (with a retrieve model's score tail when present). Loaded lazily by `load.ts`. */
@@ -215,10 +226,7 @@ export async function openWebGpuTarget(
   weights: Float32Array,
   table: EncodedTable | undefined,
 ): Promise<RunResult<{ readonly backend: WebGpuBackend; readonly where: string }>> {
-  const tail: WgslTail | undefined =
-    table === undefined
-      ? undefined
-      : { weights: table.vectors, passes: scoreWgsl(table.size, table.rows, weights.length), outputs: table.rows }
+  const tail = table === undefined ? undefined : scoreTail(table, weights.length)
   const [error, backend] =
     target.kind === 'device'
       ? await createWebGpuBackendOn(target.device, modelPlan, weights, undefined, tail)
@@ -244,34 +252,52 @@ async function openOn(
   const owned = gpu !== undefined
   try {
     const loss = observeLoss(device, name)
-    const program = await compileModel(device, plan, weights, ops, tail)
-    if (loss.error) {
-      await program.destroy()
-      throw new Error(loss.error.message)
+    const compile = async (withTail: WgslTail | undefined): Promise<Program> => {
+      const program = await compileModel(device, plan, weights, ops, withTail)
+      if (loss.error) {
+        await program.destroy()
+        throw new Error(loss.error.message)
+      }
+      return program
     }
-    let destroyed: Promise<void> | undefined
-    const release = async () => {
-      await program.destroy()
-      if (owned) device.destroy()
+    const failedOn = (error: unknown): RunError =>
+      loss.error ?? diagnostic('RUN_GPU_FAILED', `on ${name}: ${messageOf(error)}`)
+    const backendOf = (program: Program, withTail: WgslTail | undefined): WebGpuBackend => {
+      let destroyed: Promise<void> | undefined
+      const release = async () => {
+        await program.destroy()
+        if (owned) device.destroy()
+      }
+      return {
+        adapter: name,
+        ...(gpu === undefined ? {} : { gpu }),
+        async run(rows) {
+          if (loss.error) return [loss.error, undefined]
+          try {
+            const logits = await program.run(rows.rows, rows.count, logitCount(plan, rows.count, withTail))
+            return loss.error ? [loss.error, undefined] : [undefined, logits]
+          } catch (error) {
+            return [failedOn(error), undefined]
+          }
+        },
+        async replaceTable(table) {
+          if (loss.error) return [loss.error, undefined]
+          try {
+            const next = scoreTail(table, weights.length)
+            const replacement = await compile(next)
+            await program.destroy()
+            return [undefined, backendOf(replacement, next)]
+          } catch (error) {
+            return [failedOn(error), undefined]
+          }
+        },
+        destroy() {
+          destroyed ??= release()
+          return destroyed
+        },
+      }
     }
-    const backend: WebGpuBackend = {
-      adapter: name,
-      ...(gpu === undefined ? {} : { gpu }),
-      async run(rows) {
-        if (loss.error) return [loss.error, undefined]
-        try {
-          const logits = await program.run(rows.rows, rows.count, logitCount(plan, rows.count, tail))
-          return loss.error ? [loss.error, undefined] : [undefined, logits]
-        } catch (error) {
-          return [loss.error ?? diagnostic('RUN_GPU_FAILED', `on ${name}: ${messageOf(error)}`), undefined]
-        }
-      },
-      destroy() {
-        destroyed ??= release()
-        return destroyed
-      },
-    }
-    return [undefined, backend]
+    return [undefined, backendOf(await compile(tail), tail)]
   } catch (error) {
     if (owned) device.destroy()
     return gpuFailed(`WebGPU setup failed: ${messageOf(error)}`)

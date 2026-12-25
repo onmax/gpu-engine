@@ -14,7 +14,7 @@ const engine = join(work, 'node_modules/gpu-engine')
 
 /** An app that uses the runtime entry the way a model package's shipped entry and an app do. */
 const app = `import { defineEval, defineModel, features as f, heads as h, layers as l, loadModel, sealed } from 'gpu-engine'
-import type { GpuDevice, GpuEntryPoint, LoadOptions, ModelOutput, RunCode, RunResult } from 'gpu-engine'
+import type { GpuDevice, GpuEntryPoint, LoadOptions, Model, ModelOutput, RunCode, RunResult, TableRow } from 'gpu-engine'
 
 const model = defineModel({
   name: 'demo',
@@ -50,6 +50,31 @@ export async function first(weights: Uint8Array): Promise<RunResult<ModelOutput<
   }
   await loaded.destroy()
   return result
+}
+
+const search = defineModel({ ...model, name: 'search', head: h.retrieve({ size: 8 }) })
+
+export async function replace(weights: Uint8Array): Promise<'open' | 'save' | undefined> {
+  const loaded = await loadModel(weights, {
+    backend: 'cpu',
+    definition: search,
+    table: [
+      { id: 'open', text: 'open a file' },
+      { id: 'save', text: 'save it' },
+    ],
+  })
+  await loaded.replaceTable([{ id: 'save', text: 'store it' }])
+  // @ts-expect-error an id outside the model's ids would make the ranking's type false
+  await loaded.replaceTable([{ id: 'close', text: 'close it' }])
+  // @ts-expect-error so would replacing through a model typed with wider ids
+  const wider: Model<typeof search> = loaded
+  await wider.destroy()
+  const rows: TableRow[] = [{ id: 'close', text: 'close it' }]
+  const open = await loadModel(weights, { backend: 'cpu', definition: search, table: rows })
+  const [error]: RunResult<undefined> = await open.replaceTable([{ id: 'other', text: 'other' }])
+  if (error) return undefined
+  const [, ranking] = await loaded.run('save')
+  return ranking?.[0]?.id
 }
 `
 

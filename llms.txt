@@ -11,7 +11,7 @@ The API is low-level and written for coding agents: `net` is always an explicit 
 - [Layers](docs/layers.md): what each layer and head does, its bytes and multiply-adds as formulas, when it helps and when it does not, starting layouts per task and tuning advice
 - [Harness](docs/harness.md): the model package, `defineEval(model, ...)`, data and its checks, scores, loop, tries log, gate, promote, verify, doctor, inspect, parity, ship
 - [CLI](docs/cli.md): every command and flag, what each reads and writes, exit codes
-- [Runtime](docs/runtime.md): `loadModel`, `run`, `inspect`, `destroy`, `availability`, backends, the `auto` rule and the exported types
+- [Runtime](docs/runtime.md): `loadModel`, `run`, `replaceTable`, `inspect`, `destroy`, `availability`, backends, the `auto` rule and the exported types
 - [Sealed test set](docs/sealed-test-set.md): the three levels, `promote --seal`, and what level 3 trusts
 - [Weights format](docs/weights-format.md): the binary layout byte by byte, with a worked example, for exporters
 - [Diagnostics](docs/diagnostics.md): every diagnostic code with its why and fix

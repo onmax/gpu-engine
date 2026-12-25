@@ -512,10 +512,17 @@ export interface AvailabilityOptions {
 export interface Model<D extends ModelDefinition = ModelDefinition, Id extends string = string> {
   /** Runs may overlap: on WebGPU they go one at a time, in call order, and each gets its own result. */
   run(input: ModelInput): Promise<RunResult<ModelOutput<D, Id>>>
+  /**
+   * Gives a retrieve model the whole new table, encoding only the texts the current one does not hold. Runs called
+   * before it answer from the old table, runs called after it from the new one. On an error the old table stays:
+   * `RUN_TABLE_MISSING` for a bad table, `RUN_FAILED` for another head. Never throws. A property, not a method, so
+   * TypeScript never widens `Id` and lets in an id the rankings' type does not have.
+   */
+  readonly replaceTable: (table: readonly TableRow<Id>[]) => Promise<RunResult<undefined>>
   inspect(): Inspection
   /**
-   * Frees the WebGPU buffers and device once the runs already called have finished. Every later `run` returns
-   * `RUN_MODEL_DESTROYED`. Never rejects; calling it again does nothing more.
+   * Frees the WebGPU buffers and device once the runs already called have finished. Every later `run` and
+   * `replaceTable` returns `RUN_MODEL_DESTROYED`. Never rejects; calling it again does nothing more.
    */
   destroy(): Promise<void>
 }

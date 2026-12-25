@@ -5,17 +5,17 @@ import { featurize } from '../../src/kit/featurize.ts'
 import { forward } from '../../src/kit/forward.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { runLogits } from '../../src/runtime/load.ts'
-import { encodeTable } from '../../src/runtime/table.ts'
+import { encodeTable, reencodeTable } from '../../src/runtime/table.ts'
 import type { Model, TableRow } from '../../src/types.ts'
-import { retrieveModel } from '../helpers/retrieve-task.ts'
+import { testRandom } from '../helpers/gradcheck.ts'
+import { retrieveModel, retrieveTask } from '../helpers/retrieve-task.ts'
 import { seededWeights, tagModel } from './model.ts'
 
-const table: TableRow[] = [
-  { id: 'open', text: 'open a file' },
-  { id: 'save', text: 'save the document' },
-  { id: 'dark', text: 'toggle dark mode' },
-  { id: 'empty', text: '' },
-]
+const first: TableRow = { id: 'open', text: 'open a file' }
+const second: TableRow = { id: 'save', text: 'save the document' }
+const third: TableRow = { id: 'dark', text: 'toggle dark mode' }
+const fourth: TableRow = { id: 'empty', text: '' }
+const table: TableRow[] = [first, second, third, fourth]
 const modelPlan = plan(retrieveModel)
 const { weights, bytes } = seededWeights(retrieveModel, 4)
 
@@ -89,5 +89,129 @@ describe('loadModel with a retrieve head', () => {
     const model = await loadModel(tag.bytes, { backend: 'cpu', table: [] })
     const [error] = await model.run('3 kg')
     expect(error).toBeUndefined()
+  })
+})
+
+/** A replaceTable argument the types forbid, the way plain JavaScript could pass it. */
+async function replaceUnchecked(model: Model, rows: unknown): Promise<string | undefined> {
+  const [error]: Awaited<ReturnType<Model['replaceTable']>> = await Reflect.apply(model.replaceTable, model, [rows])
+  return error?.code
+}
+
+const queries = ['open my file', '', 'toggle the dark mode please', 'bako']
+
+/** The rankings of a model loaded fresh with `rows`. */
+async function freshAnswers(rows: readonly TableRow[]) {
+  const fresh = await loadModel(bytes, { backend: 'cpu', table: rows })
+  return Promise.all(queries.map((query) => fresh.run(query)))
+}
+
+/** 80 rows, past the 64 from which a ranking uses the radix sort, with every text twice so scores tie. */
+const long: TableRow[] = [0, 1].flatMap((copy) =>
+  retrieveTask(40).table.map((row) => ({ id: `${row.id}-${copy}`, text: row.text })),
+)
+const changes: [string, readonly TableRow[], readonly TableRow[]][] = [
+  ['the same rows', table, table],
+  ['a row added', table, [...table, { id: 'new', text: 'print a page' }]],
+  ['a row removed from the front', table, table.slice(1)],
+  ['the rows reversed', table, table.toReversed()],
+  ['a text changed', table, [first, { id: 'save', text: 'store the document' }, third, fourth]],
+  ['an id changed', table, [{ id: 'opened', text: first.text }, second, third, fourth]],
+  ['two texts swapped between ids', table, [{ ...first, text: second.text }, { ...second, text: first.text }, third]],
+  ['a held text repeated', table, [...table, { id: 'again', text: first.text }]],
+  ['a new text repeated', table, [{ id: 'a', text: 'zoom in' }, { id: 'b', text: 'zoom in' }, ...table]],
+  ['every row changed', table, table.map((row) => ({ id: row.id, text: `${row.text} now` }))],
+  ['one row grown to 80', [first], long],
+  ['80 rows cut to one', long, [second]],
+  ['tied rows reversed', long, long.toReversed()],
+]
+
+describe('replaceTable', () => {
+  it.each(changes)('with %s, answers and encodes bitwise like a fresh load', async (_name, before, after) => {
+    const model = await loadModel(bytes, { backend: 'cpu', table: before })
+    expect(await model.replaceTable(after)).toEqual([undefined, undefined])
+    expect(await Promise.all(queries.map((query) => model.run(query)))).toEqual(await freshAnswers(after))
+    const updated = reencodeTable(modelPlan, weights, after, encodeTable(modelPlan, weights, before))
+    const encoded = encodeTable(modelPlan, weights, after)
+    expect(updated).toEqual(encoded)
+    expect(new Uint8Array(updated.vectors.buffer)).toEqual(new Uint8Array(encoded.vectors.buffer))
+  })
+
+  it('stays equal to a fresh load over 100 replacements in a row', async () => {
+    const random = testRandom(5)
+    const words = ['open', 'save', 'file', 'dark', 'mode', 'tab', '']
+    const word = () => words[Math.floor(random() * words.length)] ?? ''
+    const model = await loadModel(bytes, { backend: 'cpu', table })
+    for (let round = 0; round < 100; round++) {
+      const rows = Array.from({ length: 1 + Math.floor(random() * 90) }, (_, index) => ({
+        id: `row-${index}`,
+        text: `${word()} ${word()}`,
+      }))
+      expect(await model.replaceTable(rows)).toEqual([undefined, undefined])
+      expect(await Promise.all(queries.map((query) => model.run(query)))).toEqual(await freshAnswers(rows))
+    }
+  })
+
+  it('encodes only the texts the table does not hold', () => {
+    const previous = encodeTable(modelPlan, weights, table)
+    // Marked vectors: a row that keeps the mark was copied, any other was encoded.
+    const marked = { ...previous, vectors: previous.vectors.map(() => 7) }
+    const rows = [fourth, { id: 'new', text: 'print a page' }, { id: 'renamed', text: first.text }, third]
+    const { size, vectors } = reencodeTable(modelPlan, weights, rows, marked)
+    const copied = rows.map((_, index) => vectors.subarray(index * size, (index + 1) * size).every((v) => v === 7))
+    expect(copied).toEqual([true, false, true, true])
+  })
+
+  it.each([
+    ['no table', undefined],
+    ['an empty table', []],
+    ['a repeated id', [first, first]],
+    ['a row whose text is not a string', [first, { id: 'a', text: 3 }]],
+  ])('returns RUN_TABLE_MISSING with %s and keeps the old table', async (_name, rows) => {
+    const model = await loadModel(bytes, { backend: 'cpu', table })
+    expect(await replaceUnchecked(model, rows)).toBe('RUN_TABLE_MISSING')
+    expect(await Promise.all(queries.map((query) => model.run(query)))).toEqual(await freshAnswers(table))
+  })
+
+  it('never throws, also when reading a row does', async () => {
+    const model = await loadModel(bytes, { backend: 'cpu', table })
+    const row = {
+      id: 'a',
+      get text() {
+        throw new Error('unreadable')
+      },
+    }
+    expect(await replaceUnchecked(model, [row])).toBe('RUN_FAILED')
+    expect((await model.run('open'))[1]).toHaveLength(table.length)
+  })
+
+  it('splits overlapping runs by call order and copies the rows during the call', async () => {
+    const model = await loadModel(bytes, { backend: 'cpu', table })
+    const rows = [...long]
+    const before = Array.from({ length: 25 }, () => model.run('open my file'))
+    const replaced = model.replaceTable(rows)
+    rows.length = 1
+    const after = Array.from({ length: 25 }, () => model.run('open my file'))
+    expect(await replaced).toEqual([undefined, undefined])
+    const [oldAnswer] = await freshAnswers(table)
+    const [newAnswer] = await freshAnswers(long)
+    for (const run of before) expect(await run).toEqual(oldAnswer)
+    for (const run of after) expect(await run).toEqual(newAnswer)
+  })
+
+  it('returns a code for another head, a failed load and a destroyed model', async () => {
+    const tag = await loadModel(seededWeights(tagModel, 2).bytes, { backend: 'cpu' })
+    const [headError] = await tag.replaceTable(table)
+    expect(headError).toMatchObject({ code: 'RUN_FAILED', message: expect.stringContaining('tag head') })
+    expect((await tag.run('3 kg'))[0]).toBeUndefined()
+    const failed = await loadModel(new Uint8Array(8), { backend: 'cpu' })
+    expect((await failed.replaceTable(table))[0]?.code).toBe('WEIGHTS_FORMAT_INVALID')
+    const unloaded = await loadModel(bytes, { backend: 'cpu' })
+    expect((await unloaded.replaceTable(table))[0]?.code).toBe('RUN_TABLE_MISSING')
+    const model = await loadModel(bytes, { backend: 'cpu', table })
+    const replaced = model.replaceTable(long)
+    await model.destroy()
+    expect(await replaced).toEqual([undefined, undefined])
+    expect((await model.replaceTable(table))[0]?.code).toBe('RUN_MODEL_DESTROYED')
   })
 })
