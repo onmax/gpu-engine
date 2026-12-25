@@ -788,9 +788,57 @@ function quote(text: string): string {
   return /['\\\n\r\u2028\u2029]/u.test(text) ? JSON.stringify(text) : `'${text}'`
 }
 
+const ROW_START = '{ id: '
+const ROW_MIDDLE = ', text: '
+const ROW_END = ' }'
+
 /** One table row as `src/table.ts` holds it, the text the ship check looks for in the packed files. */
 export function tableRowText(row: TableRow): string {
-  return `{ id: ${quote(row.id)}, text: ${quote(row.text)} }`
+  return `${ROW_START}${quote(row.id)}${ROW_MIDDLE}${quote(row.text)}${ROW_END}`
+}
+
+/** Whether an odd number of backslashes comes before `at`, so the character there is escaped. False for -1. */
+function isEscaped(text: string, at: number): boolean {
+  let first = at
+  while (text[first - 1] === '\\') first--
+  return (at - first) % 2 === 1
+}
+
+/** Where the literal `quote` wrote at `start` ends, or -1 when none starts there or it does not end. */
+function literalEnd(text: string, start: number): number {
+  const mark = text[start]
+  if (mark !== "'" && mark !== '"') return -1
+  let last = text.indexOf(mark, start + 1)
+  // `quote` escapes in double quotes only: a single-quoted literal holds no quote and no backslash.
+  if (mark === '"') while (isEscaped(text, last)) last = text.indexOf(mark, last + 1)
+  return last === -1 ? -1 : last + 1
+}
+
+/** Where the row `tableRowText` wrote at `start` ends, or -1 when the text there is not one. */
+function rowEnd(text: string, start: number): number {
+  const id = literalEnd(text, start + ROW_START.length)
+  if (id === -1 || !text.startsWith(ROW_MIDDLE, id)) return -1
+  const label = literalEnd(text, id + ROW_MIDDLE.length)
+  return label === -1 || !text.startsWith(ROW_END, label) ? -1 : label + ROW_END.length
+}
+
+/**
+ * The rows whose `tableRowText` is in none of `texts`, the same rows as a search of every text for every row, in one
+ * pass over each text. A row's text says where it ends, so at most one can start at each `{ id: `. Every start is read,
+ * also one inside another row's strings.
+ */
+export function missingTableRows(rows: readonly TableRow[], texts: readonly string[]): TableRow[] {
+  const wanted = new Set(rows.map(tableRowText))
+  const lengths = new Set([...wanted].map((text) => text.length))
+  for (const text of texts) {
+    let start = text.indexOf(ROW_START)
+    while (start !== -1 && wanted.size > 0) {
+      const end = rowEnd(text, start)
+      if (lengths.has(end - start)) wanted.delete(text.slice(start, end))
+      start = text.indexOf(ROW_START, start + 1)
+    }
+  }
+  return wanted.size === 0 ? [] : rows.filter((row) => wanted.has(tableRowText(row)))
 }
 
 /** `src/table.ts`: the rows of the eval's table as a module the shipped entry imports. */
