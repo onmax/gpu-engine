@@ -69,6 +69,14 @@ describe('runtime imports', () => {
     expect(files).toContain('runtime-errors.ts')
     expect(files).not.toContain('errors.ts')
   })
+
+  it('leave the definition checks and the harness-only code out of what `loadModel` reaches', () => {
+    const { files } = runtimeGraph(resolve(src, 'runtime/load.ts'))
+    expect(files).toContain('runtime/webgpu.ts')
+    for (const file of ['define.ts', 'runtime-errors.ts', 'heads/retrieve.gold.ts', 'kit/quant.ts', 'kit/weights.ts']) {
+      expect(files).not.toContain(file)
+    }
+  })
 })
 
 describe('package.json', () => {
