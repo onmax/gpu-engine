@@ -162,7 +162,7 @@ Fix: Call `destroy()` only when the model is no longer needed, or load the weigh
 
 Why: A retrieve model needs a table of rows to score the input against.
 
-Fix: Pass `table` to `loadModel`: the `{ id, text }` rows the model ranks.
+Fix: Pass `table` to `loadModel`, or the whole new table to `replaceTable`: the `{ id, text }` rows the model ranks.
 
 ## Loading a model package
 

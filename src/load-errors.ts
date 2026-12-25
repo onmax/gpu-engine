@@ -72,7 +72,7 @@ export const loadDiagnostics = {
   },
   RUN_TABLE_MISSING: {
     why: 'A retrieve model needs a table of rows to score the input against.',
-    fix: 'Pass `table` to `loadModel`: the `{ id, text }` rows the model ranks.',
+    fix: 'Pass `table` to `loadModel`, or the whole new table to `replaceTable`: the `{ id, text }` rows the model ranks.',
   },
 } as const satisfies Record<string, DiagnosticText>
 

@@ -13,8 +13,8 @@ const work = mkdtempSync(join(tmpdir(), 'gpu-engine-types-'))
 const engine = join(work, 'node_modules/gpu-engine')
 
 /** An app that uses the runtime entry the way a model package's shipped entry and an app do. */
-const app = `import { defineEval, defineModel, features as f, heads as h, layers as l, loadModel, sealed } from 'gpu-engine'
-import type { GpuDevice, GpuEntryPoint, LoadOptions, ModelOutput, RunCode, RunResult } from 'gpu-engine'
+const app = `import { defineEval, defineModel, features as f, heads as h, layers as l, loadModel, replaceTable, sealed } from 'gpu-engine'
+import type { GpuDevice, GpuEntryPoint, LoadOptions, ModelOutput, RunCode, RunResult, TableRow } from 'gpu-engine'
 
 const model = defineModel({
   name: 'demo',
@@ -51,6 +51,86 @@ export async function first(weights: Uint8Array): Promise<RunResult<ModelOutput<
   await loaded.destroy()
   return result
 }
+
+const search = defineModel({ ...model, name: 'search', head: h.retrieve({ size: 8 }) })
+
+export async function replace(weights: Uint8Array): Promise<'open' | 'save' | undefined> {
+  const loaded = await loadModel(weights, {
+    backend: 'cpu',
+    definition: search,
+    table: [
+      { id: 'open', text: 'open a file' },
+      { id: 'save', text: 'save it' },
+    ],
+  })
+  await replaceTable(loaded, [{ id: 'save', text: 'store it' }])
+  // @ts-expect-error an id outside the model's ids would make the ranking's type false
+  await replaceTable(loaded, [{ id: 'close', text: 'close it' }])
+  const rows: TableRow[] = [{ id: 'close', text: 'close it' }]
+  // @ts-expect-error so would ids typed string
+  await replaceTable(loaded, rows)
+  const open = await loadModel(weights, { backend: 'cpu', definition: search, table: rows })
+  const [error]: RunResult<undefined> = await replaceTable(open, [{ id: 'other', text: 'other' }])
+  if (error) return undefined
+  const [, ranking] = await loaded.run('save')
+  return ranking?.[0]?.id
+}
+`
+
+/**
+ * Code an app wrote before `replaceTable` existed. It MUST compile unchanged: `Model` gained no member, so an object
+ * that implements it still does, and a model of narrow ids still assigns to one of wider ids.
+ */
+const earlier = `import { defineModel, features as f, heads as h, layers as l, loadModel } from 'gpu-engine'
+import type { Model, ModelDefinition, RetrieveMatch } from 'gpu-engine'
+
+const search = defineModel({
+  name: 'search',
+  input: f.tokens({ max: 8, rows: [f.shape()] }),
+  net: [l.embed({ size: 8 })],
+  head: h.retrieve({ size: 8 }),
+  budgets: { brotliBytes: 4_000, macsPerToken: 1_000 },
+})
+type Search = typeof search
+
+const table = [{ id: 'open', text: 'open a file' }, { id: 'save', text: 'save it' }] as const
+export const narrow = (weights: Uint8Array): Promise<Model<Search, 'open' | 'save'>> =>
+  loadModel(weights, { backend: 'cpu', definition: search, table })
+export const widen = (model: Model<Search, 'open' | 'save'>): Model<Search> => model
+export const wider = (model: Model<Search, 'open'>): Model<Search, 'open' | 'save'> => model
+export const ranked = (models: Model<Search>[], model: Model<Search, 'open'>): number => models.push(model)
+export const pending = (model: Promise<Model<Search, 'open'>>): Promise<Model<Search>> => model
+export const holder = (held: { model: Model<Search, 'open'> }): { model: Model<Search> } => held
+
+export const fake: Model<Search, 'open'> = {
+  run: async () => [undefined, [{ id: 'open', score: 1 }]],
+  inspect: () => ({ backend: 'cpu', reason: 'a test double', bytes: 0, macs: 0 }),
+  destroy: async () => {},
+}
+export const logged = <D extends ModelDefinition, Id extends string>(model: Model<D, Id>): Model<D, Id> => ({
+  run: (input) => model.run(input),
+  inspect: () => model.inspect(),
+  destroy: () => model.destroy(),
+})
+export class Swappable implements Model<Search> {
+  constructor(private current: Model<Search>) {}
+  swap(next: Model<Search, 'open'>): void {
+    this.current = next
+  }
+  run(input: Parameters<Model['run']>[0]): ReturnType<Model<Search>['run']> {
+    return this.current.run(input)
+  }
+  inspect(): ReturnType<Model['inspect']> {
+    return this.current.inspect()
+  }
+  destroy(): Promise<void> {
+    return this.current.destroy()
+  }
+}
+
+type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
+export const members: Same<keyof Model, 'run' | 'inspect' | 'destroy'> = true
+export const ids: Same<Awaited<ReturnType<Model<Search, 'open'>['run']>>[1], RetrieveMatch<'open'>[] | undefined> = true
 `
 
 /** A Node script that uses the harness entry, as the docs do for `plan`, `train` and the command runners. */
@@ -100,6 +180,7 @@ beforeAll(() => {
   writeFileSync(join(work, 'package.json'), JSON.stringify({ name: 'app', private: true, type: 'module' }))
   writeFileSync(join(work, 'app.ts'), app)
   writeFileSync(join(work, 'script.ts'), script)
+  writeFileSync(join(work, 'earlier.ts'), earlier)
   // The harness declarations import valibot and name Node types, as an installed consumer resolves them.
   mkdirSync(join(work, 'node_modules/@types'))
   symlinkSync(join(repo, 'node_modules/valibot'), join(work, 'node_modules/valibot'))
@@ -111,6 +192,12 @@ afterAll(() => {
 })
 
 describe('the public declarations', () => {
+  it('compile an app written before replaceTable: Model has the same members and widens the same way', () => {
+    const { status, output } = compile(['es2023'], 'earlier.ts')
+    expect(output).toBe('')
+    expect(status).toBe(0)
+  }, 60_000)
+
   it('typecheck in a strict app with Node-only libs: no WebGPU or DOM type is named', () => {
     const { status, output } = compile(['es2023'])
     expect(output).toBe('')
