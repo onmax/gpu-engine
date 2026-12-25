@@ -426,6 +426,46 @@ describe('bundle', () => {
     }
   })
 
+  it('runs every module a dynamic import reaches, once and in import order, even when nothing reads from it', async () => {
+    const dir = await tempDir()
+    const step = `import { ran } from './ran.js'\nran.push('NAME')\nexport const NAME = 'NAME'\n`
+    await write(dir, {
+      ...packageFiles('engine', './index.js', {
+        'index.js': "export { ran } from './ran.js'\nexport const load = () => import('./late.js')\n",
+        'ran.js': 'export const ran = []\n',
+        'late.js':
+          "import './bare.js'\nimport { ran } from './ran.js'\nexport { x } from './outer.js'\nexport * from './star.js'\nran.push('late')\n",
+        'outer.js': "export { x } from './inner.js'\n",
+        'inner.js': "export { y } from './y.js'\nexport { x } from './x.js'\n",
+        'bare.js': step.replaceAll('NAME', 'bare'),
+        'star.js': step.replaceAll('NAME', 'star'),
+        'x.js': step.replaceAll('NAME', 'x'),
+        'y.js': step.replaceAll('NAME', 'y'),
+      }),
+      'src/index.ts': "export { load, ran } from 'engine'\n",
+    })
+    await writeFile(join(dir, 'out.mjs'), bundle(join(dir, 'src/index.ts'), dir).text)
+    const built = await import(pathToFileURL(join(dir, 'out.mjs')).href)
+    expect(built.ran).toEqual([])
+    expect(await built.load()).toEqual({ star: 'star', x: 'x' })
+    await built.load()
+    expect(built.ran).toEqual(['bare', 'y', 'x', 'star', 'late'])
+  })
+
+  it('keeps an export whose name is `*` in a module that is imported dynamically', async () => {
+    const dir = await tempDir()
+    await write(dir, {
+      ...packageFiles('engine', './index.js', {
+        'index.js': "export const load = () => import('./late.js')\n",
+        'late.js': "const x = 1\nexport { x as '*' }\nexport const other = 2\n",
+      }),
+      'src/index.ts': "export { load } from 'engine'\n",
+    })
+    await writeFile(join(dir, 'out.mjs'), bundle(join(dir, 'src/index.ts'), dir).text)
+    const built = await import(pathToFileURL(join(dir, 'out.mjs')).href)
+    expect(await built.load()).toEqual({ '*': 1, other: 2 })
+  })
+
   it('bundles a package that two links reach once, by its real path', async () => {
     const dir = await tempDir()
     await write(dir, {
