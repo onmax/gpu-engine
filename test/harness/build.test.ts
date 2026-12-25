@@ -369,6 +369,103 @@ describe('bundle', () => {
     await expect(built.broken()).rejects.toThrow('no chunk')
   })
 
+  it('leaves out what nothing reads of a package with `"sideEffects": false`, and nothing of any other', async () => {
+    const files = {
+      'index.js': [
+        "import { load } from './load.js'",
+        "import { define } from './define.js'",
+        "import * as extra from './extra.js'",
+        "import './effect.js'",
+        "export * from './star.js'",
+        'export { define, extra, load }',
+      ].join('\n'),
+      'load.js':
+        "import { ran } from './ran.js'\nran.push('load')\nexport const load = () => ran\nexport const spare = 1",
+      'ran.js': 'export const ran = [];',
+      'define.js':
+        "import { ran } from './ran.js'\nran.push('define')\nexport const define = () => import('./late.js')",
+      'late.js': "export const late = 'late chunk'",
+      'extra.js': "import { ran } from './ran.js'\nran.push('extra')\nexport const extra = 1",
+      'effect.js': "import { ran } from './ran.js'\nran.push('effect')",
+      'star.js':
+        "import { ran } from './ran.js'\nran.push('star')\nexport const star = 'a star'\nexport const other = 2",
+    }
+    const load = async (sideEffects: unknown, entry: string) => {
+      const dir = await tempDir()
+      await write(dir, {
+        ...packageFiles('engine', './index.js', files),
+        'node_modules/engine/package.json': JSON.stringify({ name: 'engine', exports: './index.js', sideEffects }),
+        // The package's own module runs even though nothing reads from it.
+        'src/own.ts': "import { load } from 'engine'\nload().push('own')\nexport const unread = 1\n",
+        'src/index.ts': `import './own.ts'\n${entry}\n`,
+      })
+      const { text, packages } = bundle(join(dir, 'src/index.ts'), dir)
+      expect(packages).toEqual([join(dir, 'node_modules/engine')])
+      await writeFile(join(dir, 'out.mjs'), text)
+      const built = await import(pathToFileURL(join(dir, 'out.mjs')).href)
+      return { text, built }
+    }
+
+    const small = await load(false, "export { load } from 'engine'")
+    expect(small.built.load()).toEqual(['load', 'own'])
+    expect(small.text).not.toMatch(/late chunk|__gpuEngineLazy|a star/u)
+
+    const starred = await load(false, "export { load, star } from 'engine'")
+    expect(starred.built.load()).toEqual(['load', 'star', 'own'])
+    expect(starred.built.star).toBe('a star')
+
+    const whole = await load(false, "import * as engine from 'engine'\nexport { engine }")
+    expect(Object.keys(whole.built.engine).toSorted()).toEqual(['define', 'extra', 'load', 'other', 'star'])
+    expect(whole.built.engine.extra).toEqual({ extra: 1 })
+    expect(await whole.built.engine.define()).toEqual({ late: 'late chunk' })
+
+    // Without `false`, a list included, every module runs, in import order.
+    for (const sideEffects of [undefined, true, ['./effect.js']]) {
+      const kept = await load(sideEffects, "export { load } from 'engine'")
+      expect(kept.built.load()).toEqual(['load', 'define', 'extra', 'effect', 'star', 'own'])
+    }
+  })
+
+  it('runs every module a dynamic import reaches, once and in import order, even when nothing reads from it', async () => {
+    const dir = await tempDir()
+    const step = `import { ran } from './ran.js'\nran.push('NAME')\nexport const NAME = 'NAME'\n`
+    await write(dir, {
+      ...packageFiles('engine', './index.js', {
+        'index.js': "export { ran } from './ran.js'\nexport const load = () => import('./late.js')\n",
+        'ran.js': 'export const ran = []\n',
+        'late.js':
+          "import './bare.js'\nimport { ran } from './ran.js'\nexport { x } from './outer.js'\nexport * from './star.js'\nran.push('late')\n",
+        'outer.js': "export { x } from './inner.js'\n",
+        'inner.js': "export { y } from './y.js'\nexport { x } from './x.js'\n",
+        'bare.js': step.replaceAll('NAME', 'bare'),
+        'star.js': step.replaceAll('NAME', 'star'),
+        'x.js': step.replaceAll('NAME', 'x'),
+        'y.js': step.replaceAll('NAME', 'y'),
+      }),
+      'src/index.ts': "export { load, ran } from 'engine'\n",
+    })
+    await writeFile(join(dir, 'out.mjs'), bundle(join(dir, 'src/index.ts'), dir).text)
+    const built = await import(pathToFileURL(join(dir, 'out.mjs')).href)
+    expect(built.ran).toEqual([])
+    expect(await built.load()).toEqual({ star: 'star', x: 'x' })
+    await built.load()
+    expect(built.ran).toEqual(['bare', 'y', 'x', 'star', 'late'])
+  })
+
+  it('keeps an export whose name is `*` in a module that is imported dynamically', async () => {
+    const dir = await tempDir()
+    await write(dir, {
+      ...packageFiles('engine', './index.js', {
+        'index.js': "export const load = () => import('./late.js')\n",
+        'late.js': "const x = 1\nexport { x as '*' }\nexport const other = 2\n",
+      }),
+      'src/index.ts': "export { load } from 'engine'\n",
+    })
+    await writeFile(join(dir, 'out.mjs'), bundle(join(dir, 'src/index.ts'), dir).text)
+    const built = await import(pathToFileURL(join(dir, 'out.mjs')).href)
+    expect(await built.load()).toEqual({ '*': 1, other: 2 })
+  })
+
   it('bundles a package that two links reach once, by its real path', async () => {
     const dir = await tempDir()
     await write(dir, {

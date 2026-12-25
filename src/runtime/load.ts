@@ -8,7 +8,7 @@ import { pooledDecode, retrieveDecode, scoreRows, tableIds, tagDecode, topRows }
 import { featurize } from '../kit/featurize.ts'
 import { createForwardScratch, type ForwardScratch } from '../kit/forward.ts'
 import { definitionHash, kindOf, plan as planOf } from '../kit/plan.ts'
-import { decodeWithPlan } from '../kit/weights.ts'
+import { decodeWithPlan } from '../kit/weights-read.ts'
 import { infoName, thresholdFor } from './adapter.ts'
 import { AUTO_WEBGPU_HARDWARE_MIN_MACS, chooseBackend, type Threshold } from './auto.ts'
 import { createPreviousRun, runCpu, type PreviousRun } from './cpu.ts'
