@@ -117,20 +117,42 @@ describe.skipIf(!rig)(`retrieve WGSL on ${rig?.adapter ?? 'no adapter'}`, () => 
     it('fails the start on a device lost during the sliced encode, like one lost before the load', async () => {
       const adapter = await gpu.requestAdapter()
       const device = await adapter!.requestDevice()
-      // The clock moves 5 ms on each reading, so the encode yields several times on any machine.
+      // Texts of its own, so no live model has the rows and the encode yields.
+      const fresh = table.map(({ id, text }) => ({ id, text: `lost ${text}` }))
+      // The clock moves 5 ms on each reading, so the encode has a pause to yield at on any machine.
       let now = 0
       const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 5))
       let model: Model
       try {
-        const loading = loadModel(bytes, { backend: 'webgpu', device, table })
+        const loading = loadModel(bytes, { backend: 'webgpu', device, table: fresh })
         device.destroy()
         model = await loading
       } finally {
         clock.mockRestore()
       }
-      const lost = await loadModel(bytes, { backend: 'webgpu', device, table })
+      const lost = await loadModel(bytes, { backend: 'webgpu', device, table: fresh })
       expect((await model.run('open'))[0]?.code).toBe('RUN_GPU_FAILED')
       expect(model.inspect()).toEqual(lost.inspect())
+    })
+
+    it('scores rows taken from a live model bitwise as that model does, also after it is destroyed', async () => {
+      const first = await loadModel(bytes, { backend: 'webgpu', gpu, table })
+      const [error, encoded] = await runLogits(first, 'open the file')
+      if (error) throw new Error(error.message)
+      const again = await loadModel(bytes, { backend: 'webgpu', gpu, table: structuredClone(table) })
+      const longer = await loadModel(bytes, {
+        backend: 'webgpu',
+        gpu,
+        table: [{ id: 'first', text: 'a row inserted first' }, ...table],
+      })
+      await first.destroy()
+      const [againError, same] = await runLogits(again, 'open the file')
+      const [longerError, shifted] = await runLogits(longer, 'open the file')
+      if (againError || longerError) throw new Error(`${againError?.message ?? longerError?.message}`)
+      expect(same.logits).toEqual(encoded.logits)
+      expect(shifted.logits.subarray(1)).toEqual(encoded.logits)
+      await again.destroy()
+      await longer.destroy()
     })
 
     it('returns RUN_TABLE_MISSING on WebGPU without a table, and never throws', async () => {

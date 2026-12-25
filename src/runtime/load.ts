@@ -1,7 +1,7 @@
 // loadModel, availability and the internal runLogits. Never reject, never throw (SPEC.md section 9).
 // Owner: R1. W1 owns the backend switch (`openBackend`, `autoAvailability`); RH1 adds the table: a retrieve model
-// encodes its table once at load, the CPU scores the rows after the forward pass, and WebGPU runs the score step as a
-// tail op with the row vectors after the weights.
+// encodes its table at load, except rows a live model already encoded, the CPU scores the rows after the forward pass,
+// and WebGPU runs the score step as a tail op with the row vectors after the weights.
 
 import { diagnostic, engineError, GpuEngineError, isRunCode } from '../load-errors.ts'
 import { pooledDecode, retrieveDecode, scoreRows, tableIds, tagDecode, topRows } from '../heads/cpu.ts'
@@ -12,7 +12,8 @@ import { decodeWithPlan } from '../kit/weights.ts'
 import { infoName, thresholdFor } from './adapter.ts'
 import { AUTO_WEBGPU_HARDWARE_MIN_MACS, chooseBackend, type Threshold } from './auto.ts'
 import { runCpu } from './cpu.ts'
-import { checkTable, encodeTableInSlices, type EncodedTable } from './table.ts'
+import { shareTable, type SharedRows } from './shared-rows.ts'
+import { checkTable, type EncodedTable } from './table.ts'
 import type { WebGpuBackend, WebGpuTarget } from './webgpu.ts'
 import type {
   Availability,
@@ -61,6 +62,8 @@ interface Ready {
   readonly labelSet?: ReadonlySet<string>
   /** A retrieve model's table, encoded at load. */
   readonly table?: EncodedTable
+  /** Keeps the table's rows findable for later loads. `destroy()` drops it. */
+  sharedRows?: SharedRows
 }
 
 interface Failed {
@@ -385,15 +388,17 @@ async function load(weights: unknown, options: Partial<LoadOptions> | undefined)
     const rows = modelPlan.definition.head.kind === 'retrieve' ? checkTable(settings.table) : undefined
     const target = request === 'cpu' ? NO_TARGET : targetOf(settings)
     // The encode yields, so every option is read above it.
-    const table = rows === undefined ? undefined : await encodeTableInSlices(modelPlan, values, rows)
-    const [backendError, runner] = await openBackend(request, target, modelPlan, values, table)
+    const shared = rows === undefined ? undefined : await shareTable(modelPlan, values, rows)
+    const table = shared?.table
+    const usedWeights = shared?.rows.weights ?? values
+    const [backendError, runner] = await openBackend(request, target, modelPlan, usedWeights, table)
     if (backendError) return failed(backendError)
     const head = modelPlan.definition.head
     const labelSet = 'labels' in head ? new Set<string>(head.labels) : undefined
     return {
       ok: true,
       plan: modelPlan,
-      weights: values,
+      weights: usedWeights,
       bytes,
       runner,
       rowsBuf: new Int32Array(modelPlan.maxTokens * modelPlan.slots),
@@ -401,6 +406,7 @@ async function load(weights: unknown, options: Partial<LoadOptions> | undefined)
       ...(table === undefined ? {} : { scoreBuf: new Float32Array(table.rows) }),
       ...(labelSet === undefined ? {} : { labelSet }),
       ...(table === undefined ? {} : { table }),
+      ...(shared === undefined ? {} : { sharedRows: shared.rows }),
     }
   } catch (error) {
     return failed(toRunError(error))
@@ -583,7 +589,9 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
     inspect: () => inspectionOf(state),
     async destroy() {
       destroyed.add(model)
-      if (state.ok) await state.runner.gpu?.destroy()
+      if (!state.ok) return
+      delete state.sharedRows
+      await state.runner.gpu?.destroy()
     },
   }
   states.set(model, state)

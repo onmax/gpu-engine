@@ -14,11 +14,12 @@ const modelPlan = plan(retrieveModel)
 const { weights, bytes } = seededWeights(retrieveModel, 4)
 const words = ['open', 'save', 'file', 'dark', 'mode', 'zoom', 'print', 'é', '東京', '']
 
-function tableOf(rows: number, shift = 0): TableRow[] {
+/** `name` is in every text: a load takes the rows of a live table with the same texts and would not encode them. */
+function tableOf(name: string, rows: number, shift = 0): TableRow[] {
   return Array.from({ length: rows }, (_, index) => {
     const at = index + shift
     const text = [words[at % 10], words[(at * 7 + 3) % 10], `n${at % 97}`].join(' ')
-    return { id: `row-${index}`, text: at % 13 === 0 ? '' : text }
+    return { id: `row-${index}`, text: at % 13 === 0 ? name : `${text} ${name}` }
   })
 }
 
@@ -29,6 +30,13 @@ const SLICE = 5
 function steppedClock(step: number): void {
   let now = 0
   vi.spyOn(performance, 'now').mockImplementation(() => (now += step))
+}
+
+/** A load that shares no rows: the modules it runs in are its own. */
+async function loadAlone(file: Uint8Array, table: readonly TableRow[]) {
+  vi.resetModules()
+  const own = await import('../../src/index.ts')
+  return own.loadModel(file, { backend: 'cpu', table })
 }
 
 async function ranking(load: ReturnType<typeof loadModel>) {
@@ -74,7 +82,7 @@ describe('the sliced table encode', () => {
     setImmediate(turn)
     setTimeout(() => events.push('timer'), 1)
     // Real time passes for the timer in the turns above, whatever the stepped clock says.
-    const model = await loadModel(bytes, { backend: 'cpu', table: tableOf(5000) })
+    const model = await loadModel(bytes, { backend: 'cpu', table: tableOf('timers', 5000) })
     loading = false
     events.push('loaded')
     expect(events).toEqual(['timer', 'loaded'])
@@ -87,12 +95,12 @@ describe('the sliced table encode', () => {
     setImmediate(() => {
       ran = true
     })
-    await loadModel(bytes, { backend: 'cpu', table: tableOf(50_000) })
+    await loadModel(bytes, { backend: 'cpu', table: tableOf('clock', 50_000) })
     expect(ran).toBe(true)
   })
 
   it('gives the bits of the synchronous encode, and closes each channel it opens', async () => {
-    const table = tableOf(300)
+    const table = tableOf('bits', 300)
     const whole = encodeTable(modelPlan, weights, table)
     const channels = countChannels()
     steppedClock(SLICE)
@@ -103,7 +111,7 @@ describe('the sliced table encode', () => {
 
   it('never yields when the encode fits one slice or the clock stands still', async () => {
     const channels = countChannels()
-    const table = tableOf(300)
+    const table = tableOf('one slice', 300)
     const whole = encodeTable(modelPlan, weights, table)
     for (const step of [0, 4.9 / 300]) {
       steppedClock(step)
@@ -122,7 +130,7 @@ describe('the sliced table encode', () => {
   })
 
   it.each(['MessageChannel', 'performance'])('encodes in one stretch in a runtime without %s', async (name) => {
-    const table = tableOf(300)
+    const table = tableOf('without', 300)
     const whole = encodeTable(modelPlan, weights, table)
     steppedClock(SLICE)
     vi.stubGlobal(name, undefined)
@@ -132,23 +140,23 @@ describe('the sliced table encode', () => {
   it('gives overlapping loads with other tables and weights the results they get alone', async () => {
     const other = seededWeights(retrieveModel, 9).bytes
     const cases = [
-      { file: bytes, table: tableOf(200) },
-      { file: other, table: tableOf(150, 5) },
-      { file: bytes, table: tableOf(90, 31) },
+      { file: bytes, table: tableOf('one', 200) },
+      { file: other, table: tableOf('two', 150, 5) },
+      { file: bytes, table: tableOf('three', 90, 31) },
     ]
     const alone = []
-    for (const { file, table } of cases) alone.push(await ranking(loadModel(file, { backend: 'cpu', table })))
+    for (const { file, table } of cases) alone.push(await ranking(loadAlone(file, table)))
     steppedClock(SLICE)
     const together = cases.map(({ file, table }) => ranking(loadModel(file, { backend: 'cpu', table })))
     expect(await Promise.all(together)).toEqual(alone)
   })
 
   it('reads the weights, the options and every row before the first yield', async () => {
-    const expected = await (await loadModel(bytes, { backend: 'cpu', table: tableOf(200) })).run('open the file')
+    const expected = await ranking(loadAlone(bytes, tableOf('changed', 200)))
     const channels = countChannels()
     steppedClock(SLICE)
     const file = bytes.slice()
-    const table = tableOf(200).map((row) => ({ ...row }))
+    const table = tableOf('changed', 200).map((row) => ({ ...row }))
     const requestAdapter = vi.fn(() => Promise.resolve(null))
     const options = { backend: 'webgpu' as const, table, gpu: { requestAdapter } }
     const cpu = loadModel(file, { backend: 'cpu', table })
@@ -166,7 +174,7 @@ describe('the sliced table encode', () => {
   it('names a bad late row before it encodes or yields', async () => {
     const channels = countChannels()
     steppedClock(SLICE)
-    const table = tableOf(500)
+    const table = tableOf('late', 500)
     table[498] = { id: 'row-3', text: 'x' }
     table[499] = { id: '', text: 'x' }
     const model = await loadModel(bytes, { backend: 'cpu', table })
@@ -186,7 +194,7 @@ describe('the sliced table encode', () => {
       openedBefore = channels.opened
       return Promise.resolve(null)
     }
-    const model = await loadModel(bytes, { backend: 'webgpu', table: tableOf(200), gpu: { requestAdapter } })
+    const model = await loadModel(bytes, { backend: 'webgpu', table: tableOf('adapter', 200), gpu: { requestAdapter } })
     expect(model.inspect().reason).toContain('RUN_BACKEND_UNAVAILABLE')
     expect(openedBefore).toBeGreaterThan(5)
     expect(openedBefore).toBe(channels.opened)
