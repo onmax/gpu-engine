@@ -26,6 +26,11 @@
 //   the output after the activation). It may store references to `x` and to its result, so nobody writes an
 //   activation after passing it on. The forward walk gives each op its own cache.
 //
+// - With `changed` (the CPU runtime between two similar runs, SPEC.md section 9) `out` already holds the previous run's
+//   output for the tokens outside it, each at its place in this run. The op computes the tokens a change in `x` at
+//   `changed` reaches, by the same loop, and widens `changed` to them. A pooled or retrieve head ignores it: it
+//   returns one row for the whole input.
+//
 // init(op, w, random)
 // - Writes initial values into this op's tensors only, drawing from the seeded `random` in a fixed order, so
 //   one seed gives the same weights everywhere.
@@ -60,6 +65,12 @@ export type OpCache = Map<string, Float32Array | Int32Array>
 /** `Int32Array` feature rows for `embed`, `Float32Array` activations for every other op. */
 export type OpInput = Float32Array | Int32Array
 
+/** The tokens from `from` up to `to`. Empty at the place where tokens were only removed. */
+export interface TokenSpan {
+  from: number
+  to: number
+}
+
 /** Shapes the WGSL template inlines as `const`. Only the token count arrives at run time. */
 export interface WgslIo {
   readonly maxTokens: number
@@ -77,7 +88,15 @@ export interface WgslPass {
 
 export interface ForwardOp<S extends OpSpec = OpSpec> {
   /** Runs `n` tokens. Fills `cache` for the backward pass when given, or writes into `out` when no cache is needed. */
-  forward(op: OpPlan<S>, w: Float32Array, x: OpInput, n: number, cache?: OpCache, out?: Float32Array): Float32Array
+  forward(
+    op: OpPlan<S>,
+    w: Float32Array,
+    x: OpInput,
+    n: number,
+    cache?: OpCache,
+    out?: Float32Array,
+    changed?: TokenSpan,
+  ): Float32Array
   wgsl(op: OpPlan<S>, io: WgslIo): readonly WgslPass[]
 }
 

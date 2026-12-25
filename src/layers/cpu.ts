@@ -8,7 +8,7 @@ import type { BiScanLayer, ConvLayer, DenseLayer, EmbedLayer } from '../types.ts
 // Reusable double-precision accumulator so embed inference avoids allocating a Float64Array per run.
 let embedSum = new Float64Array(32)
 
-export const embedForward: ForwardOp<EmbedLayer>['forward'] = (op, w, x, n, cache, out) => {
+export const embedForward: ForwardOp<EmbedLayer>['forward'] = (op, w, x, n, cache, out, changed) => {
   const { inWidth: slots, outWidth: size } = op
   const tableTensor = op.tensors[0]
   const biasTensor = op.tensors[1]
@@ -22,7 +22,9 @@ export const embedForward: ForwardOp<EmbedLayer>['forward'] = (op, w, x, n, cach
   const y = cache === undefined && out !== undefined && out.length >= needed ? out : new Float32Array(needed)
   if (embedSum.length < size) embedSum = new Float64Array(size)
   const sum = embedSum
-  for (let t = 0; t < n; t++) {
+  const from = changed === undefined ? 0 : changed.from
+  const to = changed === undefined ? n : changed.to
+  for (let t = from; t < to; t++) {
     for (let o = 0; o < size; o++) sum[o] = w[bias + o]!
     const xBase = t * slots
     for (let s = 0; s < slots; s++) {
@@ -38,7 +40,7 @@ export const embedForward: ForwardOp<EmbedLayer>['forward'] = (op, w, x, n, cach
   return y
 }
 
-export const convForward: ForwardOp<ConvLayer>['forward'] = (op, w, x, n, cache, out) => {
+export const convForward: ForwardOp<ConvLayer>['forward'] = (op, w, x, n, cache, out, changed) => {
   const width = op.inWidth
   const { taps } = op.spec
   const half = (taps - 1) >> 1
@@ -51,7 +53,14 @@ export const convForward: ForwardOp<ConvLayer>['forward'] = (op, w, x, n, cache,
   const bias = biasTensor.offset
   const needed = n * width
   const y = cache === undefined && out !== undefined && out.length >= needed ? out : new Float32Array(needed)
-  for (let t = 0; t < n; t++) {
+  if (changed !== undefined) {
+    // Every token whose window holds a changed token, or crosses the place where tokens were removed.
+    changed.from = Math.max(0, changed.from - half)
+    changed.to = Math.min(n, changed.to + half)
+  }
+  const from = changed === undefined ? 0 : changed.from
+  const to = changed === undefined ? n : changed.to
+  for (let t = from; t < to; t++) {
     const yBase = t * width
     const jStart = t < half ? half - t : 0
     const jEnd = t + taps - half > n ? n + half - t : taps
@@ -70,7 +79,7 @@ export const convForward: ForwardOp<ConvLayer>['forward'] = (op, w, x, n, cache,
   return y
 }
 
-export const biScanForward: ForwardOp<BiScanLayer>['forward'] = (op, w, x, n, cache, out) => {
+export const biScanForward: ForwardOp<BiScanLayer>['forward'] = (op, w, x, n, cache, out, changed) => {
   const { inWidth, outWidth } = op
   const size = op.spec.size
   if (op.tensors.length !== 8) throw new Error(`biScan op ${op.index} has ${op.tensors.length} tensors, expected 8`)
@@ -79,7 +88,15 @@ export const biScanForward: ForwardOp<BiScanLayer>['forward'] = (op, w, x, n, ca
   // gate and tanh keep the per-step values the backward pass needs, laid out like the output.
   const gate = cache === undefined ? undefined : new Float32Array(needed)
   const squashed = cache === undefined ? undefined : new Float32Array(needed)
+  const from = changed === undefined ? 0 : changed.from
+  const to = changed === undefined ? n : changed.to
+  let first = from
+  let end = to
   for (let direction = 0; direction < 2; direction++) {
+    // A direction starts at the first changed token it meets, from the state it had before it.
+    const start = direction === 0 ? from : n - to
+    const settled = direction === 0 ? to : n - from
+    const before = (direction === 0 ? from - 1 : to) * outWidth
     const tBase = direction * 4
     const gateWeightBase = op.tensors[tBase]!.offset
     const gateBiasBase = op.tensors[tBase + 1]!.offset
@@ -91,29 +108,47 @@ export const biScanForward: ForwardOp<BiScanLayer>['forward'] = (op, w, x, n, ca
       const candidateRow = candWeightBase + d * inWidth
       const gBias = w[gateBiasBase + d]!
       const cBias = w[candBiasBase + d]!
-      let state = 0
-      for (let step = 0; step < n; step++) {
-        const t = direction === 0 ? step : n - 1 - step
-        const xRow = t * inWidth
-        let zGate = gBias
-        let zCandidate = cBias
-        for (let i = 0; i < inWidth; i++) {
-          const value = x[xRow + i]!
-          zGate += w[gateRow + i]! * value
-          zCandidate += w[candidateRow + i]! * value
+      let state = start === 0 ? 0 : y[before + column + d]!
+      let step = start
+      // One stretch up to the end of the changed tokens, the whole input in an ordinary pass. Past it the inputs are the
+      // previous run's, so go one token at a time: once the state has the kept bits (0 and -0 differ), so has the rest.
+      for (let stop = settled; ; stop++) {
+        const last = (direction === 0 ? stop - 1 : n - stop) * outWidth + column + d
+        const kept = stop === settled ? undefined : y[last]
+        for (; step < stop; step++) {
+          const t = direction === 0 ? step : n - 1 - step
+          const xRow = t * inWidth
+          let zGate = gBias
+          let zCandidate = cBias
+          for (let i = 0; i < inWidth; i++) {
+            const value = x[xRow + i]!
+            zGate += w[gateRow + i]! * value
+            zCandidate += w[candidateRow + i]! * value
+          }
+          // Math.fround matches Float32Array store/readback bit for bit, so cached and uncached paths agree identically.
+          const g = Math.fround(1 / (1 + Math.exp(-zGate)))
+          const s = Math.fround(Math.tanh(zCandidate))
+          const k = t * outWidth + column + d
+          if (gate !== undefined && squashed !== undefined) {
+            gate[k] = g
+            squashed[k] = s
+          }
+          state = Math.fround(g * state + (1 - g) * s)
+          y[k] = state
         }
-        // Math.fround matches Float32Array store/readback bit for bit, so cached and uncached paths agree identically.
-        const g = Math.fround(1 / (1 + Math.exp(-zGate)))
-        const s = Math.fround(Math.tanh(zCandidate))
-        const k = t * outWidth + column + d
-        if (gate !== undefined && squashed !== undefined) {
-          gate[k] = g
-          squashed[k] = s
+        if (kept !== undefined && Object.is(state, kept)) {
+          step--
+          break
         }
-        state = Math.fround(g * state + (1 - g) * s)
-        y[k] = state
+        if (stop === n) break
       }
+      if (direction === 0) end = Math.max(end, step)
+      else first = Math.min(first, n - step)
     }
+  }
+  if (changed !== undefined) {
+    changed.from = first
+    changed.to = end
   }
   if (cache && gate !== undefined && squashed !== undefined) {
     cache.set('x', x)
@@ -124,7 +159,7 @@ export const biScanForward: ForwardOp<BiScanLayer>['forward'] = (op, w, x, n, ca
   return y
 }
 
-export const denseForward: ForwardOp<DenseLayer>['forward'] = (op, w, x, n, cache, out) => {
+export const denseForward: ForwardOp<DenseLayer>['forward'] = (op, w, x, n, cache, out, changed) => {
   const { inWidth, outWidth } = op
   const { activation } = op.spec
   const weightTensor = op.tensors[0]
@@ -140,7 +175,9 @@ export const denseForward: ForwardOp<DenseLayer>['forward'] = (op, w, x, n, cach
   const outLimit = outWidth - 3
   const stride2 = inWidth * 2
   const stride3 = inWidth * 3
-  for (let t = 0; t < n; t++) {
+  const from = changed === undefined ? 0 : changed.from
+  const to = changed === undefined ? n : changed.to
+  for (let t = from; t < to; t++) {
     const xRow = t * inWidth
     const yRow = t * outWidth
     let o = 0

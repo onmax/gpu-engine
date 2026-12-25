@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vite-plus/test'
 import { diagnostics, type DiagnosticCode } from '../../src/errors.ts'
-import type { HeadOutput, Head, Model, RunResult } from '../../src/index.ts'
+import type { HeadOutput, Head, Model, ModelDefinition, RunResult } from '../../src/index.ts'
 import { availability, loadModel } from '../../src/index.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { decode, dequantize, encode, toWeightsFile } from '../../src/kit/weights.ts'
@@ -655,6 +655,34 @@ describe('auto thresholds per adapter', () => {
     expect(model.inspect().reason).toContain('AUTO_WEBGPU_HARDWARE_MIN_MACS')
     expect((await model.run(textOf(from - 1)))[0]).toBeUndefined()
     expect(model.inspect()).toMatchObject({ backend: 'cpu', reason: expect.stringContaining('below') })
+  })
+
+  it('reuses the previous run on the CPU below the threshold, and overlapping runs keep their own logits', async () => {
+    const definition: ModelDefinition = {
+      ...middleModel,
+      net: [
+        { kind: 'embed', size: 64 },
+        { kind: 'dense', size: 1024, activation: 'tanh' },
+      ],
+      head: { kind: 'pooled', outputs: 3 },
+    }
+    const { bytes: file } = seededWeights(definition, 2)
+    const device = { ...sharedDevice().device, adapterInfo: apple }
+    const auto = await loadModel(file, { backend: 'auto', device })
+    expect(auto.inspect().backend).toBe('webgpu')
+    const inputs = [1, 1, 2, 30, 30].map((at) => ({
+      text: textOf(40),
+      flags: { on: Array.from({ length: 40 }, (_, index) => index <= at) },
+    }))
+    const tanh = vi.spyOn(Math, 'tanh')
+    const results = await Promise.all(inputs.map((input) => auto.run(input)))
+    // Two whole passes, token 2, tokens 3 to 30, and nothing.
+    expect(tanh).toHaveBeenCalledTimes((40 + 40 + 1 + 28) * 1024)
+    tanh.mockRestore()
+    expect(auto.inspect().backend).toBe('cpu')
+    for (const [index, input] of inputs.entries()) {
+      expect(results[index]).toEqual(await (await loadModel(file, { backend: 'cpu' })).run(input))
+    }
   })
 
   it.each([
