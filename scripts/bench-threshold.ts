@@ -245,8 +245,12 @@ const table = [
 ]
 
 const wins = rows.filter((row) => row.macs >= chosen).map((row) => row.cpuMs / row.webgpuMs)
+const headroom =
+  wins.length === 0
+    ? 'No measured cell reaches the threshold, so this table does not show how much slower a GPU could be and still break even there.'
+    : `${wins.length} ${wins.length === 1 ? 'cell is' : 'cells are'} at or above the threshold, and there WebGPU was ${Math.min(...wins).toFixed(1)} to ${Math.max(...wins).toFixed(1)} times faster than the CPU, so a GPU up to ${Math.min(...wins).toFixed(1)} times slower than this one next to the same CPU still breaks even there. That is arithmetic on this table, not a measurement of another GPU.`
 const context = hardware
-  ? `Measured on a hardware adapter, ${name}, on a shared machine under load from other jobs. Real browser: not run. ${wins.length} ${wins.length === 1 ? 'cell is' : 'cells are'} at or above the threshold, and there WebGPU was ${Math.min(...wins).toFixed(1)} to ${Math.max(...wins).toFixed(1)} times faster than the CPU, so a GPU up to ${Math.min(...wins).toFixed(1)} times slower than this one next to the same CPU still breaks even there. That is arithmetic on this table, not a measurement of another GPU.`
+  ? `Measured on a hardware adapter, ${name}, on a shared machine under load from other jobs. Real browser: not run. ${headroom}`
   : `Measured on a ${adapterKind} on a shared ${result.cores}-core machine under load from other jobs. Real GPU: not run. Real browser: not run.`
 
 const markdown = `# Auto threshold measurement
