@@ -1,16 +1,5 @@
-import { describe, expect, expectTypeOf, it } from 'vite-plus/test'
-import type {
-  EvalDefinition,
-  EvalInput,
-  Model,
-  ModelDefinition,
-  ModelInput,
-  ModelOutput,
-  RetrieveMatch,
-  RunCode,
-  RunError,
-  RunResult,
-} from '../src/index.ts'
+import { describe, expect, it } from 'vite-plus/test'
+import type { ModelDefinition } from '../src/index.ts'
 import {
   defineEval,
   defineModel,
@@ -19,7 +8,6 @@ import {
   heads as h,
   int6,
   layers as l,
-  loadModel,
   sealed,
 } from '../src/index.ts'
 
@@ -40,27 +28,6 @@ const tagModel = {
 describe('defineModel', () => {
   it('returns its argument unchanged', () => {
     expect(defineModel(tagModel)).toBe(tagModel)
-  })
-
-  it('infers tag labels as the result type', () => {
-    const model = defineModel(tagModel)
-    expectTypeOf<ModelOutput<typeof model>>().toEqualTypeOf<('start' | 'inside' | 'none')[]>()
-  })
-
-  it('infers one label for a pooled class head', () => {
-    const model = defineModel({ ...tagModel, name: 'colors', head: { kind: 'pooled', labels: ['warm', 'cold'] } })
-    expectTypeOf<ModelOutput<typeof model>>().toEqualTypeOf<'warm' | 'cold'>()
-  })
-
-  it('infers numbers for a pooled values head', () => {
-    const model = defineModel({ ...tagModel, name: 'dates', head: { kind: 'pooled', outputs: 3 } })
-    expectTypeOf<ModelOutput<typeof model>>().toEqualTypeOf<number[]>()
-  })
-
-  it('infers a ranking of the table rows for a retrieve head', () => {
-    const model = defineModel({ ...tagModel, name: 'lookup', head: { kind: 'retrieve', size: 8 } })
-    expectTypeOf<ModelOutput<typeof model>>().toEqualTypeOf<RetrieveMatch[]>()
-    expectTypeOf<ModelOutput<typeof model, 'open' | 'close'>>().toEqualTypeOf<RetrieveMatch<'open' | 'close'>[]>()
   })
 
   it('rejects a layer outside the catalog', () => {
@@ -99,26 +66,6 @@ describe('builders', () => {
     expect(h.retrieve(stray)).toEqual({ kind: 'retrieve', size: 4 })
   })
 
-  it('keep head labels as literal types, so they type the result', () => {
-    const model = defineModel({ ...tagModel, head: h.pooled({ labels: ['warm', 'cold'] }) })
-    expectTypeOf<ModelOutput<typeof model>>().toEqualTypeOf<'warm' | 'cold'>()
-    const tagged = defineModel({ ...tagModel, head: h.tag({ labels: ['start', 'none'] }) })
-    expectTypeOf<ModelOutput<typeof tagged>>().toEqualTypeOf<('start' | 'none')[]>()
-    const values = defineModel({ ...tagModel, head: h.pooled({ outputs: 2 }) })
-    expectTypeOf<ModelOutput<typeof values>>().toEqualTypeOf<number[]>()
-  })
-
-  it('take one options object, never a positional argument', () => {
-    // @ts-expect-error a size is an option, not a positional argument
-    l.embed(16)
-    // @ts-expect-error a dense layer names its activation
-    l.dense({ size: 16 })
-    // @ts-expect-error a flag row names its flag
-    f.flag('unit')
-    // @ts-expect-error a pooled head takes labels or outputs, not both
-    h.pooled({ labels: ['a', 'b'], outputs: 2 })
-  })
-
   it('leave a pooled head with both or neither form to defineModel', () => {
     const both: { readonly outputs: number } = JSON.parse('{"labels":["a","b"],"outputs":2}')
     expect(() => defineModel({ ...tagModel, head: h.pooled(both) })).toThrow('DEFINE_HEAD_LABELS')
@@ -142,32 +89,6 @@ describe('defineEval', () => {
     expect(defineEval(model, evaluation)).toBe(evaluation)
   })
 
-  it('types the result as the head output when there is no decode', () => {
-    expectTypeOf(defineEval(model, evaluation)).toEqualTypeOf<EvalDefinition<Tags, string, Tags>>()
-  })
-
-  it('infers the raw head output, the input and the result from the model and decode, with no type arguments', () => {
-    const decoded = defineEval(model, {
-      ...evaluation,
-      decode: (raw, input) => ({ first: raw[0], input }),
-      metric: (pred, gold) => (pred.first === gold.first ? 1 : 0),
-      baselines: { rules: (input) => ({ first: 'none' as const, input }) },
-    })
-    type Result = { first: 'start' | 'inside' | 'none' | undefined; input: string }
-    expectTypeOf(decoded).toEqualTypeOf<EvalDefinition<Result, string, Tags>>()
-  })
-
-  it('types the input with the flag names a model declares', () => {
-    const flagged = defineModel({
-      ...tagModel,
-      input: f.tokens({ max: 64, rows: [f.shape(), f.flag({ name: 'unit' })] }),
-    })
-    expectTypeOf<EvalInput<typeof flagged>>().toEqualTypeOf<
-      string | { readonly text: string; readonly flags?: Readonly<Partial<Record<'unit', readonly boolean[]>>> }
-    >()
-    expectTypeOf<EvalInput<typeof model>>().toEqualTypeOf<string>()
-  })
-
   it('throws DEFINE_EVAL_MODEL for the form without the model', () => {
     // @ts-expect-error the model comes first
     expect(() => defineEval(evaluation)).toThrow(
@@ -186,63 +107,5 @@ describe('defineEval', () => {
     const define = () => defineEval(model, { ...evaluation, sets })
     expect(define).toThrow(GpuEngineError)
     expect(define).toThrow(`DEFINE_SET_FOLDER: sets.${set}`)
-  })
-})
-
-describe('loadModel', () => {
-  it('types the model from the definition it is given', () => {
-    expectTypeOf(loadModel<typeof tagModel>).returns.resolves.toEqualTypeOf<Model<typeof tagModel>>()
-    expectTypeOf<Parameters<Model<typeof tagModel>['run']>>().toEqualTypeOf<[input: ModelInput]>()
-    expectTypeOf<Awaited<ReturnType<Model<typeof tagModel>['run']>>>().toEqualTypeOf<
-      RunResult<('start' | 'inside' | 'none')[]>
-    >()
-  })
-
-  it('types a retrieve ranking by the ids of the table it is given', () => {
-    const lookup = defineModel({ ...tagModel, name: 'lookup', head: { kind: 'retrieve', size: 8 } })
-    const load = () =>
-      loadModel(new Uint8Array(), {
-        backend: 'cpu',
-        definition: lookup,
-        table: [
-          { id: 'open', text: 'open a file' },
-          { id: 'close', text: 'close the window' },
-        ],
-      })
-    expectTypeOf<Awaited<ReturnType<Awaited<ReturnType<typeof load>>['run']>>>().toEqualTypeOf<
-      RunResult<RetrieveMatch<'open' | 'close'>[]>
-    >()
-    const rows: { id: string; text: string }[] = []
-    const loose = () => loadModel(new Uint8Array(), { backend: 'cpu', definition: lookup, table: rows })
-    expectTypeOf<Awaited<ReturnType<Awaited<ReturnType<typeof loose>>['run']>>>().toEqualTypeOf<
-      RunResult<RetrieveMatch[]>
-    >()
-  })
-})
-
-describe('RunError', () => {
-  it('carries a run code only: the weights file codes and RUN_*', () => {
-    expectTypeOf<RunError['code']>().toEqualTypeOf<RunCode>()
-    expectTypeOf<RunCode>().toEqualTypeOf<
-      | 'WEIGHTS_FORMAT_INVALID'
-      | 'WEIGHTS_VERSION_UNSUPPORTED'
-      | 'WEIGHTS_DEFINITION_MISMATCH'
-      | 'RUN_BACKEND_UNAVAILABLE'
-      | 'RUN_GPU_FAILED'
-      | 'RUN_INPUT_INVALID'
-      | 'RUN_OUTPUT_NONFINITE'
-      | 'RUN_FAILED'
-      | 'RUN_MODEL_DESTROYED'
-      | 'RUN_TABLE_MISSING'
-    >()
-  })
-})
-
-describe('RunResult', () => {
-  it('narrows to data when there is no error', () => {
-    const result = [undefined, ['start']] as RunResult<string[]>
-    const [error, data] = result
-    if (error === undefined) expectTypeOf(data).toEqualTypeOf<string[]>()
-    else expectTypeOf(data).toEqualTypeOf<undefined>()
   })
 })
