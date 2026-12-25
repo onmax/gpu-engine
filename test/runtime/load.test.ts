@@ -729,7 +729,7 @@ describe('auto thresholds per adapter', () => {
         { kind: 'embed', size: 64 },
         { kind: 'dense', size: 1024, activation: 'tanh' },
       ],
-      head: { kind: 'pooled', outputs: 3 },
+      head: { kind: 'tag', labels: ['a', 'b', 'c'] },
     }
     const { bytes: file } = seededWeights(definition, 2)
     const device = { ...sharedDevice().device, adapterInfo: apple }

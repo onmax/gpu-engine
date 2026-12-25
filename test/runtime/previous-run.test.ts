@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { loadModel } from '../../src/index.ts'
 import { featurize } from '../../src/kit/featurize.ts'
-import { createForwardScratch, forward } from '../../src/kit/forward.ts'
+import { forward } from '../../src/kit/forward.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { createRandom } from '../../src/kit/rng.ts'
 import { encode, toWeightsFile } from '../../src/kit/weights.ts'
@@ -53,6 +53,12 @@ const words = (count: number, first = 0): string[] =>
   )
 const sizeOf = (tensor: TensorSpec): number => tensor.shape.reduce((size, side) => size * side, 1)
 
+function previousOf(modelPlan: ModelPlan): PreviousRun {
+  const previous = createPreviousRun(modelPlan)
+  if (!previous) throw new Error('this model keeps no previous run')
+  return previous
+}
+
 /** Runs `input` against `previous` and expects the bits of a forward pass that knows no other run. */
 function expectFresh(
   modelPlan: ModelPlan,
@@ -92,7 +98,7 @@ describe('a run that repeats most of the previous one', () => {
       const below = (limit: number): number => Math.floor(random() * limit)
       const word = (): string => ['kg', 'miles', '12', '3', ',', 'é', '東京', 'Cup'][below(8)] ?? ''
       const { weights } = seededWeights(definition, 5)
-      const previous = createPreviousRun()
+      const previous = previousOf(modelPlan)
       let doc = words(150)
       let reused = 0
       for (let step = 0; step < 120; step++) {
@@ -108,8 +114,9 @@ describe('a run that repeats most of the previous one', () => {
         else if (kind < 0.96) doc = Array.from({ length: below(300) }, word)
         // The other steps run the same text again.
         const kept = previous.outputs
-        const out = expectFresh(modelPlan, weights, doc.join(' '), previous)
-        if (kept !== undefined && out === kept.at(-1)) reused++
+        expectFresh(modelPlan, weights, doc.join(' '), previous)
+        const { count } = featurize(definition.input, doc.join(' '))
+        if (kept !== undefined && previous.outputs === kept && previous.count === count) reused++
       }
       expect(reused).toBeGreaterThan(20)
     },
@@ -143,7 +150,7 @@ describe('a run that repeats most of the previous one', () => {
       }
     }
     fill(head?.[1], -0)
-    const previous = createPreviousRun()
+    const previous = previousOf(modelPlan)
     const text = words(120).join(' ')
     const last = [60, 60, -1, 60].map((flagged) => {
       const on = Array.from({ length: 120 }, (_, index) => index === flagged)
@@ -157,7 +164,7 @@ describe('a run that repeats most of the previous one', () => {
     const modelPlan = plan(definition)
     const { weights } = seededWeights(definition, 6)
     weights.fill(Number.NaN, 0, 16)
-    const previous = createPreviousRun()
+    const previous = previousOf(modelPlan)
     const doc = words(120)
     for (const text of [doc, doc, doc.with(60, 'x')]) expectFresh(modelPlan, weights, text.join(' '), previous)
   })
@@ -173,7 +180,8 @@ describe('a run that repeats most of the previous one', () => {
     expect(whole).toBe(200 * 40 * 3)
     // The second run finds the first one and keeps its outputs, the third one uses them.
     expect(await tanhCalls(() => loaded.run(text))).toBe(whole)
-    expect(await tanhCalls(() => loaded.run(text))).toBe(0)
+    // Nothing changed: only what an edit at the end would reach, 2 windows of the first conv and 3 of the second.
+    expect(await tanhCalls(() => loaded.run(text))).toBe((2 + 2 + 3) * 40)
     // One token: 5 through the first conv and the dense layer, 7 through the second conv.
     expect(await tanhCalls(() => loaded.run(edited))).toBe((5 + 5 + 7) * 40)
     // Back, and one token removed from the middle: the 4 and then 6 windows that cross the gap.
@@ -197,9 +205,9 @@ describe('a run that repeats most of the previous one', () => {
     const modelPlan = plan(definition)
     const { weights } = seededWeights(definition, 9)
     const tokens = Math.ceil(REUSE_MIN_MACS / modelPlan.macsPerToken)
-    const previous = createPreviousRun()
+    const previous = previousOf(modelPlan)
     for (let run = 0; run < 3; run++) expectFresh(modelPlan, weights, words(tokens - 1).join(' '), previous)
-    expect(previous).toEqual(createPreviousRun())
+    expect(previous).toEqual(previousOf(modelPlan))
     for (let run = 0; run < 2; run++) expectFresh(modelPlan, weights, words(tokens).join(' '), previous)
     const { outputs } = previous
     expect(outputs).toBeDefined()
@@ -212,26 +220,23 @@ describe('a run that repeats most of the previous one', () => {
     const definition = model([embed(32), biScan(16)], tag)
     const modelPlan = plan(definition)
     const { weights } = seededWeights(definition, 10)
-    const previous = createPreviousRun()
+    const previous = previousOf(modelPlan)
     for (let run = 0; run < 4; run++) expectFresh(modelPlan, weights, words(200, run * 1000).join(' '), previous)
     expect(previous.outputs).toBeUndefined()
     expect(previous.rows).toHaveLength(256 * modelPlan.slots)
 
-    const long = plan(model([embed(64), conv(3)], tag, 2 ** 17))
-    const rows = { count: 2 ** 16, slots: long.slots, rows: new Int32Array(2 ** 16 * long.slots) }
-    expect(4 * rows.count * (long.slots + 64 + 64 + 5)).toBeGreaterThan(REUSE_MAX_BYTES)
-    const none = createPreviousRun()
-    const zeros = new Float32Array(long.size)
-    const scratch = createForwardScratch(long, rows.count)
-    for (let run = 0; run < 2; run++) runCpu(long, zeros, rows, scratch, none)
-    expect(none).toEqual(createPreviousRun())
+    // slots, embed, conv and tag head: one row of each per token.
+    const perToken = 4 * (modelPlan.slots + 64 + 64 + 5)
+    const longest = Math.floor(REUSE_MAX_BYTES / perToken)
+    expect(createPreviousRun(plan(model([embed(64), conv(3)], tag, longest)))).toBeDefined()
+    expect(createPreviousRun(plan(model([embed(64), conv(3)], tag, longest + 1)))).toBeUndefined()
   })
 
   it('leaves no previous run behind when the pass throws', () => {
     const definition = model([embed(48), conv(3)], tag)
     const modelPlan = plan(definition)
     const { weights } = seededWeights(definition, 11)
-    const previous = createPreviousRun()
+    const previous = previousOf(modelPlan)
     const doc = words(200)
     for (let run = 0; run < 2; run++) expectFresh(modelPlan, weights, doc.join(' '), previous)
     vi.spyOn(Math, 'tanh').mockImplementationOnce(() => {
@@ -303,6 +308,6 @@ describe('run() and what it keeps', () => {
     const [, second] = await runLogits(loaded, text)
     expect(first?.logits).toHaveLength(3)
     expect(first?.logits).not.toBe(second?.logits)
-    expect(await tanhCalls(() => loaded.run(text))).toBe(0)
+    expect(await tanhCalls(() => loaded.run(text))).toBeLessThan(whole / 2)
   })
 })

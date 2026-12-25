@@ -401,7 +401,7 @@ async function load(weights: unknown, options: Partial<LoadOptions> | undefined)
       runner,
       rowsBuf: new Int32Array(modelPlan.maxTokens * modelPlan.slots),
       cpuScratch: createForwardScratch(modelPlan),
-      previous: createPreviousRun(),
+      previous: createPreviousRun(modelPlan),
       ...(table === undefined ? {} : { scoreBuf: new Float32Array(table.rows) }),
       ...(labelSet === undefined ? {} : { labelSet }),
       ...(table === undefined ? {} : { table }),

@@ -8,7 +8,15 @@ import type { OpPlan, PooledClassHead, PooledValuesHead, RetrieveHead, RetrieveM
 
 export type PooledHead = PooledClassHead | PooledValuesHead
 
-export const tagForward: HeadForwardOp<TagHead>['forward'] = (op, w, x, n, cache, out, changed) => {
+export const tagForward: HeadForwardOp<TagHead>['forward'] = (
+  op,
+  w,
+  x,
+  n,
+  cache,
+  out,
+  changed = { from: 0, to: n },
+) => {
   const { inWidth, outWidth } = op
   const weightTensor = op.tensors[0]
   const biasTensor = op.tensors[1]
@@ -20,9 +28,7 @@ export const tagForward: HeadForwardOp<TagHead>['forward'] = (op, w, x, n, cache
   const outLimit = outWidth - 3
   const stride2 = inWidth * 2
   const stride3 = inWidth * 3
-  const from = changed === undefined ? 0 : changed.from
-  const to = changed === undefined ? n : changed.to
-  for (let t = from; t < to; t++) {
+  for (let t = changed.from; t < changed.to; t++) {
     const xRow = t * inWidth
     const lRow = t * outWidth
     let l = 0

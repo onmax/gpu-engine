@@ -77,9 +77,6 @@ function field(value: unknown, key: string): unknown {
     : undefined
 }
 
-/** Whether an op returns one row for the whole input, not one per token. */
-export const isPerInput = ({ spec }: OpPlan): boolean => spec.kind === 'pooled' || spec.kind === 'retrieve'
-
 /** The `kind` of a spec the switch did not recognise, as text for the message. */
 export function kindOf(value: unknown): string {
   return String(field(value, 'kind'))

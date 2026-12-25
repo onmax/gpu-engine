@@ -3,7 +3,7 @@
 
 import { poolLinear, tagForward } from '../heads/cpu.ts'
 import { biScanForward, convForward, denseForward, embedForward } from '../layers/cpu.ts'
-import { isPerInput, kindOf } from './plan.ts'
+import { kindOf } from './plan.ts'
 import type { ForwardOp, ForwardRegistry, HeadForwardRegistry, OpCache, OpInput, TokenSpan } from './ops.ts'
 import type { BiScanLayer, ConvLayer, DenseLayer, EmbedLayer, ModelPlan, OpPlan, OpSpec, TagHead } from '../types.ts'
 
@@ -74,19 +74,19 @@ function opFor(ops: OpRegistry, spec: OpSpec): ForwardOp {
   }
 }
 
-/** Reusable ping-pong activation buffers for uncached CPU inference. */
+/** Reusable activation buffers for uncached CPU inference. */
 export interface ForwardScratch {
-  readonly a: Float32Array
-  readonly b: Float32Array
+  /** Op `i` writes into buffer `i % outputs.length`: two that take turns, or one per op, kept for the next run. */
+  readonly outputs: readonly Float32Array[]
+  /**
+   * With one buffer per op, the tokens whose feature rows changed since the run that filled them. The walk widens it to
+   * the tokens whose last output changed; outside it each buffer already holds this run's values.
+   */
+  readonly changed?: TokenSpan
 }
 
-/** The output of every op of one run, which the next run updates in place. */
-export interface KeptOutputs {
-  /** Per op, at least the values it returns for `n` tokens. Outside `changed` they are already this run's. */
-  readonly outputs: readonly Float32Array[]
-  /** The tokens whose feature rows changed. The walk widens it to the tokens whose last output changed. */
-  readonly changed: TokenSpan
-}
+/** Whether an op returns one row for the whole input, not one per token. */
+const isPerInput = ({ spec }: OpPlan): boolean => spec.kind === 'pooled' || spec.kind === 'retrieve'
 
 /** Allocates two activation buffers large enough for every op in `modelPlan` on inputs of at most `maxTokens` tokens. */
 export function createForwardScratch(modelPlan: ModelPlan, maxTokens = modelPlan.maxTokens): ForwardScratch {
@@ -94,15 +94,14 @@ export function createForwardScratch(modelPlan: ModelPlan, maxTokens = modelPlan
   for (const op of modelPlan.ops) {
     size = Math.max(size, isPerInput(op) ? op.outWidth : maxTokens * op.outWidth)
   }
-  return { a: new Float32Array(size), b: new Float32Array(size) }
+  return { outputs: [new Float32Array(size), new Float32Array(size)] }
 }
 
 /**
  * Walks the plan over `n` tokens of feature rows (`rows[t * plan.slots + s]`) and returns the logits: `n * outWidth`
  * values for a tag head, `outWidth` for a pooled or retrieve head. Fills `caches[i]` for op `i` when given.
- * When `scratch` is passed without `caches`, ops write into its ping-pong buffers and the caller reads the first
- * `expected` floats of the returned array. When `kept` is passed, without `caches` or `ops`, op `i` updates
- * `kept.outputs[i]` and the walk returns the last of them.
+ * When `scratch` is passed without `caches`, ops write into its buffers and the caller reads the first `expected` floats
+ * of the returned array.
  */
 export function forward(
   modelPlan: ModelPlan,
@@ -112,7 +111,6 @@ export function forward(
   caches?: OpCache[],
   ops?: OpRegistry,
   scratch?: ForwardScratch,
-  kept?: KeptOutputs,
 ): Float32Array {
   if (weights.length !== modelPlan.size) {
     throw new RangeError(`expected ${modelPlan.size} weights, got ${weights.length}`)
@@ -123,20 +121,18 @@ export function forward(
   if (rows.length < n * modelPlan.slots) {
     throw new RangeError(`expected ${n * modelPlan.slots} feature rows for ${n} tokens, got ${rows.length}`)
   }
-  const useScratch = scratch !== undefined && caches === undefined
-  const reuse = caches === undefined ? kept : undefined
+  const buffers = caches === undefined ? scratch : undefined
   let x: OpInput = rows
   let out: Float32Array | undefined
   const { ops: planOps } = modelPlan
   for (let i = 0; i < planOps.length; i++) {
     const op = planOps[i]!
     const cache = caches === undefined ? undefined : (caches[op.index] = new Map())
-    const target =
-      reuse === undefined ? (useScratch ? ((i & 1) === 0 ? scratch.a : scratch.b) : undefined) : reuse.outputs[i]
+    const target = buffers?.outputs[i % buffers.outputs.length]
     const run = ops === undefined ? builtinOpFor(op.spec) : opFor(ops, op.spec)
-    out = run.forward(op, weights, x, n, cache, target, reuse?.changed)
+    out = run.forward(op, weights, x, n, cache, target, buffers?.changed)
     const expected = isPerInput(op) ? op.outWidth : n * op.outWidth
-    if (target !== undefined ? out.length < expected : out.length !== expected) {
+    if (buffers ? out.length < expected : out.length !== expected) {
       throw new RangeError(`op ${op.index} (${op.spec.kind}) returned ${out.length} values, expected ${expected}`)
     }
     x = out
