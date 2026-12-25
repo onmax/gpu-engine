@@ -2,6 +2,8 @@
 // scope it pushed once. A fake device stands in for WebGPU, so this runs without an adapter;
 // test/gpu/program.test.ts runs the program on a real one.
 
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vite-plus/test'
 import { createProgram, MAX_RUNS_IN_FLIGHT, type Program, type ProgramOptions } from '../../src/runtime/program.ts'
 
@@ -197,6 +199,28 @@ describe('a program run', () => {
     expect(readbacks).toHaveLength(MAX_RUNS_IN_FLIGHT)
     await program.destroy()
     expect(buffers.every((buffer) => buffer.destroyed)).toBe(true)
+  })
+
+  it('keeps no logits of settled runs while an earlier run is still in flight', async () => {
+    setFlagsFromString('--expose-gc')
+    const collect: unknown = runInNewContext('gc')
+    if (typeof collect !== 'function') throw new Error('no gc')
+    const { program, maps } = await programOn({}, true)
+    const stalled = program.run(Float32Array.of(0), 1, 4)
+    const kept: WeakRef<Float32Array>[] = []
+    for (let k = 1; k <= 20; k++) {
+      const run = program.run(Float32Array.of(k), 1, 4)
+      maps[k]?.()
+      kept.push(new WeakRef(await run))
+    }
+    // A WeakRef holds its target until the end of the task that made it.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    collect()
+    // The loop's last run may still sit in this function's frame.
+    expect(kept.slice(0, -1).filter((logits) => logits.deref() !== undefined)).toHaveLength(0)
+    maps[0]?.()
+    await stalled
+    await program.destroy()
   })
 
   it('frees only the readback of a run that fails among others in flight, and refills the pool', async () => {

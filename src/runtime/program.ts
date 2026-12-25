@@ -242,18 +242,20 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
     }
   }
 
-  // Settles once every run called so far has settled; `destroy` frees the buffers then.
-  let settled: Promise<void> = Promise.resolve()
+  // One entry per run that has not settled, without its logits; `destroy` frees the buffers once all have.
+  const pending = new Set<Promise<void>>()
   let destroyed: Promise<void> | undefined
   return {
     run(data, n, outputLength) {
       if (destroyed !== undefined) return Promise.reject(new Error('the program was destroyed'))
       const result = runInTurn(data, n, outputLength)
-      settled = Promise.allSettled([settled, result]).then(() => undefined)
+      const forget = () => void pending.delete(settled)
+      const settled: Promise<void> = result.then(forget, forget)
+      pending.add(settled)
       return result
     },
     destroy() {
-      destroyed ??= settled.then(() => free())
+      destroyed ??= Promise.all(pending).then(() => free())
       return destroyed
     },
   }
