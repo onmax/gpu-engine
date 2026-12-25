@@ -3,7 +3,6 @@
 // this runs without an adapter; test/gpu/batch.test.ts compares batches with single runs on a real one.
 
 import { describe, expect, it } from 'vite-plus/test'
-import { MAX_BATCHES_IN_FLIGHT } from '../../src/runtime/batch.ts'
 import { createProgram, MAX_RUNS_IN_FLIGHT, type Program, type ProgramOptions } from '../../src/runtime/program.ts'
 
 interface FakeBuffer {
@@ -14,10 +13,6 @@ interface FakeBuffer {
 }
 
 interface Failures {
-  /** The batch pipelines do not compile. */
-  compile?: boolean
-  /** The device has no `createComputePipelineAsync`. */
-  missing?: boolean
   /** The first scope of each batch submit reports a validation error. */
   batchScope?: boolean
   /** Mapping a batch readback rejects. */
@@ -31,7 +26,7 @@ interface Failures {
 function fakeDevice(fail: Failures) {
   const buffers: FakeBuffer[] = []
   const submits: ('run' | 'batch')[] = []
-  const flying = { run: 0, batch: 0, most: { run: 0, batch: 0 } }
+  const flying = { now: 0, most: 0 }
   const labelled = (label: string) => buffers.find((buffer) => buffer.label === label && !buffer.destroyed)
   let scopes = 0
   let scopeError: string | undefined
@@ -42,10 +37,6 @@ function fakeDevice(fail: Failures) {
     createBindGroup: () => ({}),
     createShaderModule: () => ({ getCompilationInfo: () => Promise.resolve({ messages: [] }) }),
     createComputePipeline: () => ({}),
-    ...(fail.missing !== true && {
-      createComputePipelineAsync: () =>
-        fail.compile === true ? Promise.reject(new Error('bad')) : Promise.resolve({}),
-    }),
     pushErrorScope: () => {
       scopes += 1
     },
@@ -76,8 +67,8 @@ function fakeDevice(fail: Failures) {
         if (source === undefined || to.destroyed) throw new Error('the run uses a destroyed buffer')
         new Uint8Array(to.data).set(new Uint8Array(source.data, 0, size))
         submits.push(from)
-        flying[from] += 1
-        flying.most[from] = Math.max(flying.most[from], flying[from])
+        flying.now += 1
+        flying.most = Math.max(flying.most, flying.now)
         if (from === 'batch' && fail.batchScope === true) scopeError = 'bad batch'
         if (from === 'run' && new Float32Array(source.data)[0] === fail.input) scopeError = 'bad run'
       },
@@ -95,7 +86,6 @@ function fakeDevice(fail: Failures) {
       finish: () => ({}),
     }),
     createBuffer: ({ label, size }: { label: string; size: number }) => {
-      const kind = label === 'batch readback' ? 'batch' : 'run'
       const buffer = {
         label,
         size,
@@ -106,8 +96,9 @@ function fakeDevice(fail: Failures) {
         },
         mapAsync: async () => {
           await new Promise((resolve) => setImmediate(resolve))
-          flying[kind] -= 1
-          if (fail.lost === true || (kind === 'batch' && fail.batchMap === true)) throw new Error('map failed')
+          flying.now -= 1
+          if (fail.lost === true || (label === 'batch readback' && fail.batchMap === true))
+            throw new Error('map failed')
         },
         getMappedRange: (from: number, length: number) => buffer.data.slice(from, from + length),
         unmap: () => undefined,
@@ -120,22 +111,18 @@ function fakeDevice(fail: Failures) {
 }
 
 const MAX_TOKENS = 16
-const pass = {
-  label: 'copy',
-  code: '',
-  dispatch: () => [1, 1, 1] as const,
-  batch: { code: '', dispatch: () => [1, 1, 1] as const },
-}
+const pass = { label: 'copy', code: '', dispatch: () => [1, 1, 1] as const }
 
 /** A program on the fake device. `run(k)` puts `k` through and resolves to `k` when the output is its own input. */
-async function programOn(fail: Failures = {}, batch = true) {
+async function programOn(fail: Failures = {}) {
   const fake = fakeDevice(fail)
   const options: ProgramOptions = {
     weights: new Float32Array(4),
     ops: [[pass]],
     inputLength: MAX_TOKENS,
     scratchLength: MAX_TOKENS,
-    ...(batch && { batch: { inputWidth: 1, maxWidth: 1 } }),
+    maxOutputLength: MAX_TOKENS,
+    batch: { inputWidth: 1, maxWidth: 32 },
   }
   // The fake has only what the program calls, so it goes in past the GPUDevice type.
   const program: Program = await Reflect.apply(createProgram, undefined, [fake.device, options])
@@ -156,13 +143,6 @@ async function programOn(fail: Failures = {}, batch = true) {
 
 const upTo = (count: number) => Array.from({ length: count }, (_, k) => k)
 
-/** Overlaps two runs, whose batch passes then compile, and waits until they have. */
-async function warm(on: Awaited<ReturnType<typeof programOn>>) {
-  await on.burst(2)
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  on.submits.length = 0
-}
-
 describe('batches of overlapping runs', () => {
   it('makes nothing for batches while runs go one at a time', async () => {
     const on = await programOn()
@@ -174,7 +154,6 @@ describe('batches of overlapping runs', () => {
 
   it('starts the first run of a tick at once and puts the rest in one submit', async () => {
     const on = await programOn()
-    await warm(on)
     const runs = on.burst(100)
     expect(on.submits).toEqual(['run'])
     expect(await runs).toEqual(upTo(100))
@@ -189,17 +168,12 @@ describe('batches of overlapping runs', () => {
 
   it('holds a bounded number of buffers and submits through a burst of 10,000 runs', async () => {
     const on = await programOn()
-    await warm(on)
     expect(await on.burst(10_000)).toEqual(upTo(10_000))
-    expect(on.flying.most.batch).toBeLessThanOrEqual(MAX_BATCHES_IN_FLIGHT)
-    expect(on.flying.most.run).toBeLessThanOrEqual(MAX_RUNS_IN_FLIGHT)
-    expect(on.live().filter(({ label }) => label === 'batch readback').length).toBeLessThanOrEqual(
-      MAX_BATCHES_IN_FLIGHT,
-    )
+    expect(on.flying.most).toBeLessThanOrEqual(MAX_RUNS_IN_FLIGHT)
     const bytes = on.live().reduce((sum, { size }) => sum + size, 0)
     expect(await on.burst(10_000)).toEqual(upTo(10_000))
     expect(on.live().reduce((sum, { size }) => sum + size, 0)).toBe(bytes)
-    expect(bytes).toBeLessThan(1 << 20)
+    expect(bytes).toBeLessThan(3 << 20)
     await on.program.destroy()
     expect(on.live()).toEqual([])
   })
@@ -209,7 +183,6 @@ describe('batches of overlapping runs', () => {
     async (failure) => {
       const fail: Failures = {}
       const on = await programOn(fail)
-      await warm(on)
       expect(await on.burst(50)).toEqual(upTo(50))
       fail[failure] = true
       fail.input = 7
@@ -224,23 +197,9 @@ describe('batches of overlapping runs', () => {
     },
   )
 
-  it.each(['compile', 'missing'] as const)(
-    'runs one by one when the batch passes have failed (%s)',
-    async (failure) => {
-      const on = await programOn({ [failure]: true })
-      await warm(on)
-      expect(await on.burst(40)).toEqual(upTo(40))
-      expect(on.submits).toEqual(upTo(40).map(() => 'run'))
-      expect(on.openScopes()).toBe(0)
-      await on.program.destroy()
-      expect(on.live()).toEqual([])
-    },
-  )
-
   it('settles every run of a lost device', async () => {
     const fail: Failures = {}
     const on = await programOn(fail)
-    await warm(on)
     const runs = on.burst(3000)
     fail.lost = true
     expect(new Set(await runs)).toEqual(new Set(['map failed']))
@@ -252,7 +211,6 @@ describe('batches of overlapping runs', () => {
     for (const batchMap of [false, true]) {
       const fail: Failures = {}
       const on = await programOn(fail)
-      await warm(on)
       fail.batchMap = batchMap
       const runs = on.burst(3000)
       const destroying = on.program.destroy()
@@ -265,10 +223,9 @@ describe('batches of overlapping runs', () => {
 
   it('rejects a run that does not fit before it reaches a batch', async () => {
     const on = await programOn()
-    await warm(on)
     const runs = on.burst(20)
     await expect(on.program.run(new Float32Array(MAX_TOKENS + 1), 1, 1)).rejects.toThrow('the buffer holds 16')
-    await expect(on.program.run(new Float32Array(1), 1, MAX_TOKENS + 1)).rejects.toThrow('exceeds the scratch buffer')
+    await expect(on.program.run(new Float32Array(1), 1, MAX_TOKENS + 1)).rejects.toThrow('exceeds the readback buffer')
     expect(await runs).toEqual(upTo(20))
   })
 })

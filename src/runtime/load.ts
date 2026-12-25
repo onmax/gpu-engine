@@ -4,7 +4,7 @@
 // tail op with the row vectors after the weights.
 
 import { diagnostic, engineError, GpuEngineError, isRunCode } from '../load-errors.ts'
-import { pooledDecode, retrieveDecode, scoreRows, tagDecode } from '../heads/cpu.ts'
+import { pooledDecode, retrieveDecode, scoreRows, tableIds, tagDecode, topRows } from '../heads/cpu.ts'
 import { featurize } from '../kit/featurize.ts'
 import { createForwardScratch, type ForwardScratch } from '../kit/forward.ts'
 import { definitionHash, kindOf, plan as planOf } from '../kit/plan.ts'
@@ -449,6 +449,7 @@ function decodeHead(
   logits: Float32Array,
   count: number,
   ids: readonly string[] | undefined,
+  limit: number | undefined,
 ): HeadOutput<Head> {
   switch (head.kind) {
     case 'tag':
@@ -456,7 +457,7 @@ function decodeHead(
     case 'pooled':
       return pooledDecode(head, logits, count)
     case 'retrieve':
-      return retrieveDecode(head, logits, count, ids)
+      return limit === undefined ? retrieveDecode(head, logits, count, ids) : topRows(tableIds(ids), logits, limit)
     default:
       throw new Error(`no decode for head kind '${kindOf(head)}'`)
   }
@@ -472,25 +473,37 @@ function matchesHead(output: unknown, head: Head, labelSet: ReadonlySet<string> 
     }
     return true
   }
-  if (head.kind === 'retrieve') {
-    if (!Array.isArray(output)) return false
-    for (let i = 0; i < output.length; i++) {
-      const match: unknown = output[i]
-      if (
-        typeof match !== 'object' ||
-        match === null ||
-        !('id' in match) ||
-        typeof match.id !== 'string' ||
-        !('score' in match) ||
-        typeof match.score !== 'number'
-      ) {
-        return false
-      }
-    }
-    return true
-  }
+  // The decode has just made every entry, from the string ids `load` checked and the scores `run` found finite, so
+  // reading them all back only costs a pass over the table.
+  if (head.kind === 'retrieve') return Array.isArray(output)
   if (labelSet !== undefined) return typeof output === 'string' && labelSet.has(output)
   return Array.isArray(output) && output.every((value) => typeof value === 'number')
+}
+
+const invalidLimit = (message: string): RunResult<undefined> => [diagnostic('RUN_INPUT_INVALID', message), undefined]
+
+/**
+ * The `limit` of a run's second argument, `undefined` without one. A second argument that is not an object is the index
+ * of `inputs.map(model.run)`, which has always been ignored.
+ */
+function limitOf(options: unknown, head: Head): RunResult<number | undefined> {
+  let limit: unknown
+  let shown: string
+  try {
+    if (typeof options !== 'object' || options === null || !('limit' in options)) return [undefined, undefined]
+    ;({ limit } = options)
+    if (limit === undefined) return [undefined, undefined]
+    shown = typeof limit === 'number' ? String(limit) : describe(limit)
+  } catch {
+    // A getter or a proxy may throw anything, so what it threw is not read.
+    return invalidLimit('limit cannot be read, expected a positive integer')
+  }
+  if (head.kind !== 'retrieve')
+    return invalidLimit(`limit was passed to a ${head.kind} head, which has no ranking to limit`)
+  if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1) {
+    return invalidLimit(`limit is ${shown}, expected a positive integer`)
+  }
+  return [undefined, limit]
 }
 
 function firstNonFinite(values: Float32Array, length: number): number {
@@ -521,10 +534,13 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
   const isOutput = (output: HeadOutput<Head>): output is ModelOutput<D, Id> =>
     state.ok && matchesHead(output, state.plan.definition.head, state.labelSet)
   const model: Model<D, Id> = {
-    async run(input) {
+    // A rest parameter keeps `run.length` at 1, for code that reads the arity of a stored `run`.
+    async run(input: ModelInput, ...[runOptions]: readonly [options?: unknown]) {
       if (destroyed.has(model)) return [destroyedError(), undefined]
       if (!state.ok) return [state.error, undefined]
       const { head } = state.plan.definition
+      const [limitError, limit] = limitOf(runOptions, head)
+      if (limitError) return [limitError, undefined]
       let logits: Float32Array
       let count: number
       let logitsLength: number
@@ -558,7 +574,7 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
         ]
       }
       try {
-        const output = decodeHead(head, logits, count, state.table?.ids)
+        const output = decodeHead(head, logits, count, state.table?.ids, limit)
         if (isOutput(output)) return [undefined, output]
         return [diagnostic('RUN_FAILED', `the ${head.kind} head decoded to a value outside its labels`), undefined]
       } catch (caught) {

@@ -1,5 +1,4 @@
 import type { Activation, DenseLayer, OpPlan, TagHead } from '../types.ts'
-import { tokenwise } from './batch.ts'
 import type { WgslPass } from './ops.ts'
 
 const WORKGROUP = 64
@@ -59,5 +58,5 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     code,
     dispatch: (n) => [Math.ceil((n * outWidth) / WORKGROUP), 1, 1],
   }
-  return [tokenwise(pass)]
+  return [pass]
 }

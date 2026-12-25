@@ -139,29 +139,25 @@ export function closest(word: string, names: readonly string[]): string | null {
 
 const LETTERS_4 = /^\p{L}{4,}$/u
 
-/** `text` with each misspelt word of `WORDS` repaired, in the case it was typed in. Every token keeps its place. */
+/** One token's text, repaired when it is a misspelt word of `WORDS`, in the case it was typed in. */
+export function repair(raw: string): string {
+  if (raw.length < 4) return raw
+  const word = raw.toLowerCase()
+  const fixed = LETTERS_4.test(word) ? closest(word, WORDS) : null
+  if (fixed === null || fixed === word) return raw
+  if (raw === raw.toUpperCase()) return fixed.toUpperCase()
+  return raw.charAt(0) === word.charAt(0) ? fixed : fixed.charAt(0).toUpperCase() + fixed.slice(1)
+}
+
+/** `text` with each misspelt word of `WORDS` repaired. Every token keeps its place. */
 export function correct(text: string): string {
   let out = ''
   let end = 0
-  let changed = false
   for (const token of tokenize(text)) {
-    const raw = token.text
-    if (raw.length >= 4) {
-      const word = raw.toLowerCase()
-      const fixed = LETTERS_4.test(word) ? closest(word, WORDS) : null
-      if (fixed !== null && fixed !== word) {
-        if (!changed) {
-          out = text.slice(0, token.start)
-          changed = true
-        } else {
-          out += text.slice(end, token.start)
-        }
-        if (raw === raw.toUpperCase()) out += fixed.toUpperCase()
-        else if (raw.charAt(0) !== word.charAt(0)) out += fixed.charAt(0).toUpperCase() + fixed.slice(1)
-        else out += fixed
-        end = token.end
-      }
-    }
+    const fixed = repair(token.text)
+    if (fixed === token.text) continue
+    out += text.slice(end, token.start) + fixed
+    end = token.end
   }
-  return changed ? out + text.slice(end) : text
+  return end === 0 ? text : out + text.slice(end)
 }

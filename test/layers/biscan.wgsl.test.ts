@@ -20,7 +20,7 @@ describe('biScan WGSL dispatch', () => {
     const { op } = planOp({ kind: 'biScan', size }, 3)
     const passes = biScan.wgsl(op, { maxTokens: n, maxWidth: op.outWidth })
     expect(passes.map((pass) => pass.label)).toEqual(['biScan 0 project', 'biScan 0 scan'])
-    const [project, scan] = passes.map((pass) => pass.dispatch(n))
+    const [project, scan] = passes.map((pass) => pass.dispatch(n, 1))
     for (const dispatch of [project!, scan!]) {
       for (const count of dispatch) expect(count).toBeLessThanOrEqual(MAX_WORKGROUPS)
     }
@@ -34,7 +34,7 @@ describe('biScan WGSL dispatch', () => {
   it('projects nothing for an empty input', () => {
     const { op } = planOp({ kind: 'biScan', size: 10 }, 3)
     const [project] = biScan.wgsl(op, { maxTokens: 48, maxWidth: op.outWidth })
-    const [x, y, z] = project!.dispatch(0)
+    const [x, y, z] = project!.dispatch(0, 1)
     expect(x * y * z).toBe(0)
   })
 })

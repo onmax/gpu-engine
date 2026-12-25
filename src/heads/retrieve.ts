@@ -7,13 +7,12 @@
 // Decode ranks the rows by score, highest first, table order on a tie.
 
 import { evalError } from '../runtime-errors.ts'
-import { BATCH_PARAMS } from '../kit/batch.ts'
 import type { HeadForwardOp, WgslPass } from '../kit/ops.ts'
 import type { Gold, RetrieveHead, RetrieveMatch } from '../types.ts'
-import { poolLinear, rankRows, retrieveDecode, scoreRows, tableIds } from './cpu.ts'
+import { poolLinear, rankRows, retrieveDecode, scoreRows, tableIds, topRows } from './cpu.ts'
 import { poolLinearWgsl } from './pooled.ts'
 
-export { rankRows, retrieveDecode, scoreRows, tableIds }
+export { rankRows, retrieveDecode, scoreRows, tableIds, topRows }
 
 const WORKGROUP = 64
 
@@ -23,37 +22,33 @@ const WORKGROUP = 64
  * parameters, and writes `rows` scores.
  */
 export function scoreWgsl(size: number, rows: number, tableOffset: number): readonly WgslPass[] {
-  const module = (batch: boolean) => /* wgsl */ `
+  return [
+    {
+      label: 'retrieve score',
+      code: /* wgsl */ `
 const SIZE: u32 = ${size}u;
 const ROWS: u32 = ${rows}u;
 const TABLE: u32 = ${tableOffset}u;
 
 @group(0) @binding(0) var<storage, read> weights: array<f32>;
-${batch ? `${BATCH_PARAMS}\n@group(0) @binding(1) var<uniform> params: Params;\n` : ''}@group(0) @binding(2) var<storage, read> input: array<f32>;
+@group(0) @binding(2) var<storage, read> input: array<f32>;
 @group(0) @binding(3) var<storage, read_write> output: array<f32>;
 
 @compute @workgroup_size(${WORKGROUP})
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  let r = ${batch ? 'id.x % ROWS' : 'id.x'};
-  if (${batch ? 'id.x >= params.count * ROWS' : 'r >= ROWS'}) {
+  let r = id.x;
+  if (r >= ROWS) {
     return;
   }
+  let query = id.y * SIZE;
   var sum = 0.0;
   for (var i = 0u; i < SIZE; i++) {
-    sum += input[${batch ? 'id.x / ROWS * SIZE + i' : 'i'}] * weights[TABLE + r * SIZE + i];
+    sum += input[query + i] * weights[TABLE + r * SIZE + i];
   }
-  output[${batch ? 'id.x' : 'r'}] = sum;
+  output[id.y * ROWS + r] = sum;
 }
-`
-  return [
-    {
-      label: 'retrieve score',
-      code: module(false),
-      dispatch: () => [Math.ceil(rows / WORKGROUP), 1, 1],
-      batch: {
-        code: module(true),
-        dispatch: (_n, count) => [Math.ceil((count * rows) / WORKGROUP), 1, 1],
-      },
+`,
+      dispatch: (_n, count) => [Math.ceil(rows / WORKGROUP), count, 1],
     },
   ]
 }

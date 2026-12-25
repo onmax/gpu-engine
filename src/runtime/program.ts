@@ -5,7 +5,7 @@
 // so importing this module works where `GPUBufferUsage` does not exist.
 
 import type { WgslPass } from '../kit/ops.ts'
-import { createBatcher, MAX_BATCHES_IN_FLIGHT, type Batcher, type BatchOptions, type Run } from './batch.ts'
+import { createBatcher, type Batcher, type BatchOptions, type Run } from './batch.ts'
 import { scopedGpuWork } from './gpu-work.ts'
 
 const MAP_READ = 0x0001
@@ -17,7 +17,7 @@ const MAP_MODE_READ = 0x0001
 const SHADER_STAGE_COMPUTE = 0x4
 
 /**
- * Runs submitted and not yet read back, per program. Each holds one readback buffer of `scratchLength` floats, which
+ * Runs submitted and not yet read back, per program. Each holds one readback buffer of `maxOutputLength` floats, which
  * the program keeps for later runs, so this also bounds the memory overlapping runs add. 16 is where throughput
  * levels off: 32 and 64 were no faster on apple metal-3 (Apple M4, Node; real browser: not run).
  */
@@ -35,7 +35,9 @@ export interface ProgramOptions {
   readonly inputLength: number
   /** Floats each scratch buffer and the temp buffer hold: `maxTokens * maxWidth`. */
   readonly scratchLength: number
-  /** Lets overlapping runs share a submit, once every pass has a batch form. Absent, each run has its own. */
+  /** The most floats one run reads back, at most `scratchLength`: the length of each readback buffer. */
+  readonly maxOutputLength: number
+  /** Lets overlapping runs share a submit. Absent, each run has its own. */
   readonly batch?: BatchOptions
 }
 
@@ -58,41 +60,65 @@ function byteSize(elements: number): number {
 }
 
 /**
- * Creates the pass's pipeline inside a validation scope that is popped before anything is awaited, so code sharing
- * the device keeps its own scopes. `check` rejects with the pass label on a WGSL error or a validation error.
+ * Starts compiling the pass's pipeline off the event loop. The shader module is created inside a validation scope
+ * that is popped before anything is awaited, so code sharing the device keeps its own scopes; the pipeline reports to
+ * its own promise, or to that scope on a device without `createComputePipelineAsync`, which compiles it at the call.
+ * Rejects with the pass label on a WGSL error or a pipeline error.
  */
-function build(
-  device: GPUDevice,
-  layout: GPUPipelineLayout,
-  pass: WgslPass,
-): { readonly pipeline: GPUComputePipeline; readonly check: Promise<void> } {
+function build(device: GPUDevice, layout: GPUPipelineLayout, pass: WgslPass): Promise<GPUComputePipeline> {
   device.pushErrorScope('validation')
   let module: GPUShaderModule
-  let pipeline: GPUComputePipeline
+  let compiling: Promise<GPUComputePipeline>
   try {
     module = device.createShaderModule({ label: pass.label, code: pass.code })
-    pipeline = device.createComputePipeline({ label: pass.label, layout, compute: { module, entryPoint: 'main' } })
+    const descriptor = { label: pass.label, layout, compute: { module, entryPoint: 'main' } }
+    const host: Partial<Pick<GPUDevice, 'createComputePipelineAsync'>> = device
+    compiling =
+      host.createComputePipelineAsync?.(descriptor) ?? Promise.resolve(device.createComputePipeline(descriptor))
   } catch (error) {
     device.popErrorScope().catch(() => undefined)
     throw error
   }
   const scoped = device.popErrorScope()
   const settle = async () => {
-    const [info, error] = await Promise.all([module.getCompilationInfo(), scoped])
+    // Every promise is awaited here, so a pipeline that fails next to a WGSL error is not an unhandled rejection.
+    const [[pipeline], info, error] = await Promise.all([
+      Promise.allSettled([compiling]),
+      module.getCompilationInfo(),
+      scoped,
+    ])
     const errors = info.messages.filter((message) => message.type === 'error')
     if (errors.length > 0) {
       const text = errors.map((message) => `${message.lineNum}:${message.linePos} ${message.message}`).join('; ')
       throw new Error(`WGSL compile failed in '${pass.label}': ${text}`)
     }
     if (error) throw new Error(`pipeline '${pass.label}' failed validation: ${error.message}`)
+    if (pipeline.status === 'rejected') {
+      // A GPUPipelineError names its kind, `validation` or `internal`, in `reason`.
+      const cause: unknown = pipeline.reason
+      const kind = cause instanceof Error && 'reason' in cause ? ` ${String(cause.reason)}` : ''
+      const message = cause instanceof Error ? cause.message : String(cause)
+      throw new Error(`pipeline '${pass.label}' failed${kind}: ${message}`)
+    }
+    return pipeline.value
   }
-  return { pipeline, check: settle() }
+  return settle()
 }
 
-/** Compiles every pass against the fixed bindings of src/kit/ops.ts. Rejects with the pass label on a WGSL error. */
-export async function createProgram(device: GPUDevice, options: ProgramOptions): Promise<Program> {
-  const { weights, ops, inputLength, scratchLength } = options
+/**
+ * Compiles every pass against the fixed bindings of src/kit/ops.ts. Rejects with the pass label on a WGSL error, and
+ * with the reason of `stopped` as soon as that rejects, without waiting for the compiles.
+ */
+export async function createProgram(
+  device: GPUDevice,
+  options: ProgramOptions,
+  stopped?: Promise<never>,
+): Promise<Program> {
+  const { weights, ops, inputLength, scratchLength, maxOutputLength } = options
   if (ops.length === 0) throw new Error('a program needs at least one op')
+  if (maxOutputLength > scratchLength) {
+    throw new Error(`output of ${maxOutputLength} floats exceeds the scratch buffer of ${scratchLength}`)
+  }
 
   const bindingTypes: readonly GPUBufferBindingType[] = [
     'read-only-storage',
@@ -103,7 +129,12 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
   ]
   const bindGroupLayout = device.createBindGroupLayout({
     label: 'gpu-engine bindings',
-    entries: bindingTypes.map((type, binding) => ({ binding, visibility: SHADER_STAGE_COMPUTE, buffer: { type } })),
+    // Params, input and output have dynamic offsets, for the batches that share the pipelines. A run alone passes zeros.
+    entries: bindingTypes.map((type, binding) => ({
+      binding,
+      visibility: SHADER_STAGE_COMPUTE,
+      buffer: { type, hasDynamicOffset: binding >= 1 && binding <= 3 },
+    })),
   })
   const layout = device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] })
 
@@ -115,11 +146,11 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
   const scratchA = buffer('scratch a', scratchLength, STORAGE | COPY_SRC)
   const scratchB = buffer('scratch b', scratchLength, STORAGE | COPY_SRC)
   const temp = buffer('temp', scratchLength, STORAGE)
-  const paramsData = new Uint32Array(1)
+  const paramsData = new Uint32Array(2)
   // Readback buffers no run is using. A run takes one or creates it, and gives it back once it is unmapped.
   const idle: GPUBuffer[] = []
   const all = [weightBuffer, params, input, scratchA, scratchB, temp]
-  const batcher = options.batch === undefined ? undefined : createBatcher(device, weightBuffer, ops, options.batch)
+  let batcher: Batcher | undefined
   const free = () => {
     for (const item of [...idle, ...all]) item.destroy()
     batcher?.free()
@@ -129,10 +160,13 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
 
   // Op k writes scratch a when k is even and scratch b when odd, and reads what op k - 1 wrote (op 0 reads input).
   const outputOf = (k: number) => (k % 2 === 0 ? scratchA : scratchB)
-  const steps: { readonly pass: WgslPass; readonly pipeline: GPUComputePipeline; readonly bindGroup: GPUBindGroup }[] =
-    []
-  // Every pipeline is created before the first await, so every scope is pushed and popped in this synchronous part.
-  const checks: Promise<void>[] = []
+  // Every compile starts before the first await, so every scope is pushed and popped in this synchronous part.
+  const compiles: Promise<{
+    readonly op: number
+    readonly pass: WgslPass
+    readonly pipeline: GPUComputePipeline
+    readonly bindGroup: GPUBindGroup
+  }>[] = []
   try {
     for (const [k, passes] of ops.entries()) {
       const bindGroup = device.createBindGroup({
@@ -144,23 +178,30 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
         })),
       })
       for (const pass of passes) {
-        const { pipeline, check } = build(device, layout, pass)
-        checks.push(check)
-        steps.push({ pass, pipeline, bindGroup })
+        compiles.push(build(device, layout, pass).then((pipeline) => ({ op: k, pass, pipeline, bindGroup })))
       }
     }
   } catch (error) {
-    void Promise.allSettled(checks)
+    void Promise.allSettled(compiles)
     free()
     throw error
   }
-  // The first failing pass in plan order reports, whichever check settles first.
-  const failed = (await Promise.allSettled(checks)).find((result) => result.status === 'rejected')
+  // The first failing pass in plan order reports, whichever compile settles first.
+  const allCompiles = Promise.allSettled(compiles)
+  const compiled = await (stopped === undefined ? allCompiles : Promise.race([allCompiles, stopped])).catch(
+    (error: unknown) => {
+      free()
+      throw error
+    },
+  )
+  const failed = compiled.find((result) => result.status === 'rejected')
   if (failed !== undefined) {
     free()
     throw failed.reason
   }
+  const steps = compiled.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
   const output = outputOf(ops.length - 1)
+  if (options.batch !== undefined) batcher = createBatcher(device, bindGroupLayout, weightBuffer, steps, options.batch)
 
   /**
    * Submits one run and reads it back. Everything up to the first await is synchronous, so overlapping runs never
@@ -173,25 +214,26 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
     let submitted = false
     try {
       const { work, error } = scopedGpuWork(device, () => {
-        paramsData[0] = n
+        paramsData.fill(n)
         device.queue.writeBuffer(params, 0, paramsData)
         if (data.length > 0) device.queue.writeBuffer(input, 0, data.buffer, data.byteOffset, data.byteLength)
-        const target = idle.pop() ?? buffer('readback', scratchLength, MAP_READ | COPY_DST)
+        const target = idle.pop() ?? buffer('readback', maxOutputLength, MAP_READ | COPY_DST)
         readback = target
         const encoder = device.createCommandEncoder()
         const compute = encoder.beginComputePass()
         for (const step of steps) {
-          const [x, y, z] = step.pass.dispatch(n)
+          const [x, y, z] = step.pass.dispatch(n, 1)
           if (x * y * z === 0) continue
           compute.setPipeline(step.pipeline)
-          compute.setBindGroup(0, step.bindGroup)
+          compute.setBindGroup(0, step.bindGroup, [0, 0, 0])
           compute.dispatchWorkgroups(x, y, z)
         }
         compute.end()
         if (outputLength > 0) encoder.copyBufferToBuffer(output, 0, target, 0, outputLength * 4)
         device.queue.submit([encoder.finish()])
         submitted = true
-        return target.mapAsync(MAP_MODE_READ).then(() => target)
+        // Maps this run's floats only: a browser may copy the whole mapped range between processes.
+        return target.mapAsync(MAP_MODE_READ, 0, outputLength * 4).then(() => target)
       })
       const scopeError = await error
       if (submitted && scopeError) throw new Error(`run failed ${scopeError}`)
@@ -232,16 +274,15 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
     }
     inFlight -= 1
     batchesInFlight -= 1
-    if (batch.state === 'off' && batchesInFlight === 0) batch.free()
+    if (batch.off && batchesInFlight === 0) batch.free()
     startWaiting()
   }
 
-  /** Fills the free places from the runs that wait: one run each, or one batch each once the batch passes are ready. */
+  /** Fills the free places from the runs that wait, each with as many runs as fit in a batch. */
   function startWaiting(): void {
     while (waiting.length > 0 && inFlight < MAX_RUNS_IN_FLIGHT) {
-      const count = batcher?.state === 'ready' ? batcher.fit(waiting) : 1
+      const count = batcher?.fit(waiting) ?? 1
       if (batcher !== undefined && count > 1) {
-        if (batchesInFlight === MAX_BATCHES_IN_FLIGHT) return
         void startBatch(batcher, waiting.splice(0, count))
       } else {
         const run = waiting.shift()
@@ -254,10 +295,9 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
   let gathering = false
   function enqueue(run: Run): void {
     waiting.push(run)
-    if (gathering && batcher?.state === 'ready') return
-    if (batcher?.state === 'idle' && inFlight > 0) void batcher.compile()
+    if (gathering) return
     startWaiting()
-    if (batcher?.state !== 'ready' || gathering) return
+    if (batcher === undefined || batcher.off) return
     gathering = true
     queueMicrotask(() => {
       gathering = false
@@ -274,10 +314,9 @@ export async function createProgram(device: GPUDevice, options: ProgramOptions):
       if (data.length > inputLength) {
         return Promise.reject(new Error(`input has ${data.length} elements, the buffer holds ${inputLength}`))
       }
-      if (outputLength > scratchLength) {
-        return Promise.reject(
-          new Error(`output of ${outputLength} floats exceeds the scratch buffer of ${scratchLength}`),
-        )
+      if (outputLength > maxOutputLength) {
+        const message = `output of ${outputLength} floats exceeds the readback buffer of ${maxOutputLength}`
+        return Promise.reject(new Error(message))
       }
       const result = new Promise<Float32Array>((resolve, reject) => {
         enqueue({ input: data, n, outputLength, resolve, reject })

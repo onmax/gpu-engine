@@ -61,6 +61,7 @@ async function open(): Promise<GpuRig | undefined> {
         ops: [passes],
         inputLength,
         scratchLength: maxTokens * maxWidth,
+        maxOutputLength: maxTokens * op.outWidth,
       })
       try {
         return await program.run(input, n, n * op.outWidth)

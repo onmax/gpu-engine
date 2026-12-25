@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { diagnostic } from '../errors.ts'
 import type { Diagnostic, Project } from '../types.ts'
-import { tableRowText } from './build.ts'
+import { missingTableRows } from './build.ts'
 import { parseTable } from './dataset.ts'
 import { brotliSize } from './gate.ts'
 import { readDataBytes } from './io.ts'
@@ -132,7 +132,7 @@ async function tableFindings(project: Project, packed: readonly string[]): Promi
     )
   }
   const { rows } = parseTable(new TextDecoder().decode(bytes))
-  const missing = rows.filter((row) => !packed.some((text) => text.includes(tableRowText(row))))
+  const missing = missingTableRows(rows, packed)
   if (missing.length > 0) {
     findings.push(
       diagnostic(

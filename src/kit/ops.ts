@@ -39,23 +39,22 @@
 //
 // wgsl(op, io) -> WgslPass[]
 // - One or more passes run in order, each a complete WGSL module with entry `main`. Widths, taps, tensor
-//   offsets and `io.maxTokens` are inlined as `const`; only the token count arrives, in the uniform.
+//   offsets and `io.maxTokens` are inlined as `const`; only the token counts arrive, in the uniform.
+// - One dispatch covers `count` runs of `length` tokens each, laid out back to back, `n = count * length` tokens in all.
+//   A run alone is a count of 1 through the same module, so it gets the values it gets among others. A pass that works
+//   per run dispatches `count` workgroups in y: `id.y` is the run, 0 for a run alone. An invocation must not read a
+//   token of another run. An op that writes one row per run (a pooled head) writes row `b` for run `b`.
 // - Fixed bindings, all in group 0 (src/runtime/program.ts creates the one explicit layout):
 //   0 `var<storage, read> weights: array<f32>`, the same dequantized array the CPU uses;
-//   1 `var<uniform> params: Params` with `struct Params { n: u32 }`;
+//   1 `var<uniform> params: Params` with `struct Params { n: u32, length: u32 }`, or its first fields;
 //   2 `var<storage, read> input: array<i32>` (embed rows) or `array<f32>` (activations);
 //   3 `var<storage, read_write> output: array<f32>`;
-//   4 `var<storage, read_write> temp: array<f32>`, `io.maxTokens * io.maxWidth` floats, for an op with more
-//     than one pass: a pass may write it and a later pass of the same op read it. Its contents do not survive
-//     the op.
+//   4 `var<storage, read_write> temp: array<f32>`, `io.maxTokens * io.maxWidth` floats for one run and
+//     `2 * io.maxWidth` per token for more, for an op with more than one pass: a pass may write it and a later pass
+//     of the same op read it. Its contents do not survive the op.
 //   A module declares only the bindings it uses.
-// - `dispatch(n)` returns workgroup counts; invocations past the end return early. Softmax, argmax and decode
+// - `dispatch(n, count)` returns workgroup counts; invocations past the end return early. Softmax, argmax and decode
 //   stay on the CPU.
-// - `batch` is a pass's optional second form, for `count` runs of one length in one dispatch (src/kit/batch.ts). Its
-//   uniform is `struct Params { n: u32, count: u32, length: u32 }`: `n` tokens in all, `length` in each run. Run `b`
-//   owns tokens `b * length` to `(b + 1) * length - 1` of the input and output, and an op that writes one row per run
-//   (a pooled head) writes row `b`. `temp` holds `2 * maxWidth` floats per token. A pass whose invocations read one
-//   token each is its own batch form (`tokenwise`); any other must not read a token of another run.
 
 import type { Gold, Head, HeadOutput, Layer, OpPlan, OpSpec, Random } from '../types.ts'
 
@@ -76,19 +75,7 @@ export interface WgslIo {
 export interface WgslPass {
   readonly label: string
   readonly code: string
-  /** Workgroup counts for `n` tokens. */
-  dispatch(n: number): readonly [x: number, y: number, z: number]
-  /**
-   * The same pass over `count` runs of `n` tokens each in one dispatch, with the values of each run bitwise equal to
-   * the run alone. A model batches overlapping runs only when every pass of every op has it.
-   */
-  readonly batch?: WgslBatch
-}
-
-/** A module like `WgslPass.code`, whose uniform and data layout are the batch ones above. */
-export interface WgslBatch {
-  readonly code: string
-  /** Workgroup counts for `count` runs of `n` tokens each. */
+  /** Workgroup counts for `n` tokens in all, of `count` runs. */
   dispatch(n: number, count: number): readonly [x: number, y: number, z: number]
 }
 

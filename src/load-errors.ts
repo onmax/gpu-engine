@@ -55,8 +55,8 @@ export const loadDiagnostics = {
     fix: "Retry with `backend: 'cpu'`, and run `gpu-engine parity` to check the WGSL output.",
   },
   RUN_INPUT_INVALID: {
-    why: 'The input is not a string or a `{ text, flags }` object, or a flag list does not have one entry per token.',
-    fix: 'Pass a string, or `{ text, flags }` where each flag array has one boolean per token of `text`.',
+    why: 'The input is not a string or a `{ text, flags }` object, a flag list does not have one entry per token, or `limit` is not a positive integer or was passed to a model without a `retrieve` head.',
+    fix: 'Pass a string, or `{ text, flags }` where each flag array has one boolean per token of `text`. Pass `limit` as a positive integer, and only to a `retrieve` model.',
   },
   RUN_OUTPUT_NONFINITE: {
     why: 'The model produced a logit or a score that is not a finite number, so decoding it would give a label chosen by accident or `Infinity`.',

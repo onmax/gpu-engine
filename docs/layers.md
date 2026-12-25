@@ -24,8 +24,7 @@ Every layer and head follows the same contract:
 - All parameters are one `Float32Array`, each op's tensors in the order of [SPEC.md section 5, Tensors](../SPEC.md#tensors). A matrix of shape `[rows, cols]` is row-major.
 - The CPU forward pass sums in doubles and rounds each stored value to float32 once, so the trainer and the CPU runtime agree bitwise. The WGSL passes compute in float32 on the same dequantized weights. Each entry below gives the tolerance measured for that operation.
 - The backward pass is written by hand. It adds its gradients, never writes the weights, and is checked against central differences.
-- Each WGSL pass is a complete module with entry `main`, and widths, offsets and the token limit are inlined as constants. Its bindings are fixed, all in group 0, and a module declares only the ones it uses: 0 `weights: array<f32>` (read), 1 the uniform `params` with the token count `n: u32`, 2 `input: array<i32>` for `embed` rows or `array<f32>` for activations (read), 3 `output: array<f32>` (read-write), 4 `temp: array<f32>` (read-write), scratch that a later pass of the same op may read and that does not outlive the op.
-- Each pass also has a batch form, for overlapping runs of one length in one dispatch: the same arithmetic, with the uniform `n: u32, count: u32, length: u32` (all tokens, runs, tokens per run) and each run after the one before in every binding. Its values are bitwise those of the run alone.
+- Each WGSL pass is a complete module with entry `main`, and widths, offsets and the token limit are inlined as constants. Its bindings are fixed, all in group 0, and a module declares only the ones it uses: 0 `weights: array<f32>` (read), 1 the uniform `params` with the token count `n: u32`, then the `length` of each run (`n` for a run alone; overlapping runs of one length may share a dispatch, and `n` then counts the tokens of all), 2 `input: array<i32>` for `embed` rows or `array<f32>` for activations (read), 3 `output: array<f32>` (read-write), 4 `temp: array<f32>` (read-write), scratch that a later pass of the same op may read and that does not outlive the op. Workgroup counts below are for one run.
 - Argmax and decode stay on the CPU.
 
 ## embed
@@ -227,7 +226,7 @@ head: heads.retrieve({ size: 16 })
 // app:  loadModel(weights, { backend: 'auto', table: [{ id: 'dark-mode', text: 'toggle dark mode' }] })
 ```
 
-What it does: scores the input against every row of a table of `{ id, text }` rows and ranks them. There is one tower, used twice: the `net`, then the head's op, which is the `pooled` pool and linear step with `out = size`, turns any text into a vector of `size` floats. The table's rows go through the same tower once, at load, and each input's score against row `r` is the dot product of the two vectors. `run` returns one `{ id, score }` per row, the highest score first (table order on a tie); the table's ids type `id`.
+What it does: scores the input against every row of a table of `{ id, text }` rows and ranks them. There is one tower, used twice: the `net`, then the head's op, which is the `pooled` pool and linear step with `out = size`, turns any text into a vector of `size` floats. The table's rows go through the same tower once, at load, and each input's score against row `r` is the dot product of the two vectors. `run` returns one `{ id, score }` per row, the highest score first (table order on a tie); the table's ids type `id`. `run(input, { limit: 10 })` returns only the first 10 of them.
 
 Training: gold is the array of ids of the rows that answer the input. Each example is compared with its gold rows and `negatives` other rows drawn from the seed's stream, with softmax cross-entropy over those candidates' scores, every gold row counted as right. The score step's backward pass sends gradient to the input's side and to every candidate row's side, and both walk back through the same weights, so the tower learns from both. A step costs one tower pass per candidate, `2 + negatives` for one gold row.
 
@@ -246,7 +245,7 @@ Initial values: weights uniform in `±sqrt(6 / (2 * in + size))` (Glorot); biase
 When it helps:
 
 - When the answer is one of a known list that changes more often than the model: commands, help articles, settings. The list is data, not labels, so a row can be added or reworded without retraining, and a row the model never trained on still gets a score.
-- When the list is long or its rows share words: the scores rank every row, so the decode step can show the top few.
+- When the list is long or its rows share words: the scores rank every row, so the decode step can show the top few; pass `limit` to `run` when the table is large.
 
 When it does not:
 

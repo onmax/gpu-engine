@@ -7,7 +7,6 @@
 // `n * out`. Decode is the argmax label (first on a tie) or the logits as numbers.
 // The `retrieve` head runs the same pool and linear step (`poolLinear`, `poolLinearWgsl`) with `out = size`.
 
-import { BATCH_PARAMS } from '../kit/batch.ts'
 import type { HeadForwardOp, WgslIo, WgslPass } from '../kit/ops.ts'
 import type { OpPlan } from '../types.ts'
 import { pool, pooledDecode, poolLinear, type PooledHead } from './cpu.ts'
@@ -31,46 +30,42 @@ export function pooledTensors(op: OpPlan): { readonly weight: number; readonly b
 export function poolLinearWgsl(op: OpPlan, io: WgslIo): readonly WgslPass[] {
   const { inWidth, outWidth } = op
   const { weight, bias } = pooledTensors(op)
-  const header = (batch: boolean) => /* wgsl */ `
+  const header = /* wgsl */ `
 const IN_WIDTH: u32 = ${inWidth}u;
 const OUT: u32 = ${outWidth}u;
 const WEIGHT: u32 = ${weight}u;
 const BIAS: u32 = ${bias}u;
 
-${batch ? BATCH_PARAMS : 'struct Params { n: u32 }'}
+struct Params { n: u32, length: u32 }
 `
-  const linearModule = (batch: boolean) => /* wgsl */ `${header(batch)}
+  const linear: WgslPass = {
+    label: `${op.spec.kind} ${op.index} linear`,
+    code: /* wgsl */ `${header}
 @group(0) @binding(0) var<storage, read> weights: array<f32>;
-${batch ? '@group(0) @binding(1) var<uniform> params: Params;\n' : ''}@group(0) @binding(3) var<storage, read_write> output: array<f32>;
+@group(0) @binding(3) var<storage, read_write> output: array<f32>;
 @group(0) @binding(4) var<storage, read_write> temp: array<f32>;
 
 @compute @workgroup_size(${WORKGROUP})
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  let o = ${batch ? 'id.x % OUT' : 'id.x'};
-  if (${batch ? 'id.x >= params.count * OUT' : 'o >= OUT'}) {
+  let o = id.x;
+  if (o >= OUT) {
     return;
   }
+  let row = id.y * 2u * IN_WIDTH;
   var z = weights[BIAS + o];
   for (var j = 0u; j < 2u * IN_WIDTH; j++) {
-    z += weights[WEIGHT + o * 2u * IN_WIDTH + j] * temp[${batch ? 'id.x / OUT * 2u * IN_WIDTH + j' : 'j'}];
+    z += weights[WEIGHT + o * 2u * IN_WIDTH + j] * temp[row + j];
   }
-  output[${batch ? 'id.x' : 'o'}] = z;
+  output[id.y * OUT + o] = z;
 }
-`
-  const linear: WgslPass = {
-    label: `${op.spec.kind} ${op.index} linear`,
-    code: linearModule(false),
-    dispatch: () => [Math.ceil(outWidth / WORKGROUP), 1, 1],
-    batch: {
-      code: linearModule(true),
-      dispatch: (_n, count) => [Math.ceil((count * outWidth) / WORKGROUP), 1, 1],
-    },
+`,
+    dispatch: (_n, count) => [Math.ceil(outWidth / WORKGROUP), count, 1],
   }
 
   if (io.maxTokens * io.maxWidth < 2 * inWidth) {
     const single: WgslPass = {
       label: `${op.spec.kind} ${op.index} one token`,
-      code: /* wgsl */ `${header(false)}
+      code: /* wgsl */ `${header}
 @group(0) @binding(0) var<storage, read> weights: array<f32>;
 @group(0) @binding(1) var<uniform> params: Params;
 @group(0) @binding(2) var<storage, read> input: array<f32>;
@@ -82,55 +77,56 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   if (o >= OUT) {
     return;
   }
+  let row = id.y * IN_WIDTH;
   var z = weights[BIAS + o];
   if (params.n > 0u) {
     for (var j = 0u; j < 2u * IN_WIDTH; j++) {
-      z += weights[WEIGHT + o * 2u * IN_WIDTH + j] * input[j % IN_WIDTH];
+      z += weights[WEIGHT + o * 2u * IN_WIDTH + j] * input[row + j % IN_WIDTH];
     }
   }
-  output[o] = z;
+  output[id.y * OUT + o] = z;
 }
 `,
-      dispatch: () => [Math.ceil(outWidth / WORKGROUP), 1, 1],
+      dispatch: (_n, count) => [Math.ceil(outWidth / WORKGROUP), count, 1],
     }
     return [single]
   }
 
-  // Where a channel starts in the input and in `temp`: a batch holds one run after another.
-  const poolModule = (
-    batch: boolean,
-    first = batch ? 'first' : 'i',
-    to = batch ? 'to' : 'i',
-  ) => /* wgsl */ `${header(batch)}
+  const poolPass: WgslPass = {
+    label: `${op.spec.kind} ${op.index} pool`,
+    code: /* wgsl */ `${header}
 @group(0) @binding(1) var<uniform> params: Params;
 @group(0) @binding(2) var<storage, read> input: array<f32>;
 @group(0) @binding(4) var<storage, read_write> temp: array<f32>;
 
 @compute @workgroup_size(${WORKGROUP})
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  let i = ${batch ? 'id.x % IN_WIDTH' : 'id.x'};
-  if (${batch ? 'id.x >= params.count * IN_WIDTH' : 'i >= IN_WIDTH'}) {
+  let i = id.x;
+  if (i >= IN_WIDTH) {
     return;
   }
-  let n = params.${batch ? 'length' : 'n'};${batch ? '\n  let run = id.x / IN_WIDTH;\n  let first = run * n * IN_WIDTH + i;\n  let to = run * 2u * IN_WIDTH + i;' : ''}
+  let n = params.length;
+  let first = id.y * n * IN_WIDTH + i;
+  let mean = id.y * 2u * IN_WIDTH + i;
+  let most = mean + IN_WIDTH;
   if (n == 0u) {
-    temp[${to}] = 0.0;
-    temp[IN_WIDTH + ${to}] = 0.0;
+    temp[mean] = 0.0;
+    temp[most] = 0.0;
     return;
   }
   let limit = 0x1p120f / f32(n);
   var sum = 0.0;
-  var best = input[${first}];
+  var best = input[first];
   var t = 0u;
   for (; t < n; t++) {
-    let value = input[t * IN_WIDTH + ${first}];
+    let value = input[first + t * IN_WIDTH];
     if (abs(value) > limit) { break; }
     sum += value;
     best = max(best, value);
   }
   if (t == n) {
-    temp[${to}] = sum / f32(n);
-    temp[IN_WIDTH + ${to}] = best;
+    temp[mean] = sum / f32(n);
+    temp[most] = best;
     return;
   }
 
@@ -138,25 +134,18 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   // division be off by 2.5 ulp, which could push the clamp bound past the largest float32 once the scale is restored.
   let shift = i32(firstLeadingBit(n)) + 3;
   var scaledSum = 0.0;
-  var least = input[${first}];
+  var least = input[first];
   for (var k = 0u; k < n; k++) {
-    let value = input[k * IN_WIDTH + ${first}];
+    let value = input[first + k * IN_WIDTH];
     scaledSum += ldexp(value, -shift);
     least = min(least, value);
     best = max(best, value);
   }
-  temp[${to}] = ldexp(clamp(scaledSum / f32(n), ldexp(least, -shift), ldexp(best, -shift)), shift);
-  temp[IN_WIDTH + ${to}] = best;
+  temp[mean] = ldexp(clamp(scaledSum / f32(n), ldexp(least, -shift), ldexp(best, -shift)), shift);
+  temp[most] = best;
 }
-`
-  const poolPass: WgslPass = {
-    label: `${op.spec.kind} ${op.index} pool`,
-    code: poolModule(false),
-    dispatch: () => [Math.ceil(inWidth / WORKGROUP), 1, 1],
-    batch: {
-      code: poolModule(true),
-      dispatch: (_n, count) => [Math.ceil((count * inWidth) / WORKGROUP), 1, 1],
-    },
+`,
+    dispatch: (_n, count) => [Math.ceil(inWidth / WORKGROUP), count, 1],
   }
   return [poolPass, linear]
 }
