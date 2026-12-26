@@ -17,8 +17,8 @@ const MAP_MODE_READ = 0x0001
 const SHADER_STAGE_COMPUTE = 0x4
 
 /**
- * Runs submitted and not yet read back, per program. Each holds one readback buffer of `maxOutputLength` floats, which
- * the program keeps for later runs, so this also bounds the memory overlapping runs add. 16 is where throughput
+ * Submits not yet read back, per program, each one run or one batch. A run alone holds one readback buffer of
+ * `maxOutputLength` floats, which the program keeps for later runs, so this also bounds the memory overlapping runs add. 16 is where throughput
  * levels off: 32 and 64 were no faster on apple metal-3 (Apple M4, Node; real browser: not run).
  */
 export const MAX_RUNS_IN_FLIGHT = 16
