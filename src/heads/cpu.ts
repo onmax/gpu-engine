@@ -2,31 +2,14 @@
 // WebGPU shaders from CPU-only initial bundles. The head modules (`tag.ts`, `pooled.ts`, `retrieve.ts`) re-export
 // these alongside their WGSL templates.
 
-import { matmulBias, outputFor } from '../layers/cpu.ts'
+import { denseForward, matmulBias, outputFor } from '../layers/cpu.ts'
 import { engineError } from '../load-errors.ts'
 import type { HeadForwardOp, OpCache, OpInput } from '../kit/ops.ts'
 import type { OpPlan, PooledClassHead, PooledValuesHead, RetrieveHead, RetrieveMatch, TagHead } from '../types.ts'
 
 export type PooledHead = PooledClassHead | PooledValuesHead
 
-export const tagForward: HeadForwardOp<TagHead>['forward'] = (
-  op,
-  w,
-  x,
-  n,
-  cache,
-  out,
-  changed = { from: 0, to: n },
-) => {
-  const { inWidth, outWidth } = op
-  const weightTensor = op.tensors[0]
-  const biasTensor = op.tensors[1]
-  if (!weightTensor || !biasTensor) throw new Error(`tag op ${op.index} has ${op.tensors.length} tensors, expected 2`)
-  const logits = outputFor(n * outWidth, cache, out)
-  matmulBias(w, weightTensor.offset, biasTensor.offset, x, logits, changed.from, changed.to, inWidth, outWidth, 0)
-  if (cache) cache.set('x', x)
-  return logits
-}
+export const tagForward: HeadForwardOp<TagHead>['forward'] = denseForward
 
 export const tagDecode: HeadForwardOp<TagHead>['decode'] = (head, logits, n) => {
   const labels = head.labels
@@ -185,38 +168,8 @@ export function poolLinear(
     vector = poolScratch
     fillPooledOnly(x, n, inWidth, vector)
   }
-  const logits = cache === undefined && out !== undefined && out.length >= outWidth ? out : new Float32Array(outWidth)
-  const outLimit = outWidth - 3
-  const stride2 = width * 2
-  const stride3 = width * 3
-  let o = 0
-  for (; o < outLimit; o += 4) {
-    const wRow0 = weight + o * width
-    const wRow1 = wRow0 + width
-    const wRow2 = wRow0 + stride2
-    const wRow3 = wRow0 + stride3
-    let z0 = w[bias + o]!
-    let z1 = w[bias + o + 1]!
-    let z2 = w[bias + o + 2]!
-    let z3 = w[bias + o + 3]!
-    for (let j = 0; j < width; j++) {
-      const vj = vector[j]!
-      z0 += w[wRow0 + j]! * vj
-      z1 += w[wRow1 + j]! * vj
-      z2 += w[wRow2 + j]! * vj
-      z3 += w[wRow3 + j]! * vj
-    }
-    logits[o] = z0
-    logits[o + 1] = z1
-    logits[o + 2] = z2
-    logits[o + 3] = z3
-  }
-  for (; o < outWidth; o++) {
-    const wRow = weight + o * width
-    let z = w[bias + o]!
-    for (let j = 0; j < width; j++) z += w[wRow + j]! * vector[j]!
-    logits[o] = z
-  }
+  const logits = outputFor(outWidth, cache, out)
+  matmulBias(w, weight, bias, vector, logits, 0, 1, width, outWidth, 0)
   return logits
 }
 
