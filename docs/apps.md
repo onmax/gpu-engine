@@ -83,8 +83,10 @@ A run is synchronous CPU work between awaits, so a long input or many inputs can
 // model-worker.ts
 import { load } from 'my-model'
 
-const model = await load({ backend: 'cpu' })
+// Not awaited here: a message that arrives before onmessage is set can be lost.
+const loading = load({ backend: 'cpu' })
 self.onmessage = async (event: MessageEvent<string>) => {
+  const model = await loading
   self.postMessage(await model.run(event.data))
 }
 ```
