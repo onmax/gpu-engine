@@ -1,11 +1,12 @@
 // The trainer skips the embedding rows no training input reaches (SPEC.md section 5, Trainer). These tests hold it to
 // a plain loop that fills, quantizes and steps every weight: same weights, scores and steps, bit for bit.
 
-import { describe, expect, it } from 'vite-plus/test'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { sampleCandidates } from '../../src/heads/retrieve.train.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { quantizeInto } from '../../src/kit/quant.ts'
 import { createRandom } from '../../src/kit/rng.ts'
+import { embedTrain } from '../../src/layers/embed.train.ts'
 import { adamStep, adamStepChecked, createAdam, scheduledRate } from '../../src/train/adam.ts'
 import { liveRanges } from '../../src/train/live.ts'
 import {
@@ -129,6 +130,7 @@ describe('live ranges', () => {
   // 13 shape rows and 8 hash buckets: the table is [21, 6] at 0, then every other weight.
   const modelPlan = plan(model({ kind: 'pooled', labels: ['a', 'b'] }, 8))
   const slots = modelPlan.slots
+  const zeros = new Float32Array(modelPlan.size)
 
   it('covers the reached table rows and every weight after the table', () => {
     const rows = new Int32Array(2 * slots).fill(-1)
@@ -136,36 +138,60 @@ describe('live ranges', () => {
     // The second token is past `n`, so row 9 is not reached.
     rows[slots] = 9
     expect(modelPlan.rows).toBe(21)
-    expect([...liveRanges(modelPlan, [{ rows, n: 1 }])]).toEqual([18, 30, 42, 48, 126, modelPlan.size])
+    expect([...liveRanges(modelPlan, [{ rows, n: 1 }], zeros)]).toEqual([18, 30, 42, 48, 126, modelPlan.size])
+  })
+
+  it('covers a row no input reaches when one of its weights does not start at zero', () => {
+    const rows = new Int32Array(slots).fill(-1)
+    rows[0] = 3
+    for (const start of [1e-45, -0.1, Number.NaN]) {
+      const weights = zeros.slice()
+      // The last weight of row 7 and the first of row 9.
+      weights[47] = start
+      weights[54] = start
+      expect([...liveRanges(modelPlan, [{ rows, n: 1 }], weights)]).toEqual([
+        18,
+        24,
+        42,
+        48,
+        54,
+        60,
+        126,
+        modelPlan.size,
+      ])
+    }
   })
 
   it('is one range when every row is reached, and leaves the table out when none is', () => {
     const rows = Int32Array.from({ length: Math.ceil(21 / slots) * slots }, (_, row) => (row < 21 ? row : -1))
-    expect([...liveRanges(modelPlan, [{ rows, n: rows.length / slots }])]).toEqual([0, modelPlan.size])
-    expect([...liveRanges(modelPlan, [])]).toEqual([126, modelPlan.size])
+    expect([...liveRanges(modelPlan, [{ rows, n: rows.length / slots }], zeros)]).toEqual([0, modelPlan.size])
+    expect([...liveRanges(modelPlan, [], zeros)]).toEqual([126, modelPlan.size])
   })
 
   it('joins a reached last row to the weights after the table', () => {
     const rows = new Int32Array(slots).fill(20)
-    expect([...liveRanges(modelPlan, [{ rows, n: 1 }])]).toEqual([120, modelPlan.size])
+    expect([...liveRanges(modelPlan, [{ rows, n: 1 }], zeros)]).toEqual([120, modelPlan.size])
   })
 
-  it('keeps offsets past 2^31, which a table of 2^24 buckets and size 128 reaches', () => {
+  it('keeps offsets past 2^31, which a table of 2^12 buckets and size 2^20 reaches', () => {
+    const size = 2 ** 20
     const large = plan({
-      ...model({ kind: 'pooled', labels: ['a', 'b'] }, 2 ** 24),
-      net: [{ kind: 'embed', size: 128 }],
+      ...model({ kind: 'pooled', labels: ['a', 'b'] }, 2 ** 12),
+      net: [{ kind: 'embed', size }],
     })
-    const tableEnd = large.rows * 128
-    expect(tableEnd).toBeGreaterThan(2 ** 31)
-    const rows = new Int32Array(large.slots).fill(-1)
-    rows[0] = large.rows - 2
-    expect([...liveRanges(large, [{ rows, n: 1 }])]).toEqual([tableEnd - 256, tableEnd - 128, tableEnd, large.size])
+    const from = (large.rows - 2) * size
+    expect(from).toBeGreaterThan(2 ** 31)
+    // Weights without the memory: zero in the last row but one, 1 everywhere else.
+    const weights = new Proxy<ArrayLike<number>>([], {
+      get: (_, key) => (Number(key) >= from && Number(key) < from + size ? 0 : 1),
+    })
+    expect([...liveRanges(large, [], weights)]).toEqual([0, from, from + size, large.size])
   })
 
   it('gives the full result of quantizeInto and adamStepChecked, also when a range spans tensors', () => {
     const rows = new Int32Array(2 * slots).fill(-1)
     rows.set([3, 4, 20])
-    const live = liveRanges(modelPlan, [{ rows, n: 1 }])
+    const live = liveRanges(modelPlan, [{ rows, n: 1 }], zeros)
     const random = testRandom(4)
     const full = new Float32Array(modelPlan.size)
     const grads = new Float32Array(modelPlan.size)
@@ -229,7 +255,8 @@ describe('training over live ranges equals training over every weight', () => {
     await expectSameAsEveryWeight(retrieveModel, data)
 
     const modelPlan = plan(retrieveModel)
-    const queriesOnly = liveRanges(modelPlan, prepareExamples(modelPlan, data.train, prepareTable(modelPlan, table)))
+    const queries = prepareExamples(modelPlan, data.train, prepareTable(modelPlan, table))
+    const queriesOnly = liveRanges(modelPlan, queries, new Float32Array(modelPlan.size))
     const { weights } = await train(retrieveModel, data, options)
     // The gaps between the queries' ranges hold weights that did move, through a table row.
     let moved = 0
@@ -248,10 +275,54 @@ describe('training over live ranges equals training over every weight', () => {
     const modelPlan = plan(definition)
     const { weights } = await train(definition, data, options)
     const [dev] = prepareExamples(modelPlan, [unseen])
-    const live = liveRanges(modelPlan, prepareExamples(modelPlan, data.train))
+    const live = liveRanges(modelPlan, prepareExamples(modelPlan, data.train), new Float32Array(modelPlan.size))
     const isLive = (at: number) => live.some((from, k) => k % 2 === 0 && from <= at && at < (live[k + 1] ?? 0))
     const untrained = [...(dev?.rows ?? [])].filter((row) => row >= 0 && !isLive(row * 6))
     expect(untrained.length).toBeGreaterThan(0)
     for (const row of untrained) expect([...weights.subarray(row * 6, row * 6 + 6)]).toEqual([0, 0, 0, 0, 0, 0])
+  })
+})
+
+describe('what the skip rests on', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const original = { ...embedTrain }
+  const definition = model({ kind: 'pooled', labels: ['yes', 'no'] }, 512)
+  const { quant: _, ...float } = definition
+  const data = { train: examples(3, 30, hasCat), dev: examples(4, 10, hasCat) }
+
+  it('trains the same as every weight when the embed table does not start at zero', async () => {
+    vi.spyOn(embedTrain, 'init').mockImplementation((op, w, random) => {
+      original.init(op, w, random)
+      const { offset, length } = op.tensors[0] ?? { offset: 0, length: 0 }
+      // Every other row, and larger than what training reaches, so an unreached row sets the tensor's scale.
+      for (let k = 0; k < length; k++) if (Math.floor(k / 6) % 2 === 1) w[offset + k] = (random() * 2 - 1) * 9
+    })
+    await expectSameAsEveryWeight(definition, data)
+    await expectSameAsEveryWeight(float, data)
+  })
+
+  /** Trains with an `embed` backward pass that also writes to the last table row, which no input reaches. */
+  async function trainWritingLastRow(write: (w: Float32Array, grads: Float32Array, at: number) => void) {
+    vi.spyOn(embedTrain, 'backward').mockImplementation((op, w, grads, cache, dy, n) => {
+      const { offset, length } = op.tensors[0] ?? { offset: 0, length: 0 }
+      write(w, grads, offset + length - 1)
+      return original.backward(op, w, grads, cache, dy, n)
+    })
+    return await train(definition, data, options)
+  }
+
+  it('throws when a skipped weight gets a gradient or moves, instead of returning wrong weights', async () => {
+    const message = 'the trainer skipped weight'
+    await expect(trainWritingLastRow((_w, grads, at) => (grads[at] = 1e-30))).rejects.toThrow(message)
+    await expect(trainWritingLastRow((w, _grads, at) => (w[at] = 1e-30))).rejects.toThrow(message)
+    await expect(trainWritingLastRow(() => undefined)).resolves.toBeDefined()
+  })
+
+  it('still reports a learning rate that overflows as a divergence', async () => {
+    const diverging = train(definition, data, { ...options, learningRate: 1e308, warmup: 0.9 })
+    await expect(diverging).rejects.toMatchObject({ diagnostic: { code: 'TRAIN_DIVERGED' } })
   })
 })
