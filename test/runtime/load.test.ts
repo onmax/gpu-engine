@@ -4,6 +4,7 @@ import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vite-plus/tes
 import { diagnostics, type DiagnosticCode } from '../../src/errors.ts'
 import type { HeadOutput, Head, Model, ModelDefinition, RunResult } from '../../src/index.ts'
 import { availability, loadModel } from '../../src/index.ts'
+import { featurize } from '../../src/kit/featurize.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { decode, dequantize, encode, toWeightsFile } from '../../src/kit/weights.ts'
 import { runLogits } from '../../src/runtime/load.ts'
@@ -767,6 +768,64 @@ describe('auto thresholds per adapter', () => {
     for (const [index, input] of inputs.entries()) {
       expect(results[index]).toEqual(await (await loadModel(file, { backend: 'cpu' })).run(input))
     }
+  })
+
+  it('overlaps short CPU runs with an in-flight WebGPU run without corrupting rows or previous', async () => {
+    const { device } = sharedDevice()
+    let writtenInput: Int32Array | undefined
+    let releaseMap: (() => void) | undefined
+    const named = {
+      ...device,
+      adapterInfo: apple,
+      queue: {
+        writeBuffer(buffer: { label?: string }, _offset: number, data: ArrayBuffer, byteOffset: number, size: number) {
+          if (buffer.label === 'input') {
+            writtenInput = new Int32Array(data.slice(byteOffset, byteOffset + size))
+          }
+        },
+        submit() {},
+      },
+      createBuffer({ label, size }: { label: string; size: number }) {
+        return {
+          label,
+          size,
+          destroy() {},
+          mapAsync: () =>
+            new Promise<void>((resolve) => {
+              releaseMap = resolve
+            }),
+          getMappedRange: (_offset: number, length: number) => new ArrayBuffer(length),
+          unmap() {},
+        }
+      },
+      createCommandEncoder() {
+        return {
+          beginComputePass: () => ({ end() {}, setPipeline() {}, setBindGroup() {}, dispatchWorkgroups() {} }),
+          copyBufferToBuffer() {},
+          finish() {},
+        }
+      },
+    }
+    const auto = await loadModel(middle, { backend: 'auto', device: named })
+    const letters = 'abcdefghijklmnopqrstuvwxyz'
+    const wordAt = (i: number) => `${letters[Math.floor(i / 26) % 26]}${letters[i % 26]}`
+    const longText = Array.from({ length: from }, (_, i) => `long${wordAt(i)}`).join(' ')
+    const gpuRun = auto.run(longText)
+    const shortA = Array.from({ length: 12 }, (_, i) => `shorta${wordAt(i)}`).join(' ')
+    const shortB = Array.from({ length: 12 }, (_, i) => `shortb${wordAt(i)}`).join(' ')
+    const cpu = await loadModel(middle, { backend: 'cpu' })
+    expect(await auto.run(shortA)).toEqual(await cpu.run(shortA))
+    expect(await auto.run(shortB)).toEqual(await cpu.run(shortB))
+    expect(auto.inspect()).toMatchObject({ backend: 'cpu', reason: expect.stringContaining('* 12 tokens') })
+    await vi.waitUntil(() => releaseMap !== undefined)
+    releaseMap?.()
+    const [gpuErr, gpuOut] = await gpuRun
+    expect(gpuErr).toBeUndefined()
+    expect(gpuOut).toHaveLength(from)
+    const expectedRows = featurize(middleModel.input, longText)
+    expect(writtenInput).toEqual(expectedRows.rows.slice(0, expectedRows.count * expectedRows.slots))
+    await auto.destroy()
+    await cpu.destroy()
   })
 
   it.each([

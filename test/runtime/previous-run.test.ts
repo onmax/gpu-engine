@@ -54,7 +54,9 @@ const words = (count: number, first = 0): string[] =>
 const sizeOf = (tensor: TensorSpec): number => tensor.shape.reduce((size, side) => size * side, 1)
 
 function previousOf(modelPlan: ModelPlan): PreviousRun {
-  return createPreviousRun(modelPlan)
+  const previous = createPreviousRun(modelPlan)
+  if (previous === undefined) throw new Error('expected a PreviousRun')
+  return previous
 }
 
 /** Runs `input` against `previous` and expects the bits of a forward pass that knows no other run. */
@@ -223,14 +225,76 @@ describe('a run that repeats most of the previous one', () => {
     expect(previous.outputs).toBeUndefined()
     expect(previous.rows).toHaveLength(256 * modelPlan.slots)
 
-    // slots, embed, conv and tag head: one row of each per token.
+    // slots, embed, conv and tag head: one row of each per token. Rows grow on demand, so load allocates 0.
     const perToken = 4 * (modelPlan.slots + 64 + 64 + 5)
     const longest = Math.floor(REUSE_MAX_BYTES / perToken)
     for (const max of [longest - 1, longest, longest + 1, 1_000_000]) {
       const { room, rows } = previousOf(plan(model([embed(64), conv(3)], tag, max)))
       expect(room).toBe(Math.min(max, longest))
-      expect(rows).toHaveLength(room * modelPlan.slots)
+      expect(rows).toHaveLength(0)
     }
+  })
+
+  it('skips previous run when input.max cannot reach REUSE_MIN_MACS', () => {
+    const tiny = plan(model([embed(8)], tag, 8))
+    expect(tiny.macsPerToken * tiny.maxTokens).toBeLessThan(REUSE_MIN_MACS)
+    expect(createPreviousRun(tiny)).toBeUndefined()
+  })
+
+  it.each([
+    ['pooled', { kind: 'pooled', outputs: 256 } as const],
+    ['retrieve', { kind: 'retrieve', size: 256 } as const],
+  ])('keeps one head row for %s heads and accounts for it as fixed bytes in room', (_name, head) => {
+    const definition = model([embed(32), conv(3)], head, 200_000)
+    const modelPlan = plan(definition)
+    const perToken = 4 * (modelPlan.slots + 32 + 32)
+    const fixed = 4 * 256
+    const expectedRoom = Math.min(200_000, Math.floor((REUSE_MAX_BYTES - fixed) / perToken))
+    const previous = previousOf(modelPlan)
+    expect(previous.room).toBe(expectedRoom)
+    expect(previous.rows).toHaveLength(0)
+    const { weights } = seededWeights(definition, 17)
+    const text = words(300).join(' ')
+    expectFresh(modelPlan, weights, text, previous)
+    expectFresh(modelPlan, weights, text, previous)
+    expect(previous.outputs).toBeDefined()
+    expect(previous.outputs?.at(-1)).toHaveLength(256)
+    expect(previous.outputs?.[0]).toHaveLength(512 * 32)
+  })
+
+  it('grows previous rows and outputs on demand while preserving kept prefix and suffix bits', () => {
+    const definition = model([embed(32), conv(5), biScan(16)], tag, 4096)
+    const modelPlan = plan(definition)
+    const { weights } = seededWeights(definition, 18)
+    const previous = previousOf(modelPlan)
+    expect(previous.rows).toHaveLength(0)
+    const base = words(1024)
+    // Start small (64 tokens), trigger outputs allocation, then grow across 128, 256, 512, 1024 with edits and shrink.
+    const first = base.slice(0, 64)
+    expectFresh(modelPlan, weights, first.join(' '), previous)
+    expectFresh(modelPlan, weights, first.join(' '), previous)
+    expect(previous.outputs?.[0]).toHaveLength(64 * 32)
+    const sequence = [
+      // Append past 64 -> grows to 128
+      base.slice(0, 100),
+      // Insert in the middle past 128 -> grows to 256 while keeping both prefix and shifted suffix
+      [...base.slice(0, 40), ...words(60, 2000), ...base.slice(40, 100)],
+      // Grow past 256 -> 512
+      base.slice(0, 300),
+      // Edit inside 300
+      base.slice(0, 300).with(150, 'changed'),
+      // Append past 512 -> 1024
+      base.slice(0, 600),
+      // Shrink back down
+      base.slice(0, 120),
+      // Middle deletion
+      base.slice(0, 120).toSpliced(50, 10),
+    ]
+    for (const doc of sequence) {
+      expectFresh(modelPlan, weights, doc.join(' '), previous)
+    }
+    expect(previous.rows.length).toBeLessThanOrEqual(1024 * modelPlan.slots)
+    expect(previous.outputs?.[0]?.length).toBeLessThanOrEqual(1024 * 32)
   })
 
   it('reuses a run by its own size, not by input.max', async () => {

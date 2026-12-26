@@ -3,8 +3,10 @@
 // destroyed buffers stands in for WebGPU, so this runs without an adapter; test/gpu/buffer-sizes.test.ts compares the
 // sets with one full set on a real one.
 
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vite-plus/test'
-import type { FeatureRows, Head } from '../../src/types.ts'
+import type { FeatureRows, Head, ModelDefinition } from '../../src/types.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { createProgram, type Program, type ProgramOptions } from '../../src/runtime/program.ts'
 import type { EncodedTable } from '../../src/runtime/table.ts'
@@ -522,5 +524,99 @@ describe('a run that gets no buffers', { timeout: 10_000 }, () => {
     loss.report?.({ reason: 'unknown', message: 'gone' })
     expect((await run)[0]).toMatchObject({ code: 'RUN_GPU_FAILED', message: expect.stringContaining('gone') })
     expect((await model.run(textOf(600)))[0]?.code).toBe('RUN_GPU_FAILED')
+  })
+})
+
+setFlagsFromString('--expose-gc')
+const exposeGc: unknown = runInNewContext('gc')
+
+async function collectGarbage(): Promise<void> {
+  if (typeof exposeGc !== 'function') throw new Error('gc is not exposed')
+  for (let k = 0; k < 3; k++) {
+    await new Promise((resolve) => setImmediate(resolve))
+    exposeGc()
+  }
+}
+
+describe('CPU runtime buffer sizing and release', () => {
+  const largeMax: ModelDefinition = {
+    name: 'large-max-cpu',
+    input: {
+      kind: 'tokens',
+      max: 65535,
+      rows: [{ kind: 'shape' }, { kind: 'hash', buckets: 64, k: 4 }],
+    },
+    net: [
+      { kind: 'embed', size: 64 },
+      { kind: 'biScan', size: 128 },
+    ],
+    head: { kind: 'tag', labels: ['a', 'b', 'c', 'd'] },
+    budgets: { brotliBytes: 1e9, macsPerToken: 1e9 },
+  }
+  const largeBytes = seededWeights(largeMax, 21).bytes
+
+  it('allocates no CPU scratch or previous buffers on backend webgpu', async () => {
+    const fake = fakeDevice({}, AMPLE)
+    const device: GPUDevice = Object.assign(Object.create(null), fake.device)
+    await collectGarbage()
+    const before = process.memoryUsage().arrayBuffers
+    const model = await loadModel(largeBytes, { backend: 'webgpu', device })
+    await collectGarbage()
+    // Full input.max CPU buffers would be ~130 MiB; webgpu holds only the decoded weights (~0.2 MiB) plus small fake GPU buffers.
+    expect(process.memoryUsage().arrayBuffers - before).toBeLessThan(8 * 1024 * 1024)
+    await model.destroy()
+    expect(model.inspect().backend).toBe('webgpu')
+  })
+
+  it('grows CPU buffers on demand for large input.max, matches a fresh model, and releases them on destroy', async () => {
+    await collectGarbage()
+    const before = process.memoryUsage().arrayBuffers
+    const model = await loadModel(largeBytes, { backend: 'cpu' })
+    await collectGarbage()
+    const atLoad = process.memoryUsage().arrayBuffers - before
+    expect(atLoad).toBeLessThan(2 * 1024 * 1024)
+
+    const shortText = textOf(16)
+    const [shortErr, shortOut] = await model.run(shortText)
+    expect(shortErr).toBeUndefined()
+    expect(shortOut).toHaveLength(16)
+    await collectGarbage()
+    expect(process.memoryUsage().arrayBuffers - before).toBeLessThan(2 * 1024 * 1024)
+
+    // Grow through larger lengths and shrink back, verifying exact parity with a fresh model.
+    const inputs = [textOf(64), textOf(256), textOf(256), textOf(1024), textOf(32)]
+    const outputs = await Promise.all(inputs.map((input) => model.run(input)))
+    for (const [index, input] of inputs.entries()) {
+      const fresh = await loadModel(largeBytes, { backend: 'cpu' })
+      expect(outputs[index]).toEqual(await fresh.run(input))
+      await fresh.destroy()
+    }
+    await collectGarbage()
+    const beforeDestroy = process.memoryUsage().arrayBuffers - before
+    expect(beforeDestroy).toBeGreaterThan(2 * 1024 * 1024)
+
+    // Destroying releases rowsBuf, cpuScratch and previous even while the caller still holds `model`.
+    await model.destroy()
+    await collectGarbage()
+    expect(process.memoryUsage().arrayBuffers - before).toBeLessThan(2 * 1024 * 1024)
+    expect(model.inspect().backend).toBe('cpu')
+  })
+
+  it('reuses CPU buffers without ArrayBuffer churn on short auto-mode runs', async () => {
+    const fake = fakeDevice({}, AMPLE)
+    const device: GPUDevice = Object.assign(Object.create(null), fake.device, {
+      adapterInfo: { vendor: 'apple', architecture: 'metal-3' },
+    })
+    const model = await loadModel(largeBytes, { backend: 'auto', device })
+    const inputs = ['alpha', 'beta', 'gamma', 'delta'].map((word) => Array.from({ length: 32 }, () => word).join(' '))
+    // Warm up reusable rowsBuf, cpuScratch and previous.rows.
+    for (const input of inputs) expect((await model.run(input))[0]).toBeUndefined()
+    await collectGarbage()
+    const before = process.memoryUsage().arrayBuffers
+    for (let i = 0; i < 20; i++) expect((await model.run(inputs[i % inputs.length]!))[0]).toBeUndefined()
+    // Zero per-run ArrayBuffer allocations on the synchronous auto CPU path.
+    expect(process.memoryUsage().arrayBuffers - before).toBe(0)
+    expect(model.inspect()).toMatchObject({ backend: 'cpu', reason: expect.stringContaining('* 32 tokens') })
+    await model.destroy()
   })
 })
