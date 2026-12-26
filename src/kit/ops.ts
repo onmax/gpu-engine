@@ -57,7 +57,8 @@
 //   4 `var<storage, read_write> temp: array<f32>`, for an op with more than one pass: a pass may write it and a later
 //     pass of the same op read it. It holds at least `max(n, min(65, io.maxTokens)) * io.maxWidth` floats for one run
 //     of `n` tokens and `2 * io.maxWidth` per token for more. Its contents do not survive the op.
-//   A module declares only the bindings it uses.
+//   A module declares only the bindings it uses. It may declare 0, 2, 3 and 4 as `array<vec4<f32>>` when the widths and
+//   offsets it uses are multiples of 4, so that no value lies in a last vector that the buffer cuts short.
 // - `dispatch(n, count)` returns workgroup counts; invocations past the end return early. A dimension takes 65535
 //   workgroups at most, so a pass numbers its invocations with `INVOCATION` over x and y and counts them with
 //   `workgroups` (src/kit/dispatch.ts). Softmax, argmax and decode stay on the CPU.

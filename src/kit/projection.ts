@@ -1,6 +1,7 @@
 import type { Activation, DenseLayer, OpPlan, TagHead } from '../types.ts'
 import { INVOCATION, WORKGROUP, workgroups } from './dispatch.ts'
-import type { WgslPass } from './ops.ts'
+import { productWgsl } from './long.ts'
+import type { WgslIo, WgslPass } from './ops.ts'
 
 /** WGSL for each activation. `tanh` is clamped: tanh(15) rounds to 1 in float32, and large inputs overflow some drivers. */
 const wgslActivation: Readonly<Record<Activation, string>> = {
@@ -20,10 +21,16 @@ export function projectionTensors(op: OpPlan<DenseLayer | TagHead>): {
 }
 
 /** Both ops project each token with W x + b. Tag logits have no activation. */
-export function projectionWgsl(op: OpPlan<DenseLayer | TagHead>): readonly WgslPass[] {
+export function projectionWgsl(op: OpPlan<DenseLayer | TagHead>, io: WgslIo): readonly WgslPass[] {
   const activation = op.spec.kind === 'dense' ? op.spec.activation : 'none'
   const { inWidth, outWidth } = op
   const { weight, bias } = projectionTensors(op)
+  const label = `${op.spec.kind} ${op.index}`
+  // The same expression on a vector: `clamp` and `max` take no mix of vectors and scalars.
+  const quad = wgslActivation[activation].replaceAll(/-?\d+\.0/g, 'vec4($&)')
+  const store = `output[t * ${outWidth / 4}u + q] = ${quad};`
+  const product = productWgsl(label, io, [inWidth, outWidth, weight, 1], store)
+  if (product) return [product]
   const code = /* wgsl */ `
 const IN_WIDTH: u32 = ${inWidth}u;
 const OUT_WIDTH: u32 = ${outWidth}u;
@@ -53,7 +60,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 `
   const pass: WgslPass = {
-    label: `${op.spec.kind} ${op.index}`,
+    label,
     code,
     dispatch: (n) => workgroups(n * outWidth),
   }

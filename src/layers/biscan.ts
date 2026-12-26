@@ -7,7 +7,8 @@
 // The forward direction runs t = 0 to n - 1, the backward direction t = n - 1 to 0.
 // y[t, d] is the forward state, y[t, size + d] the backward state.
 
-import { INVOCATION, WORKGROUP, workgroups } from '../kit/dispatch.ts'
+import { GROUP, INVOCATION, WORKGROUP, workgroups } from '../kit/dispatch.ts'
+import { LONG, productWgsl } from '../kit/long.ts'
 import type { ForwardOp, WgslPass } from '../kit/ops.ts'
 import type { BiScanLayer, OpPlan } from '../types.ts'
 import { biScanForward } from './cpu.ts'
@@ -56,7 +57,10 @@ export const biScan: ForwardOp<BiScanLayer> = {
   // take `2 * outWidth` floats per token and `temp` is only sure to hold `outWidth`, so gates go to `output`, where the
   // scan replaces each gate it has read with the state. Dispatches of one compute pass run as if in order, so the scan
   // sees every projected value.
-  wgsl(op) {
+  // A model for long inputs runs the same two steps faster: the project pass on vectors when the widths allow it, and
+  // the scan in 64 parts per channel. The recurrence is linear, so a part's end state is its end state from 0 plus the
+  // product of its gates times the state before it.
+  wgsl(op, io) {
     const { inWidth, outWidth } = op
     const size = op.spec.size
     const [forwardTensors, backwardTensors] = biScanTensors(op)
@@ -141,6 +145,64 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 `,
       dispatch: (_n, count) => workgroups(outWidth, count),
     }
-    return [project, scan]
+    if (io.maxTokens < LONG) return [project, scan]
+    const store = `let at = t * ${outWidth / 4}u + m / 2u * ${size / 4}u + q;
+    if (m % 2u == 0u) {
+      output[at] = 1.0 / (1.0 + exp(-clamp(z, vec4(-30.0), vec4(30.0))));
+    } else {
+      temp[at] = tanh(clamp(z, vec4(-15.0), vec4(15.0)));
+    }`
+    // `parts` holds the product of each part's gates and its end state from 0.
+    const longScan: WgslPass = {
+      label: scan.label,
+      code: /* wgsl */ `
+const OUT_WIDTH: u32 = ${outWidth}u;
+
+struct Params { n: u32, length: u32 }
+
+@group(0) @binding(1) var<uniform> params: Params;
+@group(0) @binding(3) var<storage, read_write> output: array<f32>;
+@group(0) @binding(4) var<storage, read_write> temp: array<f32>;
+var<workgroup> parts: array<vec2<f32>, ${WORKGROUP}>;
+
+@compute @workgroup_size(${WORKGROUP})
+fn main(@builtin(workgroup_id) id: vec3<u32>, @builtin(local_invocation_index) part: u32) {
+  let channel = ${GROUP};
+  if (channel >= OUT_WIDTH) {
+    return;
+  }
+  let n = params.length;
+  let chunk = (n + ${WORKGROUP - 1}u) / ${WORKGROUP}u;
+  let start = min(part * chunk, n);
+  let end = min(start + chunk, n);
+  let backward = channel >= ${size}u;
+  let first = id.z * n;
+  var sums = vec2(1.0, 0.0);
+  for (var step = start; step < end; step++) {
+    let at = (first + select(step, n - 1u - step, backward)) * OUT_WIDTH + channel;
+    let gate = output[at];
+    sums = gate * sums + vec2(0.0, (1.0 - gate) * temp[at]);
+  }
+  parts[part] = sums;
+  workgroupBarrier();
+  var state = 0.0;
+  if (start < end) {
+    for (var p = 0u; p < part; p++) {
+      state = parts[p].x * state + parts[p].y;
+    }
+  }
+  for (var step = start; step < end; step++) {
+    let at = (first + select(step, n - 1u - step, backward)) * OUT_WIDTH + channel;
+    let gate = output[at];
+    state = gate * state + (1.0 - gate) * temp[at];
+    output[at] = state;
+  }
+}
+`,
+      dispatch: (_n, count) => workgroups(outWidth * WORKGROUP, count),
+    }
+    // The four matrices lie in the order of `biScanTensors`: gate and candidate of each direction, each with its bias.
+    const product = productWgsl(project.label, io, [inWidth, size, forwardTensors.gateWeight, 4], store)
+    return [product ?? project, longScan]
   },
 }
