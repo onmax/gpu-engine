@@ -2,6 +2,7 @@ import { create } from 'webgpu'
 import { describe, expect, it } from 'vite-plus/test'
 import { defineModel } from '../../src/define.ts'
 import { pool, pooled, pooledTensors } from '../../src/heads/pooled.ts'
+import { LONG } from '../../src/kit/long.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { encode, toWeightsFile } from '../../src/kit/weights.ts'
 import { loadModel, runLogits } from '../../src/runtime/load.ts'
@@ -82,17 +83,36 @@ const extremes: readonly (readonly [string, readonly number[]])[] = [
   ['small values only', [1e-30, -3e-30, 2.5e-30]],
 ]
 
-describe.skipIf(!rig)(
-  `the pooled WGSL pool on finite values near the float32 limit, ${rig?.adapter ?? 'no adapter'}`,
-  () => {
+describe.skipIf(!rig).each([maxTokens, LONG])(
+  `the pooled WGSL pool on finite values near the float32 limit, input.max %i, ${rig?.adapter ?? 'no adapter'}`,
+  (inputMax) => {
     it.each([1, -1])('keeps the residual after opposite extrema cancel (sign %i)', async (sign) => {
       const { op, size } = planOp({ kind: 'pooled', outputs: 1 }, 1, { offset: 3 })
       const weights = new Float32Array(size)
       weights[pooledTensors(op).weight] = 1
       const input = Float32Array.of(sign * F32_MAX, -sign * F32_MAX, sign * 1.5)
-      const logits = await rig!.run(pooled, op, weights, input, input.length, input.length)
+      const logits = await rig!.run(
+        pooled,
+        op,
+        weights,
+        input,
+        input.length,
+        Math.max(input.length, inputMax === LONG ? LONG : 0),
+      )
       // WGSL division may be off by 2.5 ulp; a lost residual gives 0.
       expect(Math.abs((logits[0] ?? 0) - sign * 0.5)).toBeLessThanOrEqual(2 ** -22)
+    })
+
+    it('keeps a mean finite when the values that overflow are in different parts of the run', async () => {
+      const { op, size } = planOp({ kind: 'pooled', outputs: 1 }, 1, { offset: 3 })
+      const weights = new Float32Array(size)
+      weights[pooledTensors(op).weight] = 1
+      const input = new Float32Array(inputMax).fill(F32_MAX)
+      expect((await rig!.run(pooled, op, weights, input, inputMax, inputMax))[0]).toBe(F32_MAX)
+      input.fill(-F32_MAX, inputMax / 2)
+      const [mean] = await rig!.run(pooled, op, weights, input, inputMax, inputMax)
+      // The bound of the cases below. The true mean is 0.
+      expect(Math.abs(mean ?? NaN)).toBeLessThanOrEqual((inputMax + 2) * 2 ** -21 * F32_MAX)
     })
 
     it.each(extremes)(
@@ -105,11 +125,11 @@ describe.skipIf(!rig)(
         const w = new Float32Array(size)
         w[weight] = 1
         w[weight + 3] = 1
-        const input = new Float32Array(maxTokens)
+        const input = new Float32Array(inputMax)
         input.set(values)
         const x = input.subarray(0, n)
         const cpu = pool(x, n, 1).pooled
-        const [mean, max] = (await rig!.run(pooled, op, w, input, n, maxTokens)).subarray(0, 2)
+        const [mean, max] = (await rig!.run(pooled, op, w, input, n, inputMax)).subarray(0, 2)
         const least = Math.min(...x)
         const top = Math.max(...x)
         expect(max).toBe(top)

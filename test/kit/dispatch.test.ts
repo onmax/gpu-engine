@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import { headForwardOps } from '../../src/heads/index.ts'
 import { scoreWgsl } from '../../src/heads/retrieve.ts'
 import { workgroups } from '../../src/kit/dispatch.ts'
+import { LONG } from '../../src/kit/long.ts'
 import type { WgslIo, WgslPass } from '../../src/kit/ops.ts'
 import { forwardOps } from '../../src/layers/index.ts'
 import { planOp } from '../helpers/gradcheck.ts'
@@ -85,6 +86,17 @@ function expectCovers(pass: WgslPass | undefined, n: number, invocations: number
   else expect(x).toBe(Math.ceil(invocations / WORKGROUP))
 }
 
+/** The code of every pass that has a version for long inputs, and of the linear step of the head. */
+const codeOf = (maxTokens: number) =>
+  [
+    ...forwardOps.biScan.wgsl(planOp({ kind: 'biScan', size: 8 }, 16).op, { maxTokens, maxWidth: 16 }),
+    ...forwardOps.dense.wgsl(planOp({ kind: 'dense', size: 8, activation: 'tanh' }, 16).op, {
+      maxTokens,
+      maxWidth: 16,
+    }),
+    ...headForwardOps.pooled.wgsl(planOp({ kind: 'pooled', outputs: 1 }, 16).op, { maxTokens, maxWidth: 16 }),
+  ].map((pass) => pass.code)
+
 describe('WGSL dispatch', () => {
   it.each(perToken)('%s covers every token within the default limits', (_name, passOf) => {
     // The last token count that fits one row of workgroups, the first that does not, and the longest inputs.
@@ -99,12 +111,44 @@ describe('WGSL dispatch', () => {
       [256, 131_072],
       [2, 16_777_216],
     ] as const) {
-      expectCovers(passOf(width, { maxTokens: n, maxWidth: width }), n, n * width, 1)
+      expectCovers(passOf(width, { maxTokens: 48, maxWidth: width }), n, n * width, 1)
     }
     // A run of no tokens dispatches nothing.
     expect(passOf(20, { maxTokens: 48, maxWidth: 20 })!.dispatch(0, 1)).toContain(0)
     // The runs of a batch are one stretch of tokens.
     expect(passOf(20, { maxTokens: 48, maxWidth: 20 })!.dispatch(48 * 7, 7)).toEqual(workgroups(48 * 7 * 20))
+  })
+
+  // What the shaders of a model for long inputs dispatch: whole blocks of 8 by 8 invocations, each 4 tokens by 4
+  // outputs of one matrix, and one workgroup per channel.
+  it('the passes for long inputs cover every token and channel within the default limits', () => {
+    for (const [width, n] of [
+      [8, 1],
+      [8, 33],
+      [64, 65_536],
+      [256, 131_072],
+      [8, 4_194_304],
+    ] as const) {
+      const io = { maxTokens: n + LONG, maxWidth: width }
+      const [project, scan] = forwardOps.biScan.wgsl(planOp({ kind: 'biScan', size: width / 2 }, width).op, io)
+      const [layer] = forwardOps.dense.wgsl(planOp({ kind: 'dense', size: width, activation: 'tanh' }, width).op, io)
+      const [pool] = headForwardOps.pooled.wgsl(planOp({ kind: 'pooled', outputs: 1 }, width).op, io)
+      const tiles = (outputs: number) => Math.ceil(n / 32) * Math.ceil(outputs / 32) * WORKGROUP
+      expectCovers(project, n, 4 * tiles(width / 2), 1)
+      expectCovers(layer, n, tiles(width), 1)
+      for (const runs of [1, 3]) {
+        expectCovers(scan, n * runs, width * WORKGROUP, runs)
+        expectCovers(pool, n * runs, width * WORKGROUP, runs)
+      }
+    }
+  })
+
+  it('gives a model the shaders for long inputs from its `input.max` alone', () => {
+    expect(codeOf(LONG - 1)).toEqual(codeOf(2))
+    expect(codeOf(LONG)).toEqual(codeOf(65_536))
+    const same = codeOf(LONG).map((code, k) => code === codeOf(2)[k])
+    // Only the linear step of the head, which runs once, stays as it is.
+    expect(same).toEqual([false, false, false, false, true])
   })
 
   it.each(perRun)('%s covers every channel or row of every run within the default limits', (_name, passOf) => {

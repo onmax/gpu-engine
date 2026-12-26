@@ -5,6 +5,7 @@ import { create } from 'webgpu'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { defineModel } from '../../src/define.ts'
 import { poolLinearWgsl } from '../../src/heads/pooled.ts'
+import { LONG } from '../../src/kit/long.ts'
 import { loadModel, runLogits } from '../../src/runtime/load.ts'
 import { createProgram } from '../../src/runtime/program.ts'
 import type { Model, ModelDefinition } from '../../src/types.ts'
@@ -89,6 +90,38 @@ const definitions: readonly [string, ModelDefinition, typeof table?][] = [
     }),
   ],
   [
+    'long inputs, tag',
+    defineModel({
+      ...base,
+      name: 'batch-long-tag',
+      input: { ...base.input, max: LONG },
+      net: [
+        { kind: 'embed', size: 16 },
+        { kind: 'conv', taps: 5 },
+        { kind: 'biScan', size: 8 },
+        { kind: 'dense', size: 24, activation: 'tanh' },
+        { kind: 'biScan', size: 9 },
+      ],
+      head: { kind: 'tag', labels: ['a', 'b', 'c', 'd'] },
+    }),
+  ],
+  [
+    'long inputs, pooled',
+    defineModel({
+      ...base,
+      name: 'batch-long-pooled',
+      input: { ...base.input, max: LONG },
+      net: [
+        { kind: 'embed', size: 16 },
+        { kind: 'conv', taps: 5 },
+        { kind: 'biScan', size: 8 },
+        { kind: 'dense', size: 24, activation: 'tanh' },
+        { kind: 'biScan', size: 9 },
+      ],
+      head: { kind: 'pooled', labels: ['a', 'b', 'c'] },
+    }),
+  ],
+  [
     'retrieve',
     defineModel({
       ...base,
@@ -165,32 +198,35 @@ describe.skipIf(!rig)(`batches of overlapping runs, ${rig?.adapter ?? 'no adapte
     device.destroy()
   })
 
-  it('pools each run of a batch by itself, also values whose sum would overflow', async () => {
-    const random = testRandom(4)
-    const { op, size } = planOp({ kind: 'pooled', outputs: 3 }, 5)
-    const weights = Float32Array.from({ length: size }, () => random() - 0.5)
-    const device = await openDevice()
-    const program = await createProgram(device, {
-      weights,
-      ops: [poolLinearWgsl(op, { maxTokens: 8, maxWidth: 5 })],
-      inputLength: 40,
-      scratchLength: 40,
-      maxOutputLength: 3,
-      batch: { inputWidth: 5, maxWidth: 5 },
-    })
-    const inputs = Array.from({ length: 30 }, (_, k) => {
-      const scale = [1, 3e38, 1e-38][k % 3] ?? 1
-      return Float32Array.from({ length: (1 + (k % 8)) * 5 }, () => (random() * 2 - 1) * scale)
-    })
-    const alone = []
-    for (const input of inputs) alone.push(bits(await program.run(input, input.length / 5, 3)))
-    const submits = vi.spyOn(device.queue, 'submit')
-    const together = await Promise.all(inputs.map((input) => program.run(input, input.length / 5, 3)))
-    expect(submits.mock.calls.length).toBeLessThan(inputs.length)
-    expect(together.map(bits)).toEqual(alone)
-    await program.destroy()
-    device.destroy()
-  })
+  it.each([8, LONG])(
+    'pools each run of a batch by itself, also values whose sum would overflow, max %i',
+    async (maxTokens) => {
+      const random = testRandom(4)
+      const { op, size } = planOp({ kind: 'pooled', outputs: 3 }, 5)
+      const weights = Float32Array.from({ length: size }, () => random() - 0.5)
+      const device = await openDevice()
+      const program = await createProgram(device, {
+        weights,
+        ops: [poolLinearWgsl(op, { maxTokens, maxWidth: 5 })],
+        inputLength: maxTokens * 5,
+        scratchLength: maxTokens * 5,
+        maxOutputLength: 3,
+        batch: { inputWidth: 5, maxWidth: 5 },
+      })
+      const inputs = Array.from({ length: 30 }, (_, k) => {
+        const scale = [1, 3e38, 1e-38][k % 3] ?? 1
+        return Float32Array.from({ length: (1 + (k % 8)) * 5 }, () => (random() * 2 - 1) * scale)
+      })
+      const alone = []
+      for (const input of inputs) alone.push(bits(await program.run(input, input.length / 5, 3)))
+      const submits = vi.spyOn(device.queue, 'submit')
+      const together = await Promise.all(inputs.map((input) => program.run(input, input.length / 5, 3)))
+      expect(submits.mock.calls.length).toBeLessThan(inputs.length)
+      expect(together.map(bits)).toEqual(alone)
+      await program.destroy()
+      device.destroy()
+    },
+  )
 
   const [, tagDefinition] = definitions[0]!
   const { bytes } = seededWeights(tagDefinition, 5)
