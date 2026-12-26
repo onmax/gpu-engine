@@ -146,4 +146,79 @@ describe('decode of the tag template and example', () => {
     )
     expect(tokenized).toEqual([32 * MAX, 32 * MAX])
   })
+
+  it('skips leading ASCII whitespace before slicing a long text', () => {
+    const text = `${' '.repeat(2000)}convert 12 kg to pounds ${'x '.repeat(250_000)}`
+    const templateInputTags: readonly TemplateTag[] = ['other', 'count', 'item', ...Array(MAX - 3).fill('other')]
+    const exampleInputTags: readonly ExampleTag[] = [
+      'none',
+      'amount',
+      'from',
+      'none',
+      'to',
+      ...Array(MAX - 5).fill('none'),
+    ]
+
+    tokenized.length = 0
+    expect(templateDecode(templateInputTags, text)).toEqual(plainTemplate(templateInputTags, text))
+    expect(tokenized).toEqual([32 * MAX])
+
+    tokenized.length = 0
+    expect(exampleDecode(exampleInputTags, text)).toEqual(plainExample(exampleInputTags, text))
+    expect(tokenized).toEqual([32 * MAX])
+  })
+
+  it('bounds the second scan past a long leading token in a long text', () => {
+    const text = `https://example.com/${'a'.repeat(1000)} convert 12 kg to pounds ${'x '.repeat(250_000)}`
+    const templateInputTags: readonly TemplateTag[] = [
+      ...Array(9).fill('other'),
+      'other',
+      'count',
+      'item',
+      ...Array(MAX - 12).fill('other'),
+    ]
+    const exampleInputTags: readonly ExampleTag[] = [
+      ...Array(9).fill('none'),
+      'none',
+      'amount',
+      'from',
+      'none',
+      'to',
+      ...Array(MAX - 14).fill('none'),
+    ]
+
+    tokenized.length = 0
+    expect(templateDecode(templateInputTags, text)).toEqual(plainTemplate(templateInputTags, text))
+    expect(tokenized).toHaveLength(2)
+    expect(Math.max(...tokenized)).toBeLessThan(2000)
+
+    tokenized.length = 0
+    expect(exampleDecode(exampleInputTags, text)).toEqual(plainExample(exampleInputTags, text))
+    expect(tokenized).toHaveLength(2)
+    expect(Math.max(...tokenized)).toBeLessThan(2000)
+  })
+
+  it('trims trailing ASCII whitespace without re-tokenizing the tail', () => {
+    const shortWithTail = `convert 12 kg${' '.repeat(100_000)}`
+    const shortTags: readonly ExampleTag[] = ['none', 'amount', 'from']
+    tokenized.length = 0
+    expect(exampleDecode(shortTags, shortWithTail)).toEqual(plainExample(shortTags, shortWithTail))
+    expect(tokenized).toEqual([32 * shortTags.length])
+
+    const longWordWithTail = `${'a'.repeat(600)}${' '.repeat(100_000)}`
+    const oneTag: readonly TemplateTag[] = ['item']
+    tokenized.length = 0
+    expect(templateDecode(oneTag, longWordWithTail)).toEqual(plainTemplate(oneTag, longWordWithTail))
+    expect(tokenized).toEqual([32, 600])
+  })
+
+  it.each([
+    ['leading spaces before a combining mark', `${' '.repeat(2000)}12 kg\u0301 to lb ${'x '.repeat(20_000)}`],
+    ['long ASCII token joined by a combining mark', `${'a'.repeat(600)}\u0301 12 kg to lb ${'x '.repeat(5000)}`],
+    ['long ASCII token followed by a non-BMP combining mark', `${'a'.repeat(600)}\u{1D165} 12 kg to lb`],
+    ['long ASCII token followed by emoji', `${'a'.repeat(600)}\u{1F600} 12 kg to lb`],
+    ['leading non-ASCII spaces', `${'\u00A0'.repeat(600)}12 kg to lb`],
+  ])('matches plain tokenize on %s', (_, text) => {
+    check(text, random(19))
+  })
 })
