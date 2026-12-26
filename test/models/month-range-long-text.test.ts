@@ -169,7 +169,13 @@ describe('gpu-engine/month-range on long text', () => {
     // The repair neither changes a day or week word nor makes one.
     for (const word of DAY_WORDS) {
       expect(WORDS).not.toContain(word)
-      const forms = [word, word.toUpperCase(), word.charAt(0).toUpperCase() + word.slice(1), word.replace(/s$/u, 'ſ')]
+      const forms = [
+        word,
+        word.toUpperCase(),
+        word.charAt(0).toUpperCase() + word.slice(1),
+        word.replace(/s$/u, 'ſ'),
+        word.replace(/k/u, '\u212a'),
+      ]
       for (const form of forms) {
         expect(repair(form)).toBe(form)
         for (const text of [form, `90${form}`, `90 ${form}.`, `_${form}`]) expect(SUSPECT.test(text), text).toBe(true)
@@ -184,25 +190,226 @@ describe('gpu-engine/month-range on long text', () => {
     expect(gaps(repaired)).toEqual(gaps(typed))
   })
 
-  it('reads and repairs only the head of a long text', async () => {
+  it('reads and repairs only the head and local suspect windows of a long text', async () => {
     const lower = vi.spyOn(String.prototype, 'toLowerCase')
     try {
       const work = async (text: string) => {
         tokenized.length = 0
         lower.mockClear()
-        await run(text)
-        return { characters: tokenized.reduce((sum, length) => sum + length, 0), words: lower.mock.calls.length }
+        const result = await run(text)
+        return {
+          result,
+          characters: tokenized.reduce((sum, length) => sum + length, 0),
+          words: lower.mock.calls.length,
+        }
       }
       const short = await work(HEAD + 'septmber previuos '.repeat(20))
       expect(short.characters).toBeGreaterThan(0)
       expect(short.words).toBeGreaterThan(0)
       expect(await work(HEAD + 'septmber previuos '.repeat(5000))).toEqual(short)
-      // A date further on makes it read the whole text once more, and still repair only the head.
+
+      // A numeric date inside the head never triggers tail tokenization on clean prose.
+      const numericHead = `01/2026 to 06/2026 ${'report '.repeat(22)}`
+      const numericShort = await work(numericHead + 'septmber previuos '.repeat(20))
+      expect(await work(numericHead + 'septmber previuos '.repeat(5000))).toEqual(numericShort)
+
+      // A harmless day word in the tail checks only its preceding word without tokenizing the tail.
+      const everyDay = `${HEAD}${'septmber previuos '.repeat(5000)}every day`
+      const everyDayWork = await work(everyDay)
+      expect(everyDayWork.result.parts).toHaveLength(2)
+      expect(everyDayWork.characters).toBe(short.characters)
+
+      // A date further on tokenizes only its local numeric window, and still repairs only the head.
       const dated = `${HEAD}${'septmber previuos '.repeat(5000)}2026-12 `
-      expect(await work(dated)).toEqual({ characters: short.characters + dated.length, words: short.words })
+      const datedWork = await work(dated)
+      expect(datedWork.result.parts).toHaveLength(2)
+      expect(datedWork.characters).toBe(short.characters + '2026-12'.length)
+      expect(datedWork.words).toBe(short.words)
+
+      // An invalid date or day count in the tail invalidates the range with only local work.
+      const badDate = `${HEAD}${'septmber previuos '.repeat(5000)}13/2026 `
+      const badDateWork = await work(badDate)
+      expect(badDateWork.result.parts).toHaveLength(0)
+      expect(badDateWork.characters).toBe(short.characters + '13/2026'.length)
+
+      const badDays = `${HEAD}${'septmber previuos '.repeat(5000)}90 days`
+      const badDaysWork = await work(badDays)
+      expect(badDaysWork.result.parts).toHaveLength(0)
+      expect(badDaysWork.characters).toBe(short.characters)
     } finally {
       lower.mockRestore()
     }
+  })
+
+  it('matches the plain path on 500K texts with numeric heads and tail patterns', async () => {
+    const prose = 'report customer revenue growth summary '.repeat(12_820)
+    const numericHead = `01/2026 to 06/2026 ${'report '.repeat(22)}`
+    const none = { past: null, future: null, parts: [], open: null, ytd: false, all: false }
+
+    const validNumeric = await run(`${numericHead}${prose}`)
+    expect(validNumeric.parts).toHaveLength(2)
+    expect(validNumeric).toEqual(await plain(`${numericHead}report`))
+
+    const validEveryDay = await run(`${HEAD}${prose}every day`)
+    expect(validEveryDay.parts).toHaveLength(2)
+
+    const validDate = await run(`${HEAD}${prose}2026-12`)
+    expect(validDate.parts).toHaveLength(2)
+
+    expect(await run(`${HEAD}${prose}13/2026`)).toEqual(none)
+    expect(await run(`${HEAD}${prose}90 days`)).toEqual(none)
+  })
+
+  it('matches the plain path on boundary-straddling, chained, and Unicode edge cases', async () => {
+    const cases: string[] = [
+      // Boundary-straddling dates, decimals, apostrophes, tags-aware dashes, and huge whitespace gaps across tokens 18..30.
+      ...Array.from({ length: 13 }, (_, offset) => offset + 18).flatMap((pad) => [
+        `jan 2026 ${'report '.repeat(pad)}13/2026 report`,
+        `jan 2026 ${'report '.repeat(pad)}13 / 2026 report`,
+        `jan 2026 ${'report '.repeat(pad)}13/'26 report`,
+        `jan 2026 ${'report '.repeat(pad)}Jan '26 - '27 report`,
+        `jan 2026 ${'report '.repeat(pad)}Jan 26 - 06/27 report`,
+        `jan 2026 ${'report '.repeat(pad)}Jan 26 - 13/27 report`,
+        `jan 2026 ${'report '.repeat(pad)}2026-01-00 report`,
+        `jan 2026 ${'report '.repeat(pad)}2026-01-13/2026 report`,
+        `jan 2026 ${'report '.repeat(pad)}2026-01.5 years report`,
+        `jan 2026 ${'report '.repeat(pad)}2026-01.5${' '.repeat(500)}years`,
+        `jan 2026 ${'report '.repeat(pad)}1/0/2026 report`,
+        `jan 2026 ${'report '.repeat(pad)}1/2.5 years report`,
+        `jan 2026 ${'report '.repeat(pad)}1.5${' '.repeat(500)}monts`,
+        `jan 2026 ${'report '.repeat(pad)}two${' '.repeat(500)}days`,
+        `jan 2026 ${'report '.repeat(pad)}ninty${' '.repeat(500)}w\u212a\u017f`,
+      ]),
+      // Chained dates, Unicode whitespace, BOM, Kelvin sign, long s, Arabic-Indic digits, combining marks, lone surrogates.
+      `${HEAD}01/26-06/27-13/28`,
+      `${HEAD}01/26-06/27-00/28`,
+      `${HEAD}01/26/00`,
+      `${HEAD}1/2-3/4-5/2026`,
+      `${HEAD}1/2-3/4-13/2026`,
+      `${HEAD}13\ufeff/2026`,
+      `${HEAD}13/\ufeff2026`,
+      `${HEAD}13\ufeff/00/2026`,
+      `${HEAD}13\u0301/2026`,
+      `${HEAD}13/\u03012026`,
+      `${HEAD}13/'\u03012026`,
+      `${HEAD}13/2026\u0301`,
+      `${HEAD}13/2026\u0663`,
+      `${HEAD}\u066313/2026`,
+      `${HEAD}2026\u03012026 days`,
+      `${HEAD}2025\u{e0100}26 weeks`,
+      `${HEAD}\u0663\u030190 days`,
+      `${HEAD}a\u030190 days`,
+      `${HEAD}123${'\u0301'.repeat(35)}five days`,
+      `${HEAD}${'\u00e9'.repeat(60)}90 days`,
+      `${HEAD}${'\u00e9'.repeat(60)} days`,
+      `${HEAD}fiv\u00e9 days`,
+      `${HEAD}five\u0301 days`,
+      `${HEAD}90w\u212a`,
+      `${HEAD}90wee\u212a\u017f`,
+      `${HEAD}1.5 ye\u00e1rs`,
+      `${HEAD}1.5 year\u017f`,
+      `${HEAD}1.5 years\u0301`,
+      `${HEAD}1.5\u0301 years`,
+      `${HEAD}1.5👍1.5 years`,
+      `${HEAD}1.5\u0085\u00a0\u3000years`,
+      `${HEAD}13\u0085/\u00a0'\u30002026`,
+      `${HEAD}90days\u{e0100}`,
+      `${HEAD}x\u0301days`,
+      `${HEAD}90 \ud83ddays`,
+      `${HEAD}01/26-\u066313/2026`,
+      `${HEAD}1.5, 6 years`,
+      `${HEAD}1.5,6 years`,
+      `${HEAD}1.5/2026 days`,
+    ]
+    for (const text of cases) {
+      const expected = await plain(text)
+      const actual = await run(text)
+      if (JSON.stringify(actual) !== JSON.stringify(expected)) expect(actual, JSON.stringify(text)).toEqual(expected)
+    }
+    // Direct 3-argument decode() without headLength matches shipped run().
+    const sample = `${HEAD}report 13/2026`
+    const head = headOf(sample)
+    const repaired = correct(head)
+    const [error, tags] = await model.run(repaired)
+    if (error) throw new Error(error.message)
+    expect(decode(tags, repaired, sample)).toEqual(await plain(sample))
+  })
+
+  it('answers like the plain path on 5,000 randomized long texts cut at the head', async () => {
+    const next = random(20261226)
+    const pick = (items: readonly string[]) => items[Math.floor(next() * items.length)]!
+    const heads = ['jan 2026 to septmber 2026 ', '01/2026 to 06/2026 ', 'last 6 months ', "Jan '26 - 06/27 ", 'report ']
+    const pool = [
+      'jan',
+      '2026',
+      '26',
+      '27',
+      '01',
+      '06',
+      '12',
+      '13',
+      '00',
+      '0',
+      '1',
+      '2',
+      '5',
+      '90',
+      '/',
+      '-',
+      '.',
+      ',',
+      "'",
+      ' ',
+      '  ',
+      '\u0085',
+      '\u00a0',
+      '\ufeff',
+      '\n',
+      'days',
+      'day',
+      'week',
+      'weeks',
+      'wk',
+      'wks',
+      'day\u017f',
+      'w\u212a',
+      'wee\u212a\u017f',
+      'years',
+      'monts',
+      'm',
+      'y',
+      'year\u017f',
+      'ye\u00e1rs',
+      'two',
+      'five',
+      'ninty',
+      'fiv\u00e9',
+      'zero',
+      'report',
+      'every',
+      'weekday',
+      '\u0301',
+      '\u{e0100}',
+      '\u0663',
+      '\ud83d',
+      '👍',
+      '一月',
+    ]
+    let cutCount = 0
+    for (let round = 0; round < 5000; round++) {
+      let text = pick(heads)
+      const pad = 20 + Math.floor(next() * 12)
+      for (let i = 0; i < pad; i++) text += next() < 0.75 ? 'report ' : `${pick(pool)}${next() < 0.6 ? ' ' : ''}`
+      const tailTokens = 8 + Math.floor(next() * 24)
+      for (let i = 0; i < tailTokens; i++) text += pick(pool)
+      if (headOf(text) === text) text += ' report'.repeat(40)
+      expect(headOf(text)).not.toBe(text)
+      cutCount++
+      const expected = await plain(text)
+      const actual = await run(text)
+      if (JSON.stringify(actual) !== JSON.stringify(expected)) expect(actual, JSON.stringify(text)).toEqual(expected)
+    }
+    expect(cutCount).toBe(5000)
   })
 
   it.each([

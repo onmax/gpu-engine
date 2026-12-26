@@ -111,21 +111,26 @@ const UNIT_MONTHS: Readonly<Record<Unit, number>> = { month: 1, quarter: 3, year
 const DIGITS = /^\d+$/u
 const COUNT_UNIT = /^(?:months?|mo|mos|mths?|m|years?|yrs?|y|quarters?|qtrs?|q)$/iu
 const NUMERIC_SEP = /^[/.-]$/u
+const DECIMAL_FRAC = /^(?:\d{1,3}|\d{5,})$/u
 const SHORT_UNITS = 'days?|weeks?|wks?'
 const SHORT_UNIT = new RegExp(`^(?:${SHORT_UNITS})$`, 'iu')
 const ONE_UNIT = /^(?:month|year|yr|quarter|qtr)$/iu
 const FISCAL = /^(?:fiscal|financial|calendar)$/iu
+const LETTER_OR_MARK = /^[\p{L}\p{M}]$/u
+const DIGIT_OR_MARK = /^[\p{Nd}\p{M}]$/u
+const MARK = /^\p{M}$/u
+const EMPTY_TAGS: readonly Tag[] = []
 
 /** The most tokens `decode` reads by position: the 24 the model tags (`input.max`) and the 2 after them. */
 export const HEAD_TOKENS = 26
+const SUSPECT_SOURCE = `\\d[\\s\\u0085]*[/.,-][\\s\\u0085]*(?:'[\\s\\u0085]*)?(?=\\d)|(?:${SHORT_UNITS})(?![a-z])`
 /**
  * Found in every text where `invalidDate` or `uncountable` is true. Both need digits, one of `/.-,` and digits with
- * only spaces and an apostrophe between, or a day or week word. A letter beside that word would be part of its token.
+ * only spaces and an apostrophe between, or a day or week word. Token boundaries around a word match are verified by
+ * the caller so the regex stays prefix-scannable.
  */
-export const SUSPECT = new RegExp(
-  `\\d[\\s\\u0085]*[/.,-][\\s\\u0085]*(?:'[\\s\\u0085]*)?\\d|(?:^|[^a-z])(?:${SHORT_UNITS})(?![a-z])`,
-  'iu',
-)
+export const SUSPECT = new RegExp(SUSPECT_SOURCE, 'iu')
+const TAIL_SUSPECT = new RegExp(SUSPECT_SOURCE, 'giu')
 
 /** The start of a long text that holds its first `HEAD_TOKENS` tokens, or the whole text when it is not longer. */
 export function headOf(text: string): string {
@@ -137,28 +142,39 @@ export function headOf(text: string): string {
   return text
 }
 
-/** Consume whole endpoints so the dash between two dates cannot join their inner numbers. */
-function invalidDate(tokens: ReturnType<typeof tokenize>, tags: readonly Tag[]): boolean {
-  for (let at = 1; at + 1 < tokens.length; at++) {
+/**
+ * Consume whole endpoints so the dash between two dates cannot join their inner numbers.
+ * Returns `-1` when an invalid date is found, else the token index where scanning would continue if more tokens follow.
+ */
+function scanDates(
+  tokens: ReturnType<typeof tokenize>,
+  tags: readonly Tag[],
+  tagOffset = 0,
+  startAt = 1,
+  stopAtIncomplete = false,
+): number {
+  let at = startAt
+  for (; at + 1 < tokens.length; at++) {
     const separator = tokens[at]!.text
     if (!NUMERIC_SEP.test(separator)) continue
     const left = tokens[at - 1]!.text
     const end = tokens[at + 1]!.text === "'" ? at + 2 : at + 1
-    const right = tokens[end]?.text ?? ''
+    if (end >= tokens.length) return stopAtIncomplete ? at : tokens.length
+    const right = tokens[end]!.text
     if (!DIGITS.test(left) || !DIGITS.test(right)) continue
     // A dash can join years (2026-27) or follow a complete period (Jan '26 - 06/27).
-    if (separator === '-' && tags[at - 1] === 'year') {
+    if (separator === '-' && tags[at + tagOffset - 1] === 'year') {
       const beforeYear = tokens[at - 2]?.text === "'" ? at - 3 : at - 2
-      if (tags[end] === 'year' || tags[beforeYear] === 'month') continue
+      if (tags[end + tagOffset] === 'year' || tags[beforeYear + tagOffset] === 'month') continue
     }
     if (left.length === 4 && right.length <= 2) {
-      if (monthOf(right) === null) return true
+      if (monthOf(right) === null) return -1
     } else if (left.length <= 2 && yearOf(right) !== null) {
-      if (monthOf(left) === null) return true
+      if (monthOf(left) === null) return -1
     } else continue
     at = end + 1
   }
-  return false
+  return at
 }
 
 /** A count the result cannot hold, since it counts whole months: "1.5 years", "90 days". `fix` repairs a word not yet repaired. */
@@ -173,8 +189,321 @@ function uncountable(tokens: ReturnType<typeof tokenize>, fix: (word: string) =>
     const whole = tokens[at - 3]
     if (point.end !== count.start || whole?.end !== point.start || !DIGITS.test(whole.text)) return false
     // Four digits after the point are a year, as in "01.2026 m".
-    return /^(?:\d{1,3}|\d{5,})$/u.test(count.text) && COUNT_UNIT.test(fix(token.text))
+    return DECIMAL_FRAC.test(count.text) && COUNT_UNIT.test(fix(token.text))
   })
+}
+
+function isSpaceCode(code: number): boolean {
+  if (code === 32 || (code >= 9 && code <= 13)) return true
+  if (code < 0x85) return false
+  return (
+    code === 0x85 ||
+    code === 0xa0 ||
+    code === 0x1680 ||
+    (code >= 0x2000 && code <= 0x200a) ||
+    code === 0x2028 ||
+    code === 0x2029 ||
+    code === 0x202f ||
+    code === 0x205f ||
+    code === 0x3000
+  )
+}
+
+function isAsciiDigit(code: number): boolean {
+  return code >= 48 && code <= 57
+}
+
+function isAsciiLetter(code: number): boolean {
+  const lower = code | 32
+  return lower >= 97 && lower <= 122
+}
+
+function isChainSepCode(code: number): boolean {
+  return code === 44 || code === 45 || code === 46 || code === 47
+}
+
+function skipSpaceForward(text: string, pos: number): number {
+  let at = pos
+  while (at < text.length && isSpaceCode(text.charCodeAt(at))) at++
+  return at
+}
+
+function skipSpaceBackward(text: string, pos: number): number {
+  let at = pos
+  while (at > 0 && isSpaceCode(text.charCodeAt(at - 1))) at--
+  return at
+}
+
+function codePointBefore(text: string, pos: number): { point: number; units: number } {
+  const lo = text.charCodeAt(pos - 1)
+  if (lo >= 0xdc00 && lo <= 0xdfff && pos >= 2) {
+    const hi = text.charCodeAt(pos - 2)
+    if (hi >= 0xd800 && hi <= 0xdbff) {
+      return { point: ((hi - 0xd800) << 10) + (lo - 0xdc00) + 0x10000, units: 2 }
+    }
+  }
+  return { point: lo, units: 1 }
+}
+
+function isLetterOrMarkBefore(text: string, pos: number): boolean {
+  if (pos <= 0) return false
+  const lo = text.charCodeAt(pos - 1)
+  if (lo < 0x80) return isAsciiLetter(lo)
+  return LETTER_OR_MARK.test(String.fromCodePoint(codePointBefore(text, pos).point))
+}
+
+function isLetterOrMarkAt(text: string, pos: number): boolean {
+  if (pos >= text.length) return false
+  const code = text.charCodeAt(pos)
+  if (code < 0x80) return isAsciiLetter(code)
+  return LETTER_OR_MARK.test(String.fromCodePoint(text.codePointAt(pos)!))
+}
+
+function hasMarkAt(text: string, pos: number): boolean {
+  if (pos >= text.length) return false
+  const code = text.charCodeAt(pos)
+  if (code < 0x80) return false
+  return MARK.test(String.fromCodePoint(text.codePointAt(pos)!))
+}
+
+function skipDigitTokenForward(text: string, pos: number): number {
+  let at = pos
+  while (at < text.length) {
+    const code = text.charCodeAt(at)
+    if (isAsciiDigit(code)) {
+      at++
+      continue
+    }
+    if (code < 0x80 || isSpaceCode(code)) break
+    const point = text.codePointAt(at)!
+    if (!DIGIT_OR_MARK.test(String.fromCodePoint(point))) break
+    at += point > 0xffff ? 2 : 1
+  }
+  return at
+}
+
+function findDigitTokenStart(text: string, pos: number, minStart: number): number {
+  let at = pos
+  while (at > minStart) {
+    const code = text.charCodeAt(at - 1)
+    if (isAsciiDigit(code)) {
+      at--
+      continue
+    }
+    if (code < 0x80 || isSpaceCode(code)) break
+    const prev = codePointBefore(text, at)
+    if (!DIGIT_OR_MARK.test(String.fromCodePoint(prev.point))) break
+    at -= prev.units
+  }
+  return at
+}
+
+function extendChainAfterDigits(text: string, afterDigits: number): number {
+  let pos = afterDigits
+  let end = afterDigits
+  while (pos < text.length) {
+    const sepAt = skipSpaceForward(text, pos)
+    if (sepAt >= text.length || !isChainSepCode(text.charCodeAt(sepAt))) break
+    let next = sepAt + 1
+    if (hasMarkAt(text, next)) break
+    next = skipSpaceForward(text, next)
+    if (next < text.length && text.charCodeAt(next) === 39) {
+      next++
+      if (hasMarkAt(text, next)) break
+      next = skipSpaceForward(text, next)
+    }
+    if (next >= text.length || !isAsciiDigit(text.charCodeAt(next))) break
+    pos = skipDigitTokenForward(text, next)
+    end = pos
+  }
+  return end
+}
+
+function extendChainFromDigit(text: string, digitAt: number): number {
+  return extendChainAfterDigits(text, skipDigitTokenForward(text, digitAt))
+}
+
+function extendChainAfterSep(text: string, start: number): number {
+  let next = skipSpaceForward(text, start)
+  if (next < text.length && text.charCodeAt(next) === 39) {
+    next++
+    if (hasMarkAt(text, next)) return start
+    next = skipSpaceForward(text, next)
+  }
+  if (next >= text.length || !isAsciiDigit(text.charCodeAt(next))) return start
+  return extendChainFromDigit(text, next)
+}
+
+function extendChainAfterApostrophe(text: string, start: number): number {
+  const next = skipSpaceForward(text, start)
+  if (next >= text.length || !isAsciiDigit(text.charCodeAt(next))) return start
+  return extendChainFromDigit(text, next)
+}
+
+function endsWithDecimal(tokens: ReturnType<typeof tokenize>): boolean {
+  const count = tokens.length
+  if (count < 3) return false
+  const whole = tokens[count - 3]!
+  const point = tokens[count - 2]!
+  const frac = tokens[count - 1]!
+  return (
+    (point.text === '.' || point.text === ',') &&
+    whole.end === point.start &&
+    point.end === frac.start &&
+    DIGITS.test(whole.text) &&
+    DECIMAL_FRAC.test(frac.text)
+  )
+}
+
+function hasFollowingCountUnit(whole: string, pos: number): boolean {
+  const start = skipSpaceForward(whole, pos)
+  if (start >= whole.length) return false
+  const code = whole.charCodeAt(start)
+  if (code < 0x80) {
+    if (!isAsciiLetter(code)) return false
+    let end = start + 1
+    while (end < whole.length && isAsciiLetter(whole.charCodeAt(end))) end++
+    if (end === whole.length || whole.charCodeAt(end) < 0x80) {
+      return end - start <= 12 && COUNT_UNIT.test(repair(whole.slice(start, end)))
+    }
+  }
+  let end = Math.min(whole.length, start + 32)
+  if (end < whole.length && whole.charCodeAt(end) >= 0xdc00 && whole.charCodeAt(end) <= 0xdfff) end++
+  const tokens = tokenize(whole.slice(start, end))
+  const first = tokens[0]
+  if (first === undefined) return false
+  if (end < whole.length && first.end >= end - start - 2) return false
+  return COUNT_UNIT.test(repair(first.text))
+}
+
+function isCountBefore(whole: string, headEnd: number, headTokens: ReturnType<typeof tokenize>, pos: number): boolean {
+  const prevEnd = skipSpaceBackward(whole, pos)
+  if (prevEnd === 0) return false
+  if (prevEnd === headEnd) {
+    const last = headTokens.at(-1)
+    return last !== undefined && numberOf(last.text) !== null
+  }
+  const code = whole.charCodeAt(prevEnd - 1)
+  if (code < 0x80) {
+    if (isAsciiDigit(code)) {
+      let start = prevEnd - 1
+      while (start > headEnd && isAsciiDigit(whole.charCodeAt(start - 1))) start--
+      if (start === headEnd || whole.charCodeAt(start - 1) < 0x80) return true
+      // Walk past any combining marks; a preceding digit (ASCII or \p{Nd}) joins into a non-pure-ASCII digit token.
+      let check = start
+      while (check > headEnd) {
+        const before = whole.charCodeAt(check - 1)
+        if (before < 0x80) return !isAsciiDigit(before)
+        const prev = codePointBefore(whole, check)
+        const ch = String.fromCodePoint(prev.point)
+        if (!MARK.test(ch)) return !DIGIT_OR_MARK.test(ch)
+        check -= prev.units
+      }
+      return true
+    }
+    if (isAsciiLetter(code)) {
+      let start = prevEnd - 1
+      while (start > headEnd && isAsciiLetter(whole.charCodeAt(start - 1))) start--
+      if (start === headEnd || !isLetterOrMarkBefore(whole, start)) {
+        return prevEnd - start <= 16 && numberOf(repair(whole.slice(start, prevEnd))) !== null
+      }
+    } else {
+      return false
+    }
+  }
+  // Non-ASCII character inside or adjacent to the preceding token.
+  let start = prevEnd
+  while (start > headEnd && !isSpaceCode(whole.charCodeAt(start - 1))) {
+    const prev = codePointBefore(whole, start)
+    start -= prev.units
+    if (prevEnd - start >= 32 && !MARK.test(String.fromCodePoint(prev.point))) break
+  }
+  const tokens = tokenize(whole.slice(start, prevEnd))
+  const last = tokens.at(-1)
+  if (last === undefined) return false
+  // A single token spanning an un-bounded >= 32-char slice is too long to be a word number (digits already handled).
+  if (tokens.length === 1 && start > headEnd && !isSpaceCode(whole.charCodeAt(start - 1))) return false
+  return numberOf(repair(last.text)) !== null
+}
+
+function hasBadBoundary(
+  whole: string,
+  headEnd: number,
+  headTokens: ReturnType<typeof tokenize>,
+  tags: readonly Tag[],
+  resumeAt: number,
+): number {
+  if (endsWithDecimal(headTokens) && hasFollowingCountUnit(whole, headEnd)) return -1
+  const h = headTokens.length
+  const lastText = headTokens[h - 1]?.text
+  if (lastText === undefined) return headEnd
+  let chainEnd = headEnd
+  if (DIGITS.test(lastText)) {
+    const adjacentDot = headEnd < whole.length && (whole.charCodeAt(headEnd) === 46 || whole.charCodeAt(headEnd) === 44)
+    if (resumeAt <= h || adjacentDot) {
+      const nextAt = skipSpaceForward(whole, headEnd)
+      if (adjacentDot || (nextAt < whole.length && isChainSepCode(whole.charCodeAt(nextAt)))) {
+        chainEnd = extendChainAfterDigits(whole, headEnd)
+      }
+    }
+  } else if (NUMERIC_SEP.test(lastText) || lastText === ',') {
+    const adjacentDecimal =
+      (lastText === '.' || lastText === ',') &&
+      h >= 2 &&
+      headTokens[h - 2]!.end === headTokens[h - 1]!.start &&
+      DIGITS.test(headTokens[h - 2]!.text) &&
+      headEnd < whole.length &&
+      isAsciiDigit(whole.charCodeAt(headEnd))
+    if ((resumeAt <= h && NUMERIC_SEP.test(lastText)) || adjacentDecimal) {
+      chainEnd = extendChainAfterSep(whole, headEnd)
+    }
+  } else if (lastText === "'" && resumeAt <= h && h >= 2 && NUMERIC_SEP.test(headTokens[h - 2]!.text)) {
+    chainEnd = extendChainAfterApostrophe(whole, headEnd)
+  }
+  if (chainEnd === headEnd) return headEnd
+  const repairedEnd = headTokens[h - 1]!.end
+  const keep = Math.min(h, 5)
+  const base = h - keep
+  const tailTokens = tokenize(whole.slice(headEnd, chainEnd)).map((token) => ({
+    text: token.text,
+    start: token.start + repairedEnd,
+    end: token.end + repairedEnd,
+  }))
+  const combined = [...headTokens.slice(base), ...tailTokens]
+  if (scanDates(combined, tags, base, resumeAt - base) === -1) return -1
+  if (uncountable(combined, repair)) return -1
+  if (endsWithDecimal(combined) && hasFollowingCountUnit(whole, chainEnd)) return -1
+  return chainEnd
+}
+
+function hasBadTail(
+  whole: string,
+  headEnd: number,
+  headTokens: ReturnType<typeof tokenize>,
+  tags: readonly Tag[],
+  resumeAt: number,
+): boolean {
+  const tailStart = hasBadBoundary(whole, headEnd, headTokens, tags, resumeAt)
+  if (tailStart === -1) return true
+  TAIL_SUSPECT.lastIndex = tailStart
+  let match: RegExpExecArray | null
+  while ((match = TAIL_SUSPECT.exec(whole)) !== null) {
+    const mStart = match.index
+    if (isAsciiDigit(whole.charCodeAt(mStart))) {
+      const chainStart = findDigitTokenStart(whole, mStart, tailStart)
+      const chainEnd = extendChainFromDigit(whole, mStart)
+      const chainTokens = tokenize(whole.slice(chainStart, chainEnd))
+      if (scanDates(chainTokens, EMPTY_TAGS) === -1) return true
+      if (endsWithDecimal(chainTokens) && hasFollowingCountUnit(whole, chainEnd)) return true
+      if (chainEnd > TAIL_SUSPECT.lastIndex) TAIL_SUSPECT.lastIndex = chainEnd
+    } else {
+      const mEnd = mStart + match[0].length
+      if (mEnd < whole.length && isLetterOrMarkAt(whole, mEnd)) continue
+      if (mStart > headEnd && isLetterOrMarkBefore(whole, mStart)) continue
+      if (isCountBefore(whole, headEnd, headTokens, mStart)) return true
+    }
+  }
+  return false
 }
 
 /** "full year" names the current year, where the `all` tag alone would mean the full history. */
@@ -276,15 +605,17 @@ function nearestUnit(relatives: readonly Relative[], index: number): Unit {
 
 const empty = (): Result => ({ past: null, future: null, parts: [], open: null, ytd: false, all: false })
 
+function isEmpty(result: Result): boolean {
+  return result.past === null && result.future === null && result.parts.length === 0 && !result.ytd && !result.all
+}
+
+const identity = (word: string): string => word
+
 /** `whole` is the typed text when `input` is only its repaired head: a bad date or count after the head still counts. */
-export function decode(tags: readonly Tag[], input: string, whole?: string): Result {
+export function decode(tags: readonly Tag[], input: string, whole?: string, headLength?: number): Result {
   const tokens = tokenize(input)
-  if (whole === undefined) {
-    if (invalidDate(tokens, tags) || uncountable(tokens, (word) => word)) return empty()
-  } else if (SUSPECT.test(whole)) {
-    const typed = tokenize(whole)
-    if (invalidDate(typed, tags) || uncountable(typed, repair)) return empty()
-  }
+  const resumeAt = scanDates(tokens, tags, 0, 1, whole !== undefined)
+  if (resumeAt === -1 || uncountable(tokens, identity)) return empty()
   // Exact count words before a unit carry more information than a missing or partial count tag.
   const labels = [...tags]
   for (let at = 1; at < labels.length && at < tokens.length; at++) {
@@ -311,7 +642,11 @@ export function decode(tags: readonly Tag[], input: string, whole?: string): Res
     }
   }
   wholePeriod(labels, tokens)
-  return assemble(labels, tokens)
+  const result = assemble(labels, tokens)
+  if (whole === undefined || isEmpty(result)) return result
+  const headEnd = headLength ?? headOf(whole).length
+  if (headEnd < whole.length && hasBadTail(whole, headEnd, tokens, tags, resumeAt)) return empty()
+  return result
 }
 
 /** Interpret the supplied tags without correcting them, also used by the word-list baseline. */

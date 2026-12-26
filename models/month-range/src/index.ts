@@ -49,7 +49,7 @@ export async function load(options: LoadOptions): Promise<Loaded> {
       const repaired = correct(head)
       const [error, tags] = await runtime.run(repaired)
       return error === undefined
-        ? [undefined, decode(tags, repaired, head === text ? undefined : text)]
+        ? [undefined, decode(tags, repaired, head === text ? undefined : text, head.length)]
         : [error, undefined]
     },
     inspect: () => runtime.inspect(),
