@@ -17,6 +17,8 @@ export const WEIGHTS_VERSION = 1
 
 export const MAGIC = [0x47, 0x50, 0x45, 0x57] // "GPEW"
 export const HEADER_BYTES = 24
+/** True on little-endian hosts, where Float32Array and Uint32Array bytes match the format's byte order. */
+export const LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1
 /** A tensor record with an empty name and rank 0: name length and padding, the type word, scale and payload size. */
 const MIN_RECORD_BYTES = 16
 
@@ -195,11 +197,22 @@ export function unpackPayload(
   const payload = reader.slice(header.bytes, what)
   const { count, scale } = header
   if (header.bitWidth === 32) {
-    const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength)
-    for (let index = 0; index < count; index++) {
-      const value = view.getFloat32(index * 4, true)
-      if (!Number.isFinite(value)) throw invalid(`${what} holds ${value} at value ${index}`)
-      target[offset + index] = value
+    if (LITTLE_ENDIAN && (payload.byteOffset & 3) === 0) {
+      const words = new Uint32Array(payload.buffer, payload.byteOffset, count)
+      const floats = new Float32Array(payload.buffer, payload.byteOffset, count)
+      for (let index = 0; index < count; index++) {
+        if ((words[index]! & 0x7f800000) === 0x7f800000) {
+          throw invalid(`${what} holds ${floats[index]} at value ${index}`)
+        }
+      }
+      target.set(floats, offset)
+    } else {
+      const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength)
+      for (let index = 0; index < count; index++) {
+        const value = view.getFloat32(index * 4, true)
+        if (!Number.isFinite(value)) throw invalid(`${what} holds ${value} at value ${index}`)
+        target[offset + index] = value
+      }
     }
     reader.padTo4(`${what} padding`)
     return
