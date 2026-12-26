@@ -55,18 +55,21 @@ export function liveRanges(
 }
 
 /**
- * Throws when a weight outside `ranges`, or its gradient, is not zero. The trainer never resets or steps those, so one
- * check before a checkpoint finds every write since the seed started.
+ * Throws when a weight outside `ranges` in one of `weights`, the float and the quantized ones, or its gradient, is not
+ * zero. The trainer never resets or steps those, so one check before a checkpoint finds every write since the seed
+ * started.
  */
-export function checkSkipped(ranges: readonly number[], weights: Float32Array, grads: Float32Array): void {
+export function checkSkipped(ranges: readonly number[], weights: readonly Float32Array[], grads: Float32Array): void {
   let from = 0
   for (let k = 0; k < ranges.length; k += 2) {
     const end = ranges[k]!
-    for (let index = from; index < end; index++) {
-      if (weights[index] !== 0 || grads[index] !== 0) {
-        throw new Error(
-          `the trainer skipped weight ${index} as unreached, but it is ${weights[index]} with gradient ${grads[index]}`,
-        )
+    for (const values of [...weights, grads]) {
+      for (let index = from; index < end; index++) {
+        if (values[index] !== 0) {
+          throw new Error(
+            `the trainer skipped weight ${index} as unreached, but its ${values === grads ? 'gradient' : 'value'} is ${values[index]}`,
+          )
+        }
       }
     }
     from = ranges[k + 1]!

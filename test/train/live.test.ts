@@ -305,19 +305,21 @@ describe('what the skip rests on', () => {
   })
 
   /** Trains with an `embed` backward pass that also writes to the last table row, which no input reaches. */
-  async function trainWritingLastRow(write: (w: Float32Array, grads: Float32Array, at: number) => void) {
+  async function trainWritingLastRow(write: (w: Float32Array, grads: Float32Array, at: number) => void, qatFrom = 0.5) {
     vi.spyOn(embedTrain, 'backward').mockImplementation((op, w, grads, cache, dy, n) => {
       const { offset, length } = op.tensors[0] ?? { offset: 0, length: 0 }
       write(w, grads, offset + length - 1)
       return original.backward(op, w, grads, cache, dy, n)
     })
-    return await train(definition, data, options)
+    return await train({ ...definition, quant: { kind: 'int6', qatFrom } }, data, options)
   }
 
   it('throws when a skipped weight gets a gradient or moves, instead of returning wrong weights', async () => {
     const message = 'the trainer skipped weight'
     await expect(trainWritingLastRow((_w, grads, at) => (grads[at] = 1e-30))).rejects.toThrow(message)
     await expect(trainWritingLastRow((w, _grads, at) => (w[at] = 1e-30))).rejects.toThrow(message)
+    // Every step runs on the quantized weights, so the write lands in those.
+    await expect(trainWritingLastRow((w, _grads, at) => (w[at] = 1e-30), 0)).rejects.toThrow(message)
     await expect(trainWritingLastRow(() => undefined)).resolves.toBeDefined()
   })
 
