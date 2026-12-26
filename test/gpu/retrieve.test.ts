@@ -3,10 +3,14 @@
 
 import { create } from 'webgpu'
 import { describe, expect, it, vi } from 'vite-plus/test'
+import { featurize } from '../../src/kit/featurize.ts'
+import { forward } from '../../src/kit/forward.ts'
+import { plan } from '../../src/kit/plan.ts'
 import { defineModel } from '../../src/define.ts'
 import { retrieve, scoreRows, scoreWgsl } from '../../src/heads/retrieve.ts'
-import { createProgram } from '../../src/runtime/program.ts'
+import { byteSize, createProgram } from '../../src/runtime/program.ts'
 import { loadModel, runLogits } from '../../src/runtime/load.ts'
+import { openWebGpuTarget } from '../../src/runtime/webgpu.ts'
 import type { Model, RetrieveHead, TableRow } from '../../src/types.ts'
 import { planOp, testRandom } from '../helpers/gradcheck.ts'
 import { gpuRig } from '../helpers/gpu-rig.ts'
@@ -159,5 +163,70 @@ describe.skipIf(!rig)(`retrieve WGSL on ${rig?.adapter ?? 'no adapter'}`, () => 
       const model = await loadModel(bytes, { backend: 'webgpu', gpu })
       expect((await model.run('open'))[0]?.code).toBe('RUN_TABLE_MISSING')
     })
+
+    it(
+      'runs a retrieve table larger than 128 MiB when the adapter supports it, else returns RUN_GPU_FAILED',
+      { timeout: 30_000 },
+      async () => {
+        const adapter = await gpu.requestAdapter()
+        if (!adapter) throw new Error('no adapter')
+        const largeDef = defineModel({
+          name: 'gpu-retrieve-large',
+          input: { kind: 'tokens', max: 16, rows: [{ kind: 'shape' }] },
+          net: [{ kind: 'embed', size: 16 }],
+          head: { kind: 'retrieve', size: 64 },
+          quant: { kind: 'int6', qatFrom: 0.7 },
+          budgets: { brotliBytes: 50_000, macsPerToken: 50_000 },
+        })
+        const largePlan = plan(largeDef)
+        const { weights } = seededWeights(largeDef, 9)
+        // 540,000 rows x 64 floats = 138,240,000 bytes (~131.8 MiB > 128 MiB WebGPU default storage binding limit).
+        const rows = 540_000
+        const size = 64
+        const vectors = new Float32Array(rows * size)
+        const pattern = Float32Array.from({ length: 1024 * size }, (_, index) => (((index * 7) % 13) - 6) * 0.05)
+        for (let start = 0; start < vectors.length; start += pattern.length) {
+          vectors.set(pattern.subarray(0, Math.min(pattern.length, vectors.length - start)), start)
+        }
+        // Give sampled rows distinct first entries so any indexing or offset bug shows up immediately.
+        for (let r = 0; r < rows; r += 4096) vectors[r * size] = ((r % 17) - 8) * 0.1
+        vectors[(rows - 1) * size] = 0.75
+
+        const needed = byteSize(weights.length + vectors.length)
+        const supported = adapter.limits.maxStorageBufferBindingSize >= needed && adapter.limits.maxBufferSize >= needed
+        const [openError, opened] = await openWebGpuTarget(
+          { kind: 'adapter', adapter, entry: gpu },
+          largePlan,
+          weights,
+          { ids: [], vectors, rows, size },
+        )
+        if (!supported) {
+          expect(openError?.code).toBe('RUN_GPU_FAILED')
+          return
+        }
+        if (openError) throw new Error(openError.message)
+        try {
+          const features = featurize(largeDef.input, 'open the file now')
+          const [runError, gpuScores] = await opened.backend.run(features)
+          if (runError) throw new Error(runError.message)
+          expect(gpuScores).toHaveLength(rows)
+          const query = forward(largePlan, weights, features.rows, features.count)
+          const sampleRows = [
+            ...Array.from({ length: 64 }, (_, i) => i),
+            ...Array.from({ length: 64 }, (_, i) => Math.floor(rows / 2) + i),
+            ...Array.from({ length: 64 }, (_, i) => rows - 64 + i),
+            ...Array.from({ length: 100 }, (_, i) => i * 5000),
+          ]
+          let largest = 0
+          for (const r of sampleRows) {
+            const expected = scoreRows(query, vectors.subarray(r * size, (r + 1) * size), 1, size)[0] ?? 0
+            largest = Math.max(largest, Math.abs((gpuScores[r] ?? 0) - expected))
+          }
+          expect(largest).toBeLessThanOrEqual(1e-4)
+        } finally {
+          await opened.backend.destroy()
+        }
+      },
+    )
   })
 })

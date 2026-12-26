@@ -17,7 +17,7 @@ import { kindOf } from '../kit/plan.ts'
 import type { FeatureRows, ModelPlan, OpSpec, RunError, RunResult } from '../types.ts'
 import { adapterName, infoName } from './adapter.ts'
 import { scopedGpuWork } from './gpu-work.ts'
-import { createProgram, NoBuffersError, type BufferSizes, type Program } from './program.ts'
+import { byteSize, createProgram, NoBuffersError, type BufferSizes, type Program } from './program.ts'
 import type { EncodedTable } from './table.ts'
 
 const defaultOps: OpRegistry = { layers: forwardOps, heads: headForwardOps }
@@ -130,6 +130,46 @@ function logitCount(plan: ModelPlan, n: number, tail: WgslTail | undefined): num
 
 /** A model with a longer `input.max` has smaller buffers for its short runs. */
 const SHORT_TOKENS = 512
+/** WebGPU default limits for storage buffer bindings (128 MiB) and buffers (256 MiB). */
+const DEFAULT_MAX_STORAGE_BINDING = 134_217_728
+const DEFAULT_MAX_BUFFER = 268_435_456
+
+function maxWidthOf(plan: ModelPlan): number {
+  return Math.max(...plan.ops.flatMap((op) => [op.inWidth, op.outWidth]))
+}
+
+/**
+ * Buffer limits to request from `adapter` when the model needs a buffer past WebGPU's defaults. Returns undefined
+ * when defaults suffice or the adapter exposes no higher limits.
+ */
+function requiredLimitsFor(
+  adapter: GPUAdapter,
+  plan: ModelPlan,
+  weights: Float32Array,
+  tail: WgslTail | undefined,
+): Record<string, number> | undefined {
+  const { limits }: Partial<Pick<GPUAdapter, 'limits'>> = adapter
+  if (limits === undefined) return undefined
+  const sizes = bufferSizes(plan, maxWidthOf(plan), tail)
+  const needed = byteSize(
+    Math.max(weights.length + (tail?.weights.length ?? 0), sizes.inputLength, sizes.scratchLength),
+  )
+  if (needed <= DEFAULT_MAX_STORAGE_BINDING) return undefined
+  const required: Record<string, number> = {}
+  const maxBuffer = limits.maxBufferSize
+  if (needed > DEFAULT_MAX_BUFFER && Number.isFinite(maxBuffer) && maxBuffer > DEFAULT_MAX_BUFFER) {
+    required.maxBufferSize = Math.min(needed, maxBuffer)
+  }
+  const maxStorage = limits.maxStorageBufferBindingSize
+  if (Number.isFinite(maxStorage) && maxStorage > DEFAULT_MAX_STORAGE_BINDING) {
+    const bufferCap =
+      required.maxBufferSize ??
+      (Number.isFinite(maxBuffer) ? Math.min(DEFAULT_MAX_BUFFER, maxBuffer) : DEFAULT_MAX_BUFFER)
+    const binding = Math.min(needed, maxStorage, Math.floor(bufferCap / 4) * 4)
+    if (binding > DEFAULT_MAX_STORAGE_BINDING) required.maxStorageBufferBindingSize = binding
+  }
+  return Object.keys(required).length > 0 ? required : undefined
+}
 
 /** The buffers of the model's longest run, and the smaller sets for shorter ones, smallest first (SPEC.md section 9). */
 function bufferSizes(plan: ModelPlan, maxWidth: number, tail: WgslTail | undefined) {
@@ -165,21 +205,16 @@ async function compileModel(
   tail: WgslTail | undefined,
   lost: Promise<never>,
 ): Promise<Program> {
-  const maxWidth = Math.max(...plan.ops.flatMap((op) => [op.inWidth, op.outWidth]))
+  const maxWidth = maxWidthOf(plan)
   const io: WgslIo = { maxTokens: plan.maxTokens, maxWidth }
   const passes: (readonly WgslPass[])[] = plan.ops.map((op) => forwardOpOf(ops, op.spec).wgsl(op, io))
-  let all = weights
-  if (tail !== undefined) {
-    passes.push(tail.passes)
-    all = new Float32Array(weights.length + tail.weights.length)
-    all.set(weights)
-    all.set(tail.weights, weights.length)
-  }
+  if (tail !== undefined) passes.push(tail.passes)
   const scoped = scopedGpuWork(device, () =>
     createProgram(
       device,
       {
-        weights: all,
+        weights,
+        ...(tail === undefined ? {} : { tailWeights: tail.weights }),
         ops: passes,
         ...bufferSizes(plan, maxWidth, tail),
         batch: { inputWidth: plan.slots, maxWidth },
@@ -234,7 +269,9 @@ async function createWebGpuBackendFrom(
   let name: string
   try {
     name = adapterName(adapter)
-    device = await adapter.requestDevice()
+    const requiredLimits = requiredLimitsFor(adapter, plan, weights, tail)
+    device =
+      requiredLimits === undefined ? await adapter.requestDevice() : await adapter.requestDevice({ requiredLimits })
   } catch (error) {
     return gpuFailed(`WebGPU setup failed: ${messageOf(error)}`)
   }
