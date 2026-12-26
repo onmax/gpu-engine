@@ -271,7 +271,7 @@ describe.skipIf(!rig)(`whole tag model on WebGPU, ${rig?.adapter ?? 'no adapter'
     const auto = await loadModel(bytes, { backend: 'auto', definition, gpu })
     expect(auto.inspect()).toMatchObject({ backend: 'cpu', reason: expect.stringContaining('not open yet') })
     const adapterThreshold = thresholdFor((await gpu.requestAdapter())?.info)
-    // Until a long run opens WebGPU the model knows no adapter, so its choices name the lowest threshold.
+    // Before WebGPU opens, the reason names the lowest threshold.
     let threshold: typeof adapterThreshold = {
       name: 'AUTO_WEBGPU_HARDWARE_MIN_MACS',
       macs: AUTO_WEBGPU_HARDWARE_MIN_MACS,
