@@ -55,7 +55,7 @@ function evaluationOf(project: Scored): Evaluation {
   return evaluation
 }
 
-function decodeHead(head: Head, logits: Float32Array, count: number, table?: EncodedTable): HeadOutput<Head> {
+export function decodeHead(head: Head, logits: Float32Array, count: number, table?: EncodedTable): HeadOutput<Head> {
   switch (head.kind) {
     case 'tag':
       return headForwardOps.tag.decode(head, logits, count)
