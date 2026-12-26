@@ -11,9 +11,10 @@ import type { Availability } from '../types.ts'
 export const AUTO_WEBGPU_MIN_MACS = 51_314_688
 
 /**
- * The same threshold on a hardware adapter: four times the crossover the same script measured on one GPU
- * (apple metal-3, Apple M4), recorded in docs/measurements/auto-threshold-hardware.json, which a test keeps equal to
- * this. The margin covers GPUs that are slower next to their CPU than that one. Real browser: not run.
+ * The same threshold on a hardware adapter: 15 times the crossover the same script measured on one GPU
+ * (apple metal-3, Apple M4), recorded in docs/measurements/auto-threshold-hardware.json. A test keeps the two equal,
+ * and at least 4 times the crossover. The margin covers GPUs that are slower next to their CPU than that one. Real
+ * browser: not run.
  */
 export const AUTO_WEBGPU_HARDWARE_MIN_MACS = 12_828_672
 

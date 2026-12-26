@@ -1,8 +1,8 @@
 {
   "chosen": 12828672,
-  "crossover": 3207168,
-  "margin": 4,
-  "rule": "the smallest multiply-add count from which WebGPU beat the CPU in every measured cell and every sweep of it, 3207168, times a safety margin of 4, since one GPU was measured",
+  "crossover": 847872,
+  "margin": 15.1,
+  "rule": "the smallest multiply-add count from which WebGPU beat the CPU in every measured cell and every sweep of it, 847872, times a safety margin of 15.1 (at least 4, and never a lower threshold than before), since one GPU was measured",
   "cpuWinsAtLargest": false,
   "adapter": "apple metal-3 Metal driver on macOS Version 26.2 (Build 25C56)",
   "adapterKind": "hardware adapter",
@@ -11,17 +11,17 @@
   "cpu": "Apple M4",
   "cores": 10,
   "node": "v24.12.0",
-  "date": "2026-12-25T16:49:32.467Z",
+  "date": "2026-12-26T01:39:58.035Z",
   "loadAverage": {
-    "start": [38.006, 40.354, 43.272],
+    "start": [6.219, 6.571, 6.979],
     "afterEachSweep": [
-      [38.406, 40.397, 43.271],
-      [38.406, 40.397, 43.271],
-      [38.053, 40.291, 43.216],
-      [38.053, 40.291, 43.216],
-      [36.447, 39.921, 43.068]
+      [5.961, 6.512, 6.956],
+      [5.961, 6.512, 6.956],
+      [5.961, 6.512, 6.956],
+      [10.688, 7.482, 7.295],
+      [10.688, 7.482, 7.295]
     ],
-    "end": [36.447, 39.921, 43.068]
+    "end": [10.688, 7.482, 7.295]
   },
   "sweep": {
     "widths": [8, 16, 32, 64, 128, 256],
@@ -38,20 +38,20 @@
       "macsPerToken": 312,
       "tokens": 1,
       "macs": 312,
-      "cpuMs": 0.002,
-      "webgpuMs": 0.465,
-      "cpuMsBySweep": [0.028, 0.002, 0.002, 0.001, 0.001],
-      "webgpuMsBySweep": [0.465, 0.886, 0.502, 0.395, 0.434]
+      "cpuMs": 0.001,
+      "webgpuMs": 0.217,
+      "cpuMsBySweep": [0.012, 0.001, 0.001, 0.001, 0.001],
+      "webgpuMsBySweep": [0.298, 0.21, 0.217, 0.212, 0.234]
     },
     {
       "width": 8,
       "macsPerToken": 312,
       "tokens": 4,
       "macs": 1248,
-      "cpuMs": 0.007,
-      "webgpuMs": 0.483,
-      "cpuMsBySweep": [0.044, 0.003, 0.007, 0.003, 0.011],
-      "webgpuMsBySweep": [0.552, 0.483, 0.462, 0.612, 0.441]
+      "cpuMs": 0.003,
+      "webgpuMs": 0.219,
+      "cpuMsBySweep": [0.033, 0.003, 0.003, 0.003, 0.003],
+      "webgpuMsBySweep": [0.31, 0.209, 0.219, 0.207, 0.223]
     },
     {
       "width": 8,
@@ -59,279 +59,279 @@
       "tokens": 16,
       "macs": 4992,
       "cpuMs": 0.01,
-      "webgpuMs": 0.49,
-      "cpuMsBySweep": [0.046, 0.01, 0.027, 0.01, 0.01],
-      "webgpuMsBySweep": [0.486, 0.996, 0.49, 0.623, 0.471]
+      "webgpuMs": 0.222,
+      "cpuMsBySweep": [0.033, 0.011, 0.01, 0.01, 0.01],
+      "webgpuMsBySweep": [0.329, 0.218, 0.222, 0.213, 0.267]
     },
     {
       "width": 8,
       "macsPerToken": 312,
       "tokens": 64,
       "macs": 19968,
-      "cpuMs": 0.07,
-      "webgpuMs": 0.717,
-      "cpuMsBySweep": [0.07, 0.039, 0.106, 0.038, 0.114],
-      "webgpuMsBySweep": [0.443, 1.035, 0.566, 0.717, 0.78]
+      "cpuMs": 0.039,
+      "webgpuMs": 0.226,
+      "cpuMsBySweep": [0.067, 0.039, 0.038, 0.039, 0.053],
+      "webgpuMsBySweep": [0.385, 0.223, 0.226, 0.22, 0.261]
     },
     {
       "width": 8,
       "macsPerToken": 312,
       "tokens": 256,
       "macs": 79872,
-      "cpuMs": 0.199,
-      "webgpuMs": 0.929,
-      "cpuMsBySweep": [0.199, 0.341, 0.158, 0.218, 0.163],
-      "webgpuMsBySweep": [0.69, 1.382, 1.004, 0.382, 0.929]
+      "cpuMs": 0.154,
+      "webgpuMs": 0.31,
+      "cpuMsBySweep": [0.275, 0.153, 0.149, 0.154, 0.204],
+      "webgpuMsBySweep": [0.668, 0.295, 0.299, 0.31, 0.412]
     },
     {
       "width": 16,
       "macsPerToken": 1008,
       "tokens": 1,
       "macs": 1008,
-      "cpuMs": 0.004,
-      "webgpuMs": 0.508,
-      "cpuMsBySweep": [0.002, 0.001, 0.004, 0.004, 0.004],
-      "webgpuMsBySweep": [0.382, 0.664, 1.001, 0.261, 0.508]
+      "cpuMs": 0.002,
+      "webgpuMs": 0.226,
+      "cpuMsBySweep": [0.002, 0.002, 0.002, 0.002, 0.002],
+      "webgpuMsBySweep": [0.314, 0.209, 0.226, 0.207, 0.378]
     },
     {
       "width": 16,
       "macsPerToken": 1008,
       "tokens": 4,
       "macs": 4032,
-      "cpuMs": 0.005,
-      "webgpuMs": 0.721,
-      "cpuMsBySweep": [0.015, 0.005, 0.005, 0.005, 0.005],
-      "webgpuMsBySweep": [0.347, 0.721, 0.904, 0.303, 0.726]
+      "cpuMs": 0.006,
+      "webgpuMs": 0.22,
+      "cpuMsBySweep": [0.007, 0.006, 0.006, 0.006, 0.007],
+      "webgpuMsBySweep": [0.349, 0.211, 0.22, 0.205, 0.409]
     },
     {
       "width": 16,
       "macsPerToken": 1008,
       "tokens": 16,
       "macs": 16128,
-      "cpuMs": 0.058,
-      "webgpuMs": 0.523,
-      "cpuMsBySweep": [0.067, 0.02, 0.058, 0.02, 0.058],
-      "webgpuMsBySweep": [0.479, 0.523, 2, 0.224, 0.874]
+      "cpuMs": 0.022,
+      "webgpuMs": 0.218,
+      "cpuMsBySweep": [0.024, 0.021, 0.021, 0.022, 0.023],
+      "webgpuMsBySweep": [0.319, 0.214, 0.218, 0.206, 0.239]
     },
     {
       "width": 16,
       "macsPerToken": 1008,
       "tokens": 64,
       "macs": 64512,
-      "cpuMs": 0.081,
-      "webgpuMs": 0.649,
-      "cpuMsBySweep": [0.081, 0.081, 0.081, 0.093, 0.086],
-      "webgpuMsBySweep": [0.516, 0.649, 1.007, 0.558, 1.038]
+      "cpuMs": 0.083,
+      "webgpuMs": 0.233,
+      "cpuMsBySweep": [0.084, 0.081, 0.082, 0.083, 0.089],
+      "webgpuMsBySweep": [0.409, 0.232, 0.233, 0.223, 0.266]
     },
     {
       "width": 16,
       "macsPerToken": 1008,
       "tokens": 256,
       "macs": 258048,
-      "cpuMs": 0.391,
-      "webgpuMs": 1.127,
-      "cpuMsBySweep": [0.368, 0.642, 0.693, 0.391, 0.32],
-      "webgpuMsBySweep": [1.127, 1.33, 0.764, 0.518, 2.278]
+      "cpuMs": 0.321,
+      "webgpuMs": 0.337,
+      "cpuMsBySweep": [0.326, 0.321, 0.318, 0.32, 0.356],
+      "webgpuMsBySweep": [0.443, 0.324, 0.333, 0.337, 0.722]
     },
     {
       "width": 32,
       "macsPerToken": 3552,
       "tokens": 1,
       "macs": 3552,
-      "cpuMs": 0.003,
-      "webgpuMs": 0.458,
-      "cpuMsBySweep": [0.003, 0.009, 0.008, 0.003, 0.003],
-      "webgpuMsBySweep": [0.533, 0.458, 0.583, 0.312, 0.416]
+      "cpuMs": 0.004,
+      "webgpuMs": 0.305,
+      "cpuMsBySweep": [0.004, 0.004, 0.004, 0.004, 0.004],
+      "webgpuMsBySweep": [0.305, 0.216, 0.218, 0.335, 0.391]
     },
     {
       "width": 32,
       "macsPerToken": 3552,
       "tokens": 4,
       "macs": 14208,
-      "cpuMs": 0.033,
-      "webgpuMs": 0.5,
-      "cpuMsBySweep": [0.015, 0.034, 0.034, 0.013, 0.033],
-      "webgpuMsBySweep": [0.63, 0.5, 0.386, 0.235, 0.575]
+      "cpuMs": 0.015,
+      "webgpuMs": 0.295,
+      "cpuMsBySweep": [0.016, 0.015, 0.015, 0.015, 0.016],
+      "webgpuMsBySweep": [0.323, 0.216, 0.222, 0.32, 0.295]
     },
     {
       "width": 32,
       "macsPerToken": 3552,
       "tokens": 16,
       "macs": 56832,
-      "cpuMs": 0.059,
-      "webgpuMs": 0.628,
-      "cpuMsBySweep": [0.055, 0.055, 0.138, 0.059, 0.138],
-      "webgpuMsBySweep": [0.673, 0.683, 0.433, 0.257, 0.628]
+      "cpuMs": 0.058,
+      "webgpuMs": 0.297,
+      "cpuMsBySweep": [0.058, 0.057, 0.057, 0.071, 0.063],
+      "webgpuMsBySweep": [0.328, 0.219, 0.227, 0.297, 0.475]
     },
     {
       "width": 32,
       "macsPerToken": 3552,
       "tokens": 64,
       "macs": 227328,
-      "cpuMs": 0.224,
-      "webgpuMs": 1.007,
-      "cpuMsBySweep": [0.224, 0.571, 0.475, 0.221, 0.219],
-      "webgpuMsBySweep": [1.785, 1.025, 0.944, 0.511, 1.007]
+      "cpuMs": 0.222,
+      "webgpuMs": 0.374,
+      "cpuMsBySweep": [0.223, 0.22, 0.222, 0.222, 0.286],
+      "webgpuMsBySweep": [0.379, 0.249, 0.293, 0.386, 0.374]
     },
     {
       "width": 32,
       "macsPerToken": 3552,
       "tokens": 256,
       "macs": 909312,
-      "cpuMs": 1.258,
-      "webgpuMs": 1.375,
-      "cpuMsBySweep": [1.24, 1.466, 1.258, 1.004, 1.987],
-      "webgpuMsBySweep": [1.952, 0.958, 2.248, 1.375, 1.206]
+      "cpuMs": 0.873,
+      "webgpuMs": 0.423,
+      "cpuMsBySweep": [0.873, 0.856, 0.852, 0.878, 0.912],
+      "webgpuMsBySweep": [0.562, 0.396, 0.398, 0.423, 0.744]
     },
     {
       "width": 64,
       "macsPerToken": 13248,
       "tokens": 1,
       "macs": 13248,
-      "cpuMs": 0.01,
-      "webgpuMs": 0.569,
-      "cpuMsBySweep": [0.034, 0.01, 0.009, 0.01, 0.009],
-      "webgpuMsBySweep": [0.569, 1.004, 0.348, 0.448, 0.583]
+      "cpuMs": 0.011,
+      "webgpuMs": 0.308,
+      "cpuMsBySweep": [0.016, 0.011, 0.01, 0.011, 0.017],
+      "webgpuMsBySweep": [0.352, 0.22, 0.232, 0.308, 0.416]
     },
     {
       "width": 64,
       "macsPerToken": 13248,
       "tokens": 4,
       "macs": 52992,
-      "cpuMs": 0.047,
-      "webgpuMs": 0.509,
-      "cpuMsBySweep": [0.1, 0.047, 0.096, 0.045, 0.039],
-      "webgpuMsBySweep": [2.014, 0.7, 0.412, 0.387, 0.509]
+      "cpuMs": 0.042,
+      "webgpuMs": 0.305,
+      "cpuMsBySweep": [0.044, 0.042, 0.042, 0.042, 0.094],
+      "webgpuMsBySweep": [0.316, 0.231, 0.235, 0.305, 0.517]
     },
     {
       "width": 64,
       "macsPerToken": 13248,
       "tokens": 16,
       "macs": 211968,
-      "cpuMs": 0.21,
-      "webgpuMs": 0.644,
-      "cpuMsBySweep": [0.404, 0.21, 0.397, 0.198, 0.161],
-      "webgpuMsBySweep": [2.687, 0.564, 0.664, 0.505, 0.644]
+      "cpuMs": 0.169,
+      "webgpuMs": 0.314,
+      "cpuMsBySweep": [0.169, 0.162, 0.162, 0.175, 0.2],
+      "webgpuMsBySweep": [0.314, 0.24, 0.237, 0.365, 0.536]
     },
     {
       "width": 64,
       "macsPerToken": 13248,
       "tokens": 64,
       "macs": 847872,
-      "cpuMs": 0.914,
-      "webgpuMs": 1.044,
-      "cpuMsBySweep": [1.731, 1.124, 0.793, 0.641, 0.914],
-      "webgpuMsBySweep": [2.811, 1.037, 1.261, 0.844, 1.044]
+      "cpuMs": 0.644,
+      "webgpuMs": 0.386,
+      "cpuMsBySweep": [0.646, 0.644, 0.632, 0.644, 1.743],
+      "webgpuMsBySweep": [0.386, 0.35, 0.38, 0.416, 1.515]
     },
     {
       "width": 64,
       "macsPerToken": 13248,
       "tokens": 256,
       "macs": 3391488,
-      "cpuMs": 4.389,
-      "webgpuMs": 3.171,
-      "cpuMsBySweep": [4.389, 6.414, 9.466, 2.585, 3.922],
-      "webgpuMsBySweep": [3.805, 1.431, 3.171, 1.057, 3.522]
+      "cpuMs": 2.508,
+      "webgpuMs": 0.686,
+      "cpuMsBySweep": [2.485, 2.484, 2.508, 2.533, 6.097],
+      "webgpuMsBySweep": [0.686, 0.67, 0.888, 0.671, 1.208]
     },
     {
       "width": 128,
       "macsPerToken": 51072,
       "tokens": 1,
       "macs": 51072,
-      "cpuMs": 0.035,
-      "webgpuMs": 0.483,
-      "cpuMsBySweep": [0.037, 0.076, 0.032, 0.032, 0.035],
-      "webgpuMsBySweep": [0.499, 0.416, 1.19, 0.337, 0.483]
+      "cpuMs": 0.034,
+      "webgpuMs": 0.349,
+      "cpuMsBySweep": [0.034, 0.033, 0.04, 0.033, 0.082],
+      "webgpuMsBySweep": [0.349, 0.315, 0.569, 0.318, 0.667]
     },
     {
       "width": 128,
       "macsPerToken": 51072,
       "tokens": 4,
       "macs": 204288,
-      "cpuMs": 0.231,
-      "webgpuMs": 0.434,
-      "cpuMsBySweep": [0.134, 0.309, 0.302, 0.136, 0.231],
-      "webgpuMsBySweep": [0.428, 0.434, 1.377, 0.281, 0.587]
+      "cpuMs": 0.132,
+      "webgpuMs": 0.335,
+      "cpuMsBySweep": [0.132, 0.132, 0.131, 0.133, 0.303],
+      "webgpuMsBySweep": [0.335, 0.321, 0.389, 0.314, 0.814]
     },
     {
       "width": 128,
       "macsPerToken": 51072,
       "tokens": 16,
       "macs": 817152,
-      "cpuMs": 0.635,
-      "webgpuMs": 0.837,
-      "cpuMsBySweep": [0.879, 0.635, 0.952, 0.517, 0.593],
-      "webgpuMsBySweep": [0.837, 0.536, 1.09, 0.4, 0.873]
+      "cpuMs": 0.526,
+      "webgpuMs": 0.37,
+      "cpuMsBySweep": [0.519, 0.515, 0.53, 0.526, 1.528],
+      "webgpuMsBySweep": [0.37, 0.362, 0.706, 0.358, 0.667]
     },
     {
       "width": 128,
       "macsPerToken": 51072,
       "tokens": 64,
       "macs": 3268608,
-      "cpuMs": 3.377,
-      "webgpuMs": 1.797,
-      "cpuMsBySweep": [3.377, 2.102, 4.016, 2.074, 3.86],
-      "webgpuMsBySweep": [1.797, 1.707, 2.503, 0.725, 2.635]
+      "cpuMs": 2.065,
+      "webgpuMs": 0.538,
+      "cpuMsBySweep": [2.063, 2.037, 2.208, 2.065, 4.906],
+      "webgpuMsBySweep": [0.35, 0.533, 0.755, 0.538, 0.816]
     },
     {
       "width": 128,
       "macsPerToken": 51072,
       "tokens": 256,
       "macs": 13074432,
-      "cpuMs": 13.471,
-      "webgpuMs": 2.681,
-      "cpuMsBySweep": [17.051, 15.172, 13.471, 8.442, 13.091],
-      "webgpuMsBySweep": [3.217, 4.65, 2.681, 1.61, 2.03]
+      "cpuMs": 8.386,
+      "webgpuMs": 1.253,
+      "cpuMsBySweep": [8.132, 8.154, 8.386, 8.944, 21.033],
+      "webgpuMsBySweep": [1.262, 1.238, 1.251, 1.253, 2.177]
     },
     {
       "width": 256,
       "macsPerToken": 200448,
       "tokens": 1,
       "macs": 200448,
-      "cpuMs": 0.111,
-      "webgpuMs": 0.505,
-      "cpuMsBySweep": [0.126, 0.111, 0.109, 0.108, 0.115],
-      "webgpuMsBySweep": [1.226, 0.505, 0.48, 0.229, 0.513]
+      "cpuMs": 0.112,
+      "webgpuMs": 0.371,
+      "cpuMsBySweep": [0.111, 0.111, 0.112, 0.112, 0.257],
+      "webgpuMsBySweep": [0.358, 0.359, 0.392, 0.371, 0.771]
     },
     {
       "width": 256,
       "macsPerToken": 200448,
       "tokens": 4,
       "macs": 801792,
-      "cpuMs": 0.45,
-      "webgpuMs": 0.544,
-      "cpuMsBySweep": [0.618, 0.598, 0.45, 0.439, 0.441],
-      "webgpuMsBySweep": [0.873, 0.619, 0.544, 0.312, 0.518]
+      "cpuMs": 0.446,
+      "webgpuMs": 0.392,
+      "cpuMsBySweep": [0.44, 0.439, 0.446, 0.462, 0.509],
+      "webgpuMsBySweep": [0.388, 0.392, 0.392, 0.291, 0.615]
     },
     {
       "width": 256,
       "macsPerToken": 200448,
       "tokens": 16,
       "macs": 3207168,
-      "cpuMs": 2.218,
-      "webgpuMs": 1.228,
-      "cpuMsBySweep": [3.405, 3.379, 2.072, 1.805, 2.218],
-      "webgpuMsBySweep": [1.534, 1.228, 1.292, 0.485, 0.729]
+      "cpuMs": 1.772,
+      "webgpuMs": 0.658,
+      "cpuMsBySweep": [1.751, 1.765, 1.772, 1.952, 3],
+      "webgpuMsBySweep": [0.616, 0.618, 0.658, 0.709, 1.224]
     },
     {
       "width": 256,
       "macsPerToken": 200448,
       "tokens": 64,
       "macs": 12828672,
-      "cpuMs": 11.141,
-      "webgpuMs": 3.096,
-      "cpuMsBySweep": [12.611, 11.141, 11.309, 9.693, 10.519],
-      "webgpuMsBySweep": [2.915, 3.108, 4.644, 2.955, 3.096]
+      "cpuMs": 7.04,
+      "webgpuMs": 1.423,
+      "cpuMsBySweep": [7.04, 6.987, 7.039, 7.467, 11.26],
+      "webgpuMsBySweep": [1.423, 1.422, 1.415, 1.427, 1.803]
     },
     {
       "width": 256,
       "macsPerToken": 200448,
       "tokens": 256,
       "macs": 51314688,
-      "cpuMs": 46.148,
-      "webgpuMs": 4.899,
-      "cpuMsBySweep": [47.753, 46.148, 36.156, 46.472, 38.166],
-      "webgpuMsBySweep": [6.507, 4.899, 3.269, 5.426, 4.11]
+      "cpuMs": 28.41,
+      "webgpuMs": 1.716,
+      "cpuMsBySweep": [28.004, 28.02, 28.41, 45.529, 30.794],
+      "webgpuMsBySweep": [1.631, 1.716, 1.634, 1.772, 2.443]
     }
   ]
 }

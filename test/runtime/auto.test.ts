@@ -2,7 +2,14 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vite-plus/test'
 import { AUTO_WEBGPU_HARDWARE_MIN_MACS, AUTO_WEBGPU_MIN_MACS, chooseBackend } from '../../src/runtime/auto.ts'
 
-function measurement(file: string): unknown {
+interface Measurement {
+  readonly chosen: number
+  readonly crossover: number
+  readonly margin: number
+  readonly rows: readonly { readonly macs: number; readonly cpuMs: number }[]
+}
+
+function measurement(file: string): Measurement {
   return JSON.parse(readFileSync(new URL(`../../docs/measurements/${file}`, import.meta.url), 'utf8'))
 }
 
@@ -36,14 +43,19 @@ describe('chooseBackend with an injected threshold', () => {
     })
   })
 
-  it('uses the hardware threshold recorded in docs/measurements/auto-threshold-hardware.json, its margin included', () => {
+  it('uses the hardware threshold recorded in docs/measurements/auto-threshold-hardware.json, at least 4 times its crossover', () => {
     const measured = measurement('auto-threshold-hardware.json')
-    expect(measured).toMatchObject({
-      chosen: AUTO_WEBGPU_HARDWARE_MIN_MACS,
-      margin: 4,
-      adapterKind: 'hardware adapter',
-    })
-    expect(measured).toMatchObject({ crossover: AUTO_WEBGPU_HARDWARE_MIN_MACS / 4 })
+    expect(measured).toMatchObject({ chosen: AUTO_WEBGPU_HARDWARE_MIN_MACS, adapterKind: 'hardware adapter' })
+    const { crossover, margin } = measured
+    expect(margin).toBeCloseTo(AUTO_WEBGPU_HARDWARE_MIN_MACS / crossover, 1)
+    expect(AUTO_WEBGPU_HARDWARE_MIN_MACS).toBeGreaterThanOrEqual(4 * crossover)
+  })
+
+  it('records a CPU that makes the whole pass: its time grows with the multiply-adds', () => {
+    const { rows } = measurement('auto-threshold-hardware.json')
+    const perMac = rows.filter(({ macs }) => macs >= 3_000_000).map(({ macs, cpuMs }) => cpuMs / macs)
+    // A run that reuses the one before it costs almost nothing at any length.
+    expect(Math.max(...perMac)).toBeLessThan(3 * Math.min(...perMac))
   })
 
   it('keeps the hardware threshold at or below the software one, which rule 2 relies on', () => {
