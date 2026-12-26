@@ -3,7 +3,7 @@
 
 import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
-import { basename, extname, join } from 'node:path'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { diagnostic, engineError, formatDiagnostic, GpuEngineError } from '../errors.ts'
 import { plan as planOf } from '../kit/plan.ts'
@@ -23,8 +23,8 @@ import type {
   SealLevel,
 } from '../types.ts'
 import {
-  checkData,
   goldChecker,
+  inspectDataChecks,
   LOCK_FILE,
   LOCK_KINDS,
   parseLock,
@@ -35,7 +35,7 @@ import {
 import type { DataLock, LockKind } from './dataset.ts'
 import { evaluate } from './evaluate.ts'
 import { brotliSize, formatGateLine, GATE_FILE, gateLines, gatePasses, gateText, readGateFile } from './gate.ts'
-import { headCommit, isMissingFile, listSetFiles, readDataFile, readExamples, readOptionalText, sha256 } from './io.ts'
+import { headCommit, isMissingFile, readOptionalText, sha256 } from './io.ts'
 import { formatTable, lockHashes, readCandidate, staleReason } from './loop.ts'
 import { loadProject } from './project.ts'
 import {
@@ -413,15 +413,6 @@ async function readReport(project: Pick<Project, 'dir'>): Promise<Report> {
   return parseReport(text)
 }
 
-/** The dev examples per named set, decoded through io.ts the way the data step decodes them. */
-async function readDevSets(project: Project): Promise<Record<string, Example[]>> {
-  const sets: Record<string, Example[]> = Object.create(null)
-  for (const file of await listSetFiles(project, setPattern(project, 'dev'))) {
-    sets[basename(file, extname(file))] = await readExamples(project, file)
-  }
-  return sets
-}
-
 /**
  * Files whose hash in `data.lock.json` is not the one `report.json` recorded, with what differs. A report written
  * before the seal is compared with each sealed file's plaintext hash (SPEC.md section 7, Level 3). The table is
@@ -446,15 +437,6 @@ export function dataAgainstReport(report: Report, sealedLock: DataLock): Diagnos
     }
   }
   return found
-}
-
-async function readLockFile(project: Project): Promise<DataLock> {
-  try {
-    return parseLock(await readDataFile(project, LOCK_FILE)) ?? {}
-  } catch (error) {
-    if (isMissingFile(error)) return {}
-    throw error
-  }
 }
 
 /** The first field where the re-scored dev table differs from the report's, or `undefined`. */
@@ -513,12 +495,17 @@ interface Verified {
   readonly passes: string[]
 }
 
+interface VerifiedWeights {
+  readonly bytes: Uint8Array
+  readonly brotliBytes: number
+}
+
 async function verifyWeights(
   project: Project,
   modelPlan: ModelPlan,
   report: Report,
   result: Verified,
-): Promise<Uint8Array | undefined> {
+): Promise<VerifiedWeights | undefined> {
   const path = weightsPath(report.name)
   let bytes: Uint8Array
   try {
@@ -542,7 +529,7 @@ async function verifyWeights(
     return undefined
   }
   result.passes.push(`weights: ${path} matches ${REPORT_FILE} (SHA-256 ${hash})`)
-  return bytes
+  return { bytes, brotliBytes }
 }
 
 async function verify(ctx: CommandContext, project: Project): Promise<number> {
@@ -554,17 +541,19 @@ async function verify(ctx: CommandContext, project: Project): Promise<number> {
   if (scanned.length === 0) passes.push('level 1 scan: no code names the test folder')
 
   const report = await readReport(project)
-  const dataFindings = [...(await checkData(ctx, project)), ...dataAgainstReport(report, await readLockFile(project))]
+  const checkedData = await inspectDataChecks(ctx, project)
+  const dataFindings = [...checkedData.diagnostics, ...dataAgainstReport(report, checkedData.lock)]
   failures.push(...dataFindings)
   if (dataFindings.length === 0) {
     const files = SET_KINDS.reduce((total, kind) => total + Object.keys(report.data[kind]).length, 0)
     passes.push(`data: ${files} files pass the data checks and match ${LOCK_FILE} and ${REPORT_FILE}`)
   }
 
-  const bytes = await verifyWeights(project, modelPlan, report, result)
+  const verifiedWeights = await verifyWeights(project, modelPlan, report, result)
+  const bytes = verifiedWeights?.bytes
   let dev = report.dev
   if (bytes !== undefined && dataFindings.length === 0) {
-    dev = evaluate(project, dequantize(decode(bytes), modelPlan), await readDevSets(project))
+    dev = evaluate(project, dequantize(decode(bytes), modelPlan), checkedData.examples.dev)
     const difference = tableDifference(dev, report.dev)
     if (difference === undefined) passes.push(`dev: re-scored, equal to ${REPORT_FILE}`)
     else failures.push(diagnostic('VERIFY_SCORE_CHANGED', difference, { file: REPORT_FILE }))
@@ -587,7 +576,7 @@ async function verify(ctx: CommandContext, project: Project): Promise<number> {
       promoted: gate.promoted,
       scores: { dev },
       spread: spread(report.train.devBySeed),
-      brotliBytes: bytes === undefined ? report.weights.brotliBytes : brotliSize(bytes),
+      brotliBytes: verifiedWeights === undefined ? report.weights.brotliBytes : verifiedWeights.brotliBytes,
       macsPerToken: modelPlan.macsPerToken,
       data: { files: 0, changed: [] },
     }).filter((line) => line.name !== 'data')
