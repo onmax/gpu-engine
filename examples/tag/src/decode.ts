@@ -1,5 +1,6 @@
 // Turns the tags into the result an app uses. The eval scores this result, and the shipped entry returns it.
 import { tokenize } from 'gpu-engine'
+import type { Token } from 'gpu-engine'
 import type model from '../unit-phrases.model.ts'
 
 export type Tag = (typeof model)['head']['labels'][number]
@@ -14,8 +15,7 @@ export interface Result {
 }
 
 /** The text of the first run of consecutive tokens tagged `wanted`, as it stands in the input. */
-function span(tags: readonly Tag[], input: string, wanted: Tag): string | null {
-  const tokens = tokenize(input)
+function span(tags: readonly Tag[], tokens: readonly Token[], input: string, wanted: Tag): string | null {
   let start = -1
   let end = -1
   for (const [index, tag] of tags.entries()) {
@@ -30,11 +30,16 @@ function span(tags: readonly Tag[], input: string, wanted: Tag): string | null {
 }
 
 export function decode(tags: readonly Tag[], input: string): Result {
-  const amountText = span(tags, input, 'amount')
+  // Only the first tokens have tags, so a long text is cut after them. The cut can change its last two tokens: when they
+  // are needed, read the whole text.
+  const cut = 32 * tags.length
+  let tokens = tokenize(input.slice(0, cut))
+  if (cut < input.length && tokens.length < tags.length + 2) tokens = tokenize(input)
+  const amountText = span(tags, tokens, input, 'amount')
   const amount = amountText === null ? Number.NaN : Number(amountText.replaceAll(',', ''))
   return {
     amount: Number.isFinite(amount) ? amount : null,
-    from: span(tags, input, 'from'),
-    to: span(tags, input, 'to'),
+    from: span(tags, tokens, input, 'from'),
+    to: span(tags, tokens, input, 'to'),
   }
 }
