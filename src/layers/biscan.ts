@@ -7,13 +7,12 @@
 // The forward direction runs t = 0 to n - 1, the backward direction t = n - 1 to 0.
 // y[t, d] is the forward state, y[t, size + d] the backward state.
 
+import { INVOCATION, WORKGROUP, workgroups } from '../kit/dispatch.ts'
 import type { ForwardOp, WgslPass } from '../kit/ops.ts'
 import type { BiScanLayer, OpPlan } from '../types.ts'
 import { biScanForward } from './cpu.ts'
 
 export { biScanForward }
-
-const WORKGROUP = 64
 
 /** Offsets of one direction's four tensors in the parameter array. */
 export interface ScanDirection {
@@ -49,9 +48,6 @@ export function scanToken(direction: number, step: number, n: number): number {
 const wgslOffsets = (tensors: ScanDirection): string =>
   `array<u32, 4>(${tensors.gateWeight}u, ${tensors.gateBias}u, ${tensors.candidateWeight}u, ${tensors.candidateBias}u)`
 
-/** Workgroups WebGPU's default `maxComputeWorkgroupsPerDimension` allows in one dimension of a dispatch. */
-const MAX_WORKGROUPS = 65535
-
 export const biScan: ForwardOp<BiScanLayer> = {
   forward: biScanForward,
 
@@ -70,8 +66,6 @@ export const biScan: ForwardOp<BiScanLayer> = {
 const IN_WIDTH: u32 = ${inWidth}u;
 const OUT_WIDTH: u32 = ${outWidth}u;
 const SIZE: u32 = ${size}u;
-// Invocations in one full row of workgroups. Rows past the first exist only when one row cannot hold them all.
-const ROW: u32 = ${MAX_WORKGROUPS * WORKGROUP}u;
 // Per direction: gate weight, gate bias, candidate weight, candidate bias.
 const FORWARD: array<u32, 4> = ${wgslOffsets(forwardTensors)};
 const BACKWARD: array<u32, 4> = ${wgslOffsets(backwardTensors)};
@@ -86,7 +80,7 @@ struct Params { n: u32 }
 
 @compute @workgroup_size(${WORKGROUP})
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  let index = id.y * ROW + id.x;
+  let index = ${INVOCATION};
   if (index >= params.n * OUT_WIDTH) {
     return;
   }
@@ -110,10 +104,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   temp[index] = tanh(clamp(zCandidate, -15.0, 15.0));
 }
 `,
-      dispatch: (n) => {
-        const workgroups = Math.ceil((n * outWidth) / WORKGROUP)
-        return [Math.min(workgroups, MAX_WORKGROUPS), Math.ceil(workgroups / MAX_WORKGROUPS), 1]
-      },
+      dispatch: (n) => workgroups(n * outWidth),
     }
     const scan: WgslPass = {
       label: `biScan ${op.index} scan`,
@@ -129,12 +120,12 @@ struct Params { n: u32, length: u32 }
 
 @compute @workgroup_size(${WORKGROUP})
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  let channel = id.x;
+  let channel = ${INVOCATION};
   if (channel >= OUT_WIDTH) {
     return;
   }
   let n = params.length;
-  let first = id.y * n;
+  let first = id.z * n;
   var state = 0.0;
   for (var step = 0u; step < n; step++) {
     var t = step;
@@ -148,7 +139,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   }
 }
 `,
-      dispatch: (_n, count) => [Math.ceil(outWidth / WORKGROUP), count, 1],
+      dispatch: (_n, count) => workgroups(outWidth, count),
     }
     return [project, scan]
   },

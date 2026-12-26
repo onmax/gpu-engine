@@ -3,13 +3,12 @@
 // y[t, o] = b[o] + sum over the token's slots s of table[rows[t, s], o], with table of shape [rows, size].
 // A slot of -1 is empty. A row outside the table counts as empty too, on the CPU and in WGSL alike.
 
+import { INVOCATION, WORKGROUP, workgroups } from '../kit/dispatch.ts'
 import type { ForwardOp, WgslPass } from '../kit/ops.ts'
 import type { EmbedLayer, OpPlan } from '../types.ts'
 import { embedForward } from './cpu.ts'
 
 export { embedForward }
-
-const WORKGROUP = 64
 
 /** Offsets of the table and the bias in the parameter array, and the row count of the table. */
 export function embedTensors(op: OpPlan<EmbedLayer>): {
@@ -44,7 +43,7 @@ struct Params { n: u32 }
 
 @compute @workgroup_size(${WORKGROUP})
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  let index = id.x;
+  let index = ${INVOCATION};
   if (index >= params.n * SIZE) {
     return;
   }
@@ -63,7 +62,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     const pass: WgslPass = {
       label: `embed ${op.index}`,
       code,
-      dispatch: (n) => [Math.ceil((n * size) / WORKGROUP), 1, 1],
+      dispatch: (n) => workgroups(n * size),
     }
     return [pass]
   },

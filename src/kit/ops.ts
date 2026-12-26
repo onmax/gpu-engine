@@ -47,7 +47,7 @@
 //   offsets and `io.maxTokens` are inlined as `const`; only the token counts arrive, in the uniform.
 // - One dispatch covers `count` runs of `length` tokens each, laid out back to back, `n = count * length` tokens in all.
 //   A run alone is a count of 1 through the same module, so it gets the values it gets among others. A pass that works
-//   per run dispatches `count` workgroups in y: `id.y` is the run, 0 for a run alone. An invocation must not read a
+//   per run dispatches `count` workgroups in z: `id.z` is the run, 0 for a run alone. An invocation must not read a
 //   token of another run. An op that writes one row per run (a pooled head) writes row `b` for run `b`.
 // - Fixed bindings, all in group 0 (src/runtime/program.ts creates the one explicit layout):
 //   0 `var<storage, read> weights: array<f32>`, the same dequantized array the CPU uses;
@@ -58,8 +58,9 @@
 //     pass of the same op read it. It holds at least `max(n, min(65, io.maxTokens)) * io.maxWidth` floats for one run
 //     of `n` tokens and `2 * io.maxWidth` per token for more. Its contents do not survive the op.
 //   A module declares only the bindings it uses.
-// - `dispatch(n, count)` returns workgroup counts; invocations past the end return early. Softmax, argmax and decode
-//   stay on the CPU.
+// - `dispatch(n, count)` returns workgroup counts; invocations past the end return early. A dimension takes 65535
+//   workgroups at most, so a pass numbers its invocations with `INVOCATION` over x and y and counts them with
+//   `workgroups` (src/kit/dispatch.ts). Softmax, argmax and decode stay on the CPU.
 
 import type { Gold, Head, HeadOutput, Layer, OpPlan, OpSpec, Random } from '../types.ts'
 

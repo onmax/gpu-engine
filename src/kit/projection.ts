@@ -1,7 +1,6 @@
 import type { Activation, DenseLayer, OpPlan, TagHead } from '../types.ts'
+import { INVOCATION, WORKGROUP, workgroups } from './dispatch.ts'
 import type { WgslPass } from './ops.ts'
-
-const WORKGROUP = 64
 
 /** WGSL for each activation. `tanh` is clamped: tanh(15) rounds to 1 in float32, and large inputs overflow some drivers. */
 const wgslActivation: Readonly<Record<Activation, string>> = {
@@ -40,7 +39,7 @@ struct Params { n: u32 }
 
 @compute @workgroup_size(${WORKGROUP})
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  let index = id.x;
+  let index = ${INVOCATION};
   if (index >= params.n * OUT_WIDTH) {
     return;
   }
@@ -56,7 +55,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   const pass: WgslPass = {
     label: `${op.spec.kind} ${op.index}`,
     code,
-    dispatch: (n) => [Math.ceil((n * outWidth) / WORKGROUP), 1, 1],
+    dispatch: (n) => workgroups(n * outWidth),
   }
   return [pass]
 }
