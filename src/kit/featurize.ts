@@ -1,7 +1,7 @@
 // The one featurizer: trainer, CPU runtime and WebGPU runtime all use these rows. Owner: K1.
 
 import { engineError } from '../load-errors.ts'
-import type { FeatureBlock, FeatureRow, FeatureRows, ModelInput, RowLayout, Token, TokensInput } from '../types.ts'
+import type { FeatureBlock, FeatureRow, FeatureRows, ModelInput, RowLayout, TokensInput } from '../types.ts'
 import {
   CLASS_DIGIT,
   CLASS_LETTER,
@@ -12,8 +12,17 @@ import {
   DETAIL_UPPER,
   detailOf,
 } from './chars.ts'
-import { fnv1aAsciiLower, fnv1aAsciiLowerRange, fnv1aBytes, fnvBasis } from './hash.ts'
-import { scanTokenSpans, tokenize } from './tokenize.ts'
+import {
+  FNV_BASIS,
+  fnv1aAsciiLowerRange,
+  fnv1aUtf8String,
+  fnvBasis,
+  tryFastHashRange,
+  tryWriteHashTwoRange,
+  writeHashTwoAscii,
+  writeTwoBuckets,
+} from './hash.ts'
+import { countTokens, scanTokenSpans } from './tokenize.ts'
 
 /** Character class rows of a shape block, in SPEC.md section 5 order. */
 export const SHAPE_CLASS = {
@@ -35,22 +44,12 @@ for (const code of [33, 34, 35, 37, 38, 39, 40, 41, 42, 44, 45, 46, 47, 58, 59, 
   ASCII_PUNCT[code] = 1
 }
 
-/** UTF-16 units of the code point at `i`: 2 for a valid surrogate pair, else 1, matching `for...of`. */
-function unitsAt(text: string, i: number): number {
-  const code = text.charCodeAt(i)
-  if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
-    const low = text.charCodeAt(i + 1)
-    if (low >= 0xdc00 && low <= 0xdfff) return 2
-  }
-  return 1
-}
-
 // Hiragana, katakana, unified ideographs and Hangul syllables. Lowercasing and NFC change none of them, alone or next to
 // each other: each is its own lowercase and NFC form, and none is the second half of a composition
 // (test/kit/chars.test.ts checks every code point).
 const SETTLED = /^[\u3041-\u3096\u30a1-\u30fe\u4e00-\u9fff\uac00-\ud7a3]+$/
 
-const encoder = new TextEncoder()
+let encoder: TextEncoder | undefined
 const layouts = new WeakMap<TokensInput, RowLayout>()
 const declaredFlagsCache = new WeakMap<RowLayout, ReadonlySet<string>>()
 
@@ -118,18 +117,20 @@ export function rowLayout(input: TokensInput): RowLayout {
   return layout
 }
 
-/** Character class of a token, the shape block's slot 0. */
-export function shapeClass(text: string): number {
-  const len = text.length
-  if (len === 0) return SHAPE_CLASS.other
-  const firstCode = text.charCodeAt(0)
+function shapeClassRange(text: string, start: number, end: number): number {
+  if (start >= end) return SHAPE_CLASS.other
+  const firstCode = text.charCodeAt(start)
   if (firstCode < 0x80) {
     if (firstCode >= 48 && firstCode <= 57) return SHAPE_CLASS.digits
     if (!((firstCode >= 65 && firstCode <= 90) || (firstCode >= 97 && firstCode <= 122))) {
       return ASCII_PUNCT[firstCode] === 1 ? SHAPE_CLASS.punctuation : SHAPE_CLASS.other
     }
   } else {
-    const first = text.codePointAt(0)!
+    let first = firstCode
+    if (firstCode >= 0xd800 && firstCode <= 0xdbff && start + 1 < end) {
+      const low = text.charCodeAt(start + 1)
+      if (low >= 0xdc00 && low <= 0xdfff) first = 0x10000 + ((firstCode - 0xd800) << 10) + (low - 0xdc00)
+    }
     const kind = classOf(first)
     if (kind === CLASS_DIGIT) return SHAPE_CLASS.digits
     if (kind !== CLASS_LETTER && kind !== CLASS_MARK) {
@@ -139,17 +140,27 @@ export function shapeClass(text: string): number {
   let upper = 0
   let lower = 0
   let firstCasedIsUpper = false
-  for (let i = 0; i < len;) {
+  for (let i = start; i < end;) {
     const code = text.charCodeAt(i)
     let cased: number
     if (code < 0x80) {
       cased = code >= 65 && code <= 90 ? 1 : code >= 97 && code <= 122 ? -1 : 0
       i++
     } else {
-      const point = text.codePointAt(i)!
+      let point = code
+      if (code >= 0xd800 && code <= 0xdbff && i + 1 < end) {
+        const low = text.charCodeAt(i + 1)
+        if (low >= 0xdc00 && low <= 0xdfff) {
+          point = 0x10000 + ((code - 0xd800) << 10) + (low - 0xdc00)
+          i += 2
+        } else {
+          i++
+        }
+      } else {
+        i++
+      }
       const detail = detailOf(point)
       cased = detail === DETAIL_UPPER ? 1 : detail === DETAIL_LOWER ? -1 : 0
-      i += point > 0xffff ? 2 : 1
     }
     if (cased === 0) continue
     if (upper === 0 && lower === 0) firstCasedIsUpper = cased > 0
@@ -162,15 +173,29 @@ export function shapeClass(text: string): number {
   return firstCasedIsUpper && upper === 1 ? SHAPE_CLASS.title : SHAPE_CLASS.mixed
 }
 
-/** Length bucket of a token by code points, the shape block's slot 1. */
-export function lengthBucket(text: string): number {
+/** Character class of a token, the shape block's slot 0. */
+export function shapeClass(text: string): number {
+  return shapeClassRange(text, 0, text.length)
+}
+
+function lengthBucketRange(text: string, start: number, end: number): number {
   // Counting stops at 8 code points, where the last bucket starts.
   let length = 0
-  const len = text.length
-  for (let i = 0; i < len && length < 8; length++) i += unitsAt(text, i)
-  if (length <= 2) return Math.max(length - 1, 0)
-  if (length <= 4) return 2
-  return length <= 7 ? 3 : 4
+  for (let i = start; i < end && length < 8; length++) {
+    const code = text.charCodeAt(i)
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < end) {
+      const low = text.charCodeAt(i + 1)
+      i += low >= 0xdc00 && low <= 0xdfff ? 2 : 1
+    } else {
+      i++
+    }
+  }
+  return lengthBucketCount(length)
+}
+
+/** Length bucket of a token by code points, the shape block's slot 1. */
+export function lengthBucket(text: string): number {
+  return lengthBucketRange(text, 0, text.length)
 }
 
 type Flags = Readonly<Record<string, readonly boolean[]>>
@@ -194,7 +219,7 @@ function readInput(value: ModelInput): { text: string; flags: Flags | undefined 
 
 /** The number of tokens of an input before the cut at `input.max`. Throws `RUN_INPUT_INVALID` like `featurize`. */
 export function tokenCount(value: ModelInput): number {
-  return tokenize(readInput(value).text).length
+  return countTokens(readInput(value).text)
 }
 
 function declaredFlags(layout: RowLayout): ReadonlySet<string> {
@@ -217,22 +242,21 @@ function checkFlags(flags: Flags, layout: RowLayout, tokens: number): void {
   for (const name of names) {
     const values = flags[name]
     if (!declared.has(name)) throw inputError(`flags has '${name}', which the definition does not declare`)
-    if (
-      !Array.isArray(values) ||
-      values.length !== tokens ||
-      values.findIndex((on) => typeof on !== 'boolean') !== -1
-    ) {
+    let valid = false
+    if (Array.isArray(values) && values.length === tokens) {
+      valid = true
+      for (let i = 0; i < tokens; i++) {
+        if (typeof values[i] !== 'boolean') {
+          valid = false
+          break
+        }
+      }
+    }
+    if (!valid) {
       const count = Array.isArray(values) ? `${values.length} entries` : 'no list'
       throw inputError(`flag '${name}' has ${count}, expected ${tokens} booleans, one per token`)
     }
   }
-}
-
-function isAscii(text: string): boolean {
-  for (let i = 0; i < text.length; i++) {
-    if (text.charCodeAt(i) >= 0x80) return false
-  }
-  return true
 }
 
 /** UTF-8 of text whose every character is settled: three bytes each. */
@@ -251,125 +275,32 @@ function encodeSettled(text: string): Uint8Array {
 export function keyBytes(text: string): Uint8Array {
   // The first test spares the scripts below U+3041 the regex.
   if (text.charCodeAt(0) >= 0x3041 && SETTLED.test(text)) return encodeSettled(text)
-  return encoder.encode(text.toLowerCase().normalize('NFC'))
+  return (encoder ??= new TextEncoder()).encode(text.toLowerCase().normalize('NFC'))
 }
 
-function writeHashRows(
-  rows: Int32Array,
-  at: number,
-  block: FeatureBlock,
-  text: string,
-  key: Uint8Array | undefined,
-  buckets: number,
-): void {
-  const base = block.row
-  for (let j = 0; j < block.slots; j++) {
-    const basis = fnvBasis(j)
-    let row = (key === undefined ? fnv1aAsciiLower(text, basis) : fnv1aBytes(key, basis)) % buckets
-    for (;;) {
-      const candidate = base + row
-      let taken = false
-      for (let prev = 0; prev < j; prev++) {
-        if (rows[at + prev] === candidate) {
-          taken = true
-          break
-        }
-      }
-      if (!taken) {
-        rows[at + j] = candidate
+function placeBucket(rows: Int32Array, at: number, j: number, base: number, buckets: number, hash: number): void {
+  let row = hash % buckets
+  for (;;) {
+    const candidate = base + row
+    let taken = false
+    for (let prev = 0; prev < j; prev++) {
+      if (rows[at + prev] === candidate) {
+        taken = true
         break
       }
-      row = (row + 1) % buckets
     }
-  }
-}
-
-function writeToken(
-  rows: Int32Array,
-  at: number,
-  layout: RowLayout,
-  token: Token,
-  flags: Flags | undefined,
-  t: number,
-): void {
-  let key: Uint8Array | null | undefined
-  const { blocks } = layout
-  for (let b = 0; b < blocks.length; b++) {
-    const block = blocks[b]!
-    const slot = at + block.slot
-    const { feature } = block
-    if (feature.kind === 'shape') {
-      rows[slot] = block.row + shapeClass(token.text)
-      rows[slot + 1] = block.row + SHAPE_CLASSES + lengthBucket(token.text)
-    } else if (feature.kind === 'hash') {
-      if (key === undefined) {
-        key = isAscii(token.text) ? null : keyBytes(token.text)
-      }
-      writeHashRows(rows, slot, block, token.text, key ?? undefined, feature.buckets)
-    } else if (flags !== undefined && Object.hasOwn(flags, feature.name) && flags[feature.name]?.[t] === true) {
-      rows[slot] = block.row
+    if (!taken) {
+      rows[at + j] = candidate
+      break
     }
+    row = (row + 1) % buckets
   }
-}
-
-function shapeClassAsciiRange(text: string, start: number, end: number): number {
-  if (start >= end) return SHAPE_CLASS.other
-  const firstCode = text.charCodeAt(start)
-  if (firstCode >= 48 && firstCode <= 57) return SHAPE_CLASS.digits
-  if (!((firstCode >= 65 && firstCode <= 90) || (firstCode >= 97 && firstCode <= 122))) {
-    return ASCII_PUNCT[firstCode] === 1 ? SHAPE_CLASS.punctuation : SHAPE_CLASS.other
-  }
-  let upper = 0
-  let lower = 0
-  let firstCasedIsUpper = false
-  for (let i = start; i < end; i++) {
-    const code = text.charCodeAt(i)
-    const cased = code >= 65 && code <= 90 ? 1 : code >= 97 && code <= 122 ? -1 : 0
-    if (cased === 0) continue
-    if (upper === 0 && lower === 0) firstCasedIsUpper = cased > 0
-    if (cased > 0) upper++
-    else lower++
-  }
-  if (upper === 0 && lower === 0) return SHAPE_CLASS.caseless
-  if (upper === 0) return SHAPE_CLASS.lower
-  if (lower === 0) return SHAPE_CLASS.upper
-  return firstCasedIsUpper && upper === 1 ? SHAPE_CLASS.title : SHAPE_CLASS.mixed
 }
 
 function lengthBucketCount(length: number): number {
   if (length <= 2) return Math.max(length - 1, 0)
   if (length <= 4) return 2
   return length <= 7 ? 3 : 4
-}
-
-function writeHashRowsAsciiRange(
-  rows: Int32Array,
-  at: number,
-  block: FeatureBlock,
-  text: string,
-  start: number,
-  end: number,
-  buckets: number,
-): void {
-  const base = block.row
-  for (let j = 0; j < block.slots; j++) {
-    let row = fnv1aAsciiLowerRange(text, start, end, fnvBasis(j)) % buckets
-    for (;;) {
-      const candidate = base + row
-      let taken = false
-      for (let prev = 0; prev < j; prev++) {
-        if (rows[at + prev] === candidate) {
-          taken = true
-          break
-        }
-      }
-      if (!taken) {
-        rows[at + j] = candidate
-        break
-      }
-      row = (row + 1) % buckets
-    }
-  }
 }
 
 function writeTokenSpan(
@@ -383,23 +314,51 @@ function writeTokenSpan(
   flags: Flags | undefined,
   t: number,
 ): void {
-  if (!ascii) {
-    const slice = text.slice(start, end)
-    writeToken(rows, at, layout, { text: slice, start, end }, flags, t)
-    return
-  }
+  let normalized: string | undefined
   const { blocks } = layout
   for (let b = 0; b < blocks.length; b++) {
     const block = blocks[b]!
     const slot = at + block.slot
     const { feature } = block
     if (feature.kind === 'shape') {
-      rows[slot] = block.row + shapeClassAsciiRange(text, start, end)
-      rows[slot + 1] = block.row + SHAPE_CLASSES + lengthBucketCount(end - start)
+      rows[slot] = block.row + shapeClassRange(text, start, end)
+      rows[slot + 1] =
+        block.row + SHAPE_CLASSES + (ascii ? lengthBucketCount(end - start) : lengthBucketRange(text, start, end))
     } else if (feature.kind === 'hash') {
-      writeHashRowsAsciiRange(rows, slot, block, text, start, end, feature.buckets)
-    } else if (flags !== undefined && Object.hasOwn(flags, feature.name) && flags[feature.name]?.[t] === true) {
-      rows[slot] = block.row
+      const { buckets } = feature
+      const base = block.row
+      if (block.slots === 2) {
+        if (ascii) {
+          writeHashTwoAscii(rows, slot, base, buckets, text, start, end)
+        } else if (normalized !== undefined || !tryWriteHashTwoRange(rows, slot, base, buckets, text, start, end)) {
+          normalized ??= text.slice(start, end).toLowerCase().normalize('NFC')
+          writeTwoBuckets(
+            rows,
+            slot,
+            base,
+            buckets,
+            fnv1aUtf8String(normalized, FNV_BASIS),
+            fnv1aUtf8String(normalized, fnvBasis(1)),
+          )
+        }
+      } else if (ascii) {
+        for (let j = 0; j < block.slots; j++) {
+          placeBucket(rows, slot, j, base, buckets, fnv1aAsciiLowerRange(text, start, end, fnvBasis(j)))
+        }
+      } else {
+        for (let j = 0; j < block.slots; j++) {
+          const basis = fnvBasis(j)
+          let hash = normalized === undefined ? tryFastHashRange(text, start, end, basis) : -1
+          if (hash < 0) {
+            normalized ??= text.slice(start, end).toLowerCase().normalize('NFC')
+            hash = fnv1aUtf8String(normalized, basis)
+          }
+          placeBucket(rows, slot, j, base, buckets, hash)
+        }
+      }
+    } else {
+      rows[slot] =
+        flags !== undefined && Object.hasOwn(flags, feature.name) && flags[feature.name]?.[t] === true ? block.row : -1
     }
   }
 }
@@ -420,7 +379,6 @@ export function featurize(input: TokensInput, value: ModelInput, buffer?: Int32A
   if (flags === undefined && buffer !== undefined && buffer.length >= Math.min(max, text.length) * slots) {
     let at = 0
     const count = scanTokenSpans(text, max, (start, end, ascii) => {
-      buffer.fill(-1, at, at + slots)
       writeTokenSpan(buffer, at, layout, text, start, end, ascii, undefined, 0)
       at += slots
     })
@@ -430,17 +388,20 @@ export function featurize(input: TokensInput, value: ModelInput, buffer?: Int32A
   const starts: number[] = []
   const ends: number[] = []
   const asciis: boolean[] = []
-  const total = scanTokenSpans(text, flags === undefined ? max : Infinity, (start, end, ascii) => {
-    if (starts.length === max) return
-    starts.push(start)
-    ends.push(end)
-    asciis.push(ascii)
-  })
+  const total = scanTokenSpans(
+    text,
+    max,
+    (start, end, ascii) => {
+      starts.push(start)
+      ends.push(end)
+      asciis.push(ascii)
+    },
+    flags !== undefined,
+  )
   if (flags !== undefined) checkFlags(flags, layout, total)
   const count = starts.length
   const needed = count * slots
-  const rows =
-    buffer !== undefined && buffer.length >= needed ? buffer.fill(-1, 0, needed) : new Int32Array(needed).fill(-1)
+  const rows = buffer !== undefined && buffer.length >= needed ? buffer : new Int32Array(needed)
   for (let t = 0; t < count; t++) {
     writeTokenSpan(rows, t * slots, layout, text, starts[t]!, ends[t]!, asciis[t]!, flags, t)
   }
