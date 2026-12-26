@@ -11,7 +11,7 @@ import { definitionHash, kindOf, plan as planOf } from '../kit/plan.ts'
 import { decodeWithPlan } from '../kit/weights-read.ts'
 import { infoName, thresholdFor } from './adapter.ts'
 import { AUTO_WEBGPU_HARDWARE_MIN_MACS, chooseBackend, type Threshold } from './auto.ts'
-import { runCpu } from './cpu.ts'
+import { createPreviousRun, runCpu, type PreviousRun } from './cpu.ts'
 import { shareTable, type SharedRows } from './shared-rows.ts'
 import { checkTable, type EncodedTable } from './table.ts'
 import type { WebGpuBackend, WebGpuTarget } from './webgpu.ts'
@@ -58,6 +58,8 @@ interface Ready {
   /** Reusable buffers for synchronous CPU runs; never returned directly to callers. */
   readonly rowsBuf: Int32Array
   readonly cpuScratch: ForwardScratch
+  /** What the next CPU `run` may reuse. `destroy()` drops it. */
+  previous: PreviousRun | undefined
   readonly scoreBuf?: Float32Array
   readonly labelSet?: ReadonlySet<string>
   /** A retrieve model's table, encoded at load. */
@@ -403,6 +405,7 @@ async function load(weights: unknown, options: Partial<LoadOptions> | undefined)
       runner,
       rowsBuf: new Int32Array(modelPlan.maxTokens * modelPlan.slots),
       cpuScratch: createForwardScratch(modelPlan),
+      previous: createPreviousRun(modelPlan),
       ...(table === undefined ? {} : { scoreBuf: new Float32Array(table.rows) }),
       ...(labelSet === undefined ? {} : { labelSet }),
       ...(table === undefined ? {} : { table }),
@@ -424,7 +427,7 @@ function inspectionOf(state: LoadState): Inspection {
   }
 }
 
-async function logitsOf(state: LoadState, input: ModelInput): Promise<RunResult<RawLogits>> {
+async function logitsOf(state: LoadState, input: ModelInput, previous?: PreviousRun): Promise<RunResult<RawLogits>> {
   if (!state.ok) return [state.error, undefined]
   try {
     const rows = featurize(state.plan.definition.input, input)
@@ -437,8 +440,12 @@ async function logitsOf(state: LoadState, input: ModelInput): Promise<RunResult<
     runner.chosen = choice
     if (runner.gpu === undefined || choice.backend === 'cpu') {
       const { table } = state
-      const out = runCpu(state.plan, state.weights, rows)
-      const logits = table === undefined ? out : scoreRows(out, table.vectors, table.rows, table.size)
+      const out = runCpu(state.plan, state.weights, rows, undefined, previous)
+      // The caller reads the logits later, so it never gets the previous run's own array.
+      const logits =
+        table === undefined
+          ? out.slice(0, outputLogitCount(state.plan, rows.count, table))
+          : scoreRows(out, table.vectors, table.rows, table.size)
       return [undefined, { logits, count: rows.count }]
     }
     const [error, logits] = await runner.gpu.run(rows)
@@ -553,7 +560,7 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
         try {
           const rows = featurize(state.plan.definition.input, input, state.rowsBuf)
           count = rows.count
-          const out = runCpu(state.plan, state.weights, rows, state.cpuScratch)
+          const out = runCpu(state.plan, state.weights, rows, state.cpuScratch, state.previous)
           const { table } = state
           logits = table === undefined ? out : scoreRows(out, table.vectors, table.rows, table.size, state.scoreBuf)
           logitsLength = outputLogitCount(state.plan, count, table)
@@ -561,7 +568,7 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
           return [toRunError(caught), undefined]
         }
       } else {
-        const [error, raw] = await logitsOf(state, input)
+        const [error, raw] = await logitsOf(state, input, state.previous)
         if (error) return [error, undefined]
         logits = raw.logits
         count = raw.count
@@ -590,6 +597,7 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
     async destroy() {
       destroyed.add(model)
       if (!state.ok) return
+      state.previous = undefined
       delete state.sharedRows
       await state.runner.gpu?.destroy()
     },
@@ -613,7 +621,7 @@ export async function availability(options: AvailabilityOptions): Promise<Availa
 
 /**
  * Raw logits of one run on a model from `loadModel`, for the parity harness. Internal: not exported from the package
- * entry. Never throws.
+ * entry. Always the whole forward pass: it neither reads nor changes what `run` keeps of the previous run. Never throws.
  */
 export async function runLogits(model: Model, input: ModelInput): Promise<RunResult<RawLogits>> {
   const state = states.get(model)

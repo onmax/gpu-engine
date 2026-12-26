@@ -68,7 +68,7 @@ An error is a diagnostic: `{ code, message, why, fix }`. Its type is `RunError`,
 
 ## Destroy
 
-`await model.destroy()` frees the model's WebGPU buffers once the runs already called have finished, and destroys the device if the model opened it. A device passed as `device` stays open for its owner. It never rejects, and a second call does nothing more. Every `run` called after it returns `RUN_MODEL_DESTROYED`; load the weights again to run the model. A CPU model holds no GPU resources, so `destroy()` only ends its runs.
+`await model.destroy()` frees the model's WebGPU buffers once the runs already called have finished, and destroys the device if the model opened it. A device passed as `device` stays open for its owner. It never rejects, and a second call does nothing more. Every `run` called after it returns `RUN_MODEL_DESTROYED`; load the weights again to run the model. A CPU model holds no GPU resources, so `destroy()` frees what it kept of its previous run and ends its runs.
 
 ## Backends
 
@@ -140,6 +140,7 @@ await model.destroy() // frees the model's buffers; `device` stays open
 
 - The CPU featurizes every input, on both backends. WebGPU receives the feature rows; there is no second featurizer.
 - The CPU backend calls `forward`, the same function the trainer calls, so trainer and CPU logits are bitwise equal.
+- On the CPU a model keeps its previous run and recomputes only what the changed tokens reach, so an edit to a long text costs a part of a full run. The output is bitwise the same. It keeps at most 32 MiB, until `destroy()`.
 - On WebGPU each op runs its own WGSL template, all passes in one command encoder, with one readback of the logits. Weights upload once at load, as the same float32 array the CPU uses; pipelines compile at load. Softmax, argmax and the decode stay on the CPU.
 - A `retrieve` model encodes its table rows at load with the CPU forward pass and uploads the row vectors after the weights. A row whose text a live model with the same definition and weights already encoded may be copied instead, with the same bits, so loading again with a table that changed little usually takes less time while the old model is still referenced and not destroyed. A model with more than 1000 weights per table row always encodes its rows. There is nothing to configure. A model keeps the texts of its table in memory for this until `destroy()`.
 - That encode runs in slices of about 5 ms and yields to other tasks between them, so a large table does not freeze the page. The table check before it does not yield. Models loaded together with the same weights and table encode it once: each load works on the same encode, so none depends on another one finishing.
