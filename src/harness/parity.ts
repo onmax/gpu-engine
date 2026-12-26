@@ -9,10 +9,10 @@ import { pathToFileURL } from 'node:url'
 import { diagnostic, engineError, formatDiagnostic } from '../errors.ts'
 import { scoreRows } from '../heads/retrieve.ts'
 import { featurize } from '../kit/featurize.ts'
-import { forward } from '../kit/forward.ts'
+import { createForwardScratch, forward } from '../kit/forward.ts'
 import { plan as planOf } from '../kit/plan.ts'
 import { decode, dequantize } from '../kit/weights.ts'
-import { loadModel, runLogits } from '../runtime/load.ts'
+import { loadModel, runLogits, type RawLogits } from '../runtime/load.ts'
 import { adapterName, softwareAdapter } from '../runtime/adapter.ts'
 import type {
   CommandContext,
@@ -25,9 +25,10 @@ import type {
   Project,
   Report,
   RunError,
+  RunResult,
 } from '../types.ts'
 import { setPattern } from './dataset.ts'
-import { evalInput, scoringTable } from './evaluate.ts'
+import { decodeHead, evalInput, scoringTable } from './evaluate.ts'
 import { listSetFiles, readExamples, readOptional, sha256 } from './io.ts'
 import { loadProject } from './project.ts'
 import {
@@ -228,6 +229,9 @@ export async function compareParity(
   }
 }
 
+/** Fixtures queued onto WebGPU together so overlapping runs share submits while bounding live logit buffers. */
+const PARITY_BATCH_SIZE = 128
+
 async function compareLoaded(
   subject: ParitySubject,
   models: { readonly cpu: Model; readonly gpu: Model },
@@ -238,9 +242,14 @@ async function compareLoaded(
 ): Promise<Omit<ParityComparison, 'adapter'>> {
   const { cpu, gpu } = models
   const { tolerance } = subject.evaluation.parity
+  const head = modelPlan.definition.head
+  const perInputHead = head.kind === 'pooled' || head.kind === 'retrieve'
   // decode gets each fixture's input as evaluate.ts hands it: the text for a model without flag rows.
   const userDecode = subject.evaluation.decode
   const input = evalInput(subject.model)
+  const rowsBuf = new Int32Array(modelPlan.maxTokens * modelPlan.slots)
+  const trainerScratch = createForwardScratch(modelPlan)
+  const scoreBuf = encoded === undefined ? undefined : new Float32Array(encoded.rows)
   let trainerCpuDiffers = 0
   let firstTrainerCpu: string | undefined
   let nonFinite = 0
@@ -249,41 +258,67 @@ async function compareLoaded(
   let firstDecode: string | undefined
   let maxDifference = 0
   let worst: string | undefined
-  for (const fixture of fixtures) {
-    const rows = featurize(modelPlan.definition.input, fixture.input)
-    const tower = forward(modelPlan, weights, rows.rows, rows.count)
-    const trainer = encoded === undefined ? tower : scoreRows(tower, encoded.vectors, encoded.rows, encoded.size)
-    const [cpuError, cpuRaw] = await runLogits(cpu, fixture.input)
-    if (cpuError) runFailed('the CPU runtime', fixture, cpuError)
-    const [gpuError, gpuRaw] = await runLogits(gpu, fixture.input)
-    if (gpuError) runFailed('the WebGPU runtime', fixture, gpuError)
-
-    if (!bitwiseEqual(trainer, cpuRaw.logits)) {
-      trainerCpuDiffers++
-      firstTrainerCpu ??= fixture.label
-    }
-    if (!allFinite(cpuRaw.logits) || !allFinite(gpuRaw.logits) || cpuRaw.logits.length !== gpuRaw.logits.length) {
-      nonFinite++
-      firstNonFinite ??= fixture.label
-      // A run refuses to decode a non-finite logit (`RUN_OUTPUT_NONFINITE`); the count above reports it.
-      continue
-    }
-    for (const [index, value] of cpuRaw.logits.entries()) {
-      const difference = Math.abs(value - (gpuRaw.logits[index] ?? Number.NaN))
-      if (difference > maxDifference) {
-        maxDifference = difference
-        worst = fixture.label
+  for (let start = 0; start < fixtures.length; start += PARITY_BATCH_SIZE) {
+    const chunk = fixtures.slice(start, start + PARITY_BATCH_SIZE)
+    // Start every WebGPU run of the chunk before awaiting the CPU pass so the batcher packs them into shared submits
+    // and the GPU computes while the CPU runs the trainer and CPU runtime.
+    const gpuBatch = Promise.all(chunk.map((fixture) => runLogits(gpu, fixture.input)))
+    const cpuResults: RunResult<RawLogits>[] = []
+    const trainerMatchesCpu: boolean[] = []
+    for (const fixture of chunk) {
+      const cpuResult = await runLogits(cpu, fixture.input)
+      cpuResults.push(cpuResult)
+      if (cpuResult[0] !== undefined) {
+        trainerMatchesCpu.push(false)
+        continue
       }
+      const rows = featurize(modelPlan.definition.input, fixture.input, rowsBuf)
+      const tower = forward(modelPlan, weights, rows.rows, rows.count, undefined, undefined, trainerScratch)
+      const trainer =
+        encoded === undefined
+          ? tower.subarray(0, perInputHead ? modelPlan.outWidth : rows.count * modelPlan.outWidth)
+          : scoreRows(tower, encoded.vectors, encoded.rows, encoded.size, scoreBuf)
+      trainerMatchesCpu.push(bitwiseEqual(trainer, cpuResult[1].logits))
     }
+    const gpuResults = await gpuBatch
 
-    const [cpuRunError, cpuOut] = await cpu.run(fixture.input)
-    if (cpuRunError) runFailed('the CPU runtime', fixture, cpuRunError)
-    const [gpuRunError, gpuOut] = await gpu.run(fixture.input)
-    if (gpuRunError) runFailed('the WebGPU runtime', fixture, gpuRunError)
-    const decoded = (output: unknown) => (userDecode === undefined ? output : userDecode(output, input(fixture.input)))
-    if (!sameResult(decoded(cpuOut), decoded(gpuOut), tolerance)) {
-      decodeDiffers++
-      firstDecode ??= fixture.label
+    for (const [index, fixture] of chunk.entries()) {
+      const cpuResult = cpuResults[index]
+      const gpuResult = gpuResults[index]
+      if (cpuResult === undefined || gpuResult === undefined) continue
+      const [cpuError, cpuRaw] = cpuResult
+      if (cpuError) runFailed('the CPU runtime', fixture, cpuError)
+      const [gpuError, gpuRaw] = gpuResult
+      if (gpuError) runFailed('the WebGPU runtime', fixture, gpuError)
+
+      if (!trainerMatchesCpu[index]) {
+        trainerCpuDiffers++
+        firstTrainerCpu ??= fixture.label
+      }
+      const cpuLogits = cpuRaw.logits
+      const gpuLogits = gpuRaw.logits
+      if (!allFinite(cpuLogits) || !allFinite(gpuLogits) || cpuLogits.length !== gpuLogits.length) {
+        nonFinite++
+        firstNonFinite ??= fixture.label
+        // A run refuses to decode a non-finite logit (`RUN_OUTPUT_NONFINITE`); the count above reports it.
+        continue
+      }
+      for (let i = 0; i < cpuLogits.length; i++) {
+        const difference = Math.abs((cpuLogits[i] ?? Number.NaN) - (gpuLogits[i] ?? Number.NaN))
+        if (difference > maxDifference) {
+          maxDifference = difference
+          worst = fixture.label
+        }
+      }
+
+      const cpuOut = decodeHead(head, cpuLogits, cpuRaw.count, encoded)
+      const gpuOut = decodeHead(head, gpuLogits, gpuRaw.count, encoded)
+      const decoded = (output: unknown) =>
+        userDecode === undefined ? output : userDecode(output, input(fixture.input))
+      if (!sameResult(decoded(cpuOut), decoded(gpuOut), tolerance)) {
+        decodeDiffers++
+        firstDecode ??= fixture.label
+      }
     }
   }
 
