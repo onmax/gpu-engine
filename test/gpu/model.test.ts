@@ -193,7 +193,7 @@ describe.skipIf(!rig)(`whole tag model on WebGPU, ${rig?.adapter ?? 'no adapter'
       wgsl: (op, io) =>
         forwardOps.dense.wgsl(op, io).map((pass) => ({
           ...pass,
-          dispatch: (n) => (n === brokenAt ? ([1 << 20, 1, 1] as const) : pass.dispatch(n)),
+          dispatch: (n, count) => (n / count === brokenAt ? ([1 << 20, 1, 1] as const) : pass.dispatch(n, count)),
         })),
     }
     const ops = { layers: { ...forwardOps, dense: sometimes }, heads: headForwardOps }

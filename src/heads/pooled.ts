@@ -36,7 +36,7 @@ const OUT: u32 = ${outWidth}u;
 const WEIGHT: u32 = ${weight}u;
 const BIAS: u32 = ${bias}u;
 
-struct Params { n: u32 }
+struct Params { n: u32, length: u32 }
 `
   const linear: WgslPass = {
     label: `${op.spec.kind} ${op.index} linear`,
@@ -51,14 +51,15 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   if (o >= OUT) {
     return;
   }
+  let row = id.y * 2u * IN_WIDTH;
   var z = weights[BIAS + o];
   for (var j = 0u; j < 2u * IN_WIDTH; j++) {
-    z += weights[WEIGHT + o * 2u * IN_WIDTH + j] * temp[j];
+    z += weights[WEIGHT + o * 2u * IN_WIDTH + j] * temp[row + j];
   }
-  output[o] = z;
+  output[id.y * OUT + o] = z;
 }
 `,
-    dispatch: () => [Math.ceil(outWidth / WORKGROUP), 1, 1],
+    dispatch: (_n, count) => [Math.ceil(outWidth / WORKGROUP), count, 1],
   }
 
   if (io.maxTokens * io.maxWidth < 2 * inWidth) {
@@ -76,16 +77,17 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   if (o >= OUT) {
     return;
   }
+  let row = id.y * IN_WIDTH;
   var z = weights[BIAS + o];
   if (params.n > 0u) {
     for (var j = 0u; j < 2u * IN_WIDTH; j++) {
-      z += weights[WEIGHT + o * 2u * IN_WIDTH + j] * input[j % IN_WIDTH];
+      z += weights[WEIGHT + o * 2u * IN_WIDTH + j] * input[row + j % IN_WIDTH];
     }
   }
-  output[o] = z;
+  output[id.y * OUT + o] = z;
 }
 `,
-      dispatch: () => [Math.ceil(outWidth / WORKGROUP), 1, 1],
+      dispatch: (_n, count) => [Math.ceil(outWidth / WORKGROUP), count, 1],
     }
     return [single]
   }
@@ -103,25 +105,28 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   if (i >= IN_WIDTH) {
     return;
   }
-  let n = params.n;
+  let n = params.length;
+  let first = id.y * n * IN_WIDTH + i;
+  let mean = id.y * 2u * IN_WIDTH + i;
+  let most = mean + IN_WIDTH;
   if (n == 0u) {
-    temp[i] = 0.0;
-    temp[IN_WIDTH + i] = 0.0;
+    temp[mean] = 0.0;
+    temp[most] = 0.0;
     return;
   }
   let limit = 0x1p120f / f32(n);
   var sum = 0.0;
-  var best = input[i];
+  var best = input[first];
   var t = 0u;
   for (; t < n; t++) {
-    let value = input[t * IN_WIDTH + i];
+    let value = input[first + t * IN_WIDTH];
     if (abs(value) > limit) { break; }
     sum += value;
     best = max(best, value);
   }
   if (t == n) {
-    temp[i] = sum / f32(n);
-    temp[IN_WIDTH + i] = best;
+    temp[mean] = sum / f32(n);
+    temp[most] = best;
     return;
   }
 
@@ -129,18 +134,18 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   // division be off by 2.5 ulp, which could push the clamp bound past the largest float32 once the scale is restored.
   let shift = i32(firstLeadingBit(n)) + 3;
   var scaledSum = 0.0;
-  var least = input[i];
+  var least = input[first];
   for (var k = 0u; k < n; k++) {
-    let value = input[k * IN_WIDTH + i];
+    let value = input[first + k * IN_WIDTH];
     scaledSum += ldexp(value, -shift);
     least = min(least, value);
     best = max(best, value);
   }
-  temp[i] = ldexp(clamp(scaledSum / f32(n), ldexp(least, -shift), ldexp(best, -shift)), shift);
-  temp[IN_WIDTH + i] = best;
+  temp[mean] = ldexp(clamp(scaledSum / f32(n), ldexp(least, -shift), ldexp(best, -shift)), shift);
+  temp[most] = best;
 }
 `,
-    dispatch: () => [Math.ceil(inWidth / WORKGROUP), 1, 1],
+    dispatch: (_n, count) => [Math.ceil(inWidth / WORKGROUP), count, 1],
   }
   return [poolPass, linear]
 }

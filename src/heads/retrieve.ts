@@ -39,14 +39,15 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   if (r >= ROWS) {
     return;
   }
+  let query = id.y * SIZE;
   var sum = 0.0;
   for (var i = 0u; i < SIZE; i++) {
-    sum += input[i] * weights[TABLE + r * SIZE + i];
+    sum += input[query + i] * weights[TABLE + r * SIZE + i];
   }
-  output[r] = sum;
+  output[id.y * ROWS + r] = sum;
 }
 `,
-      dispatch: () => [Math.ceil(rows / WORKGROUP), 1, 1],
+      dispatch: (_n, count) => [Math.ceil(rows / WORKGROUP), count, 1],
     },
   ]
 }

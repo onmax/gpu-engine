@@ -121,7 +121,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 const OUT_WIDTH: u32 = ${outWidth}u;
 const SIZE: u32 = ${size}u;
 
-struct Params { n: u32 }
+struct Params { n: u32, length: u32 }
 
 @group(0) @binding(1) var<uniform> params: Params;
 @group(0) @binding(3) var<storage, read_write> output: array<f32>;
@@ -133,21 +133,22 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   if (channel >= OUT_WIDTH) {
     return;
   }
-  let n = params.n;
+  let n = params.length;
+  let first = id.y * n;
   var state = 0.0;
   for (var step = 0u; step < n; step++) {
     var t = step;
     if (channel >= SIZE) {
       t = n - 1u - step;
     }
-    let at = t * OUT_WIDTH + channel;
+    let at = (first + t) * OUT_WIDTH + channel;
     let gate = output[at];
     state = gate * state + (1.0 - gate) * temp[at];
     output[at] = state;
   }
 }
 `,
-      dispatch: () => [Math.ceil(outWidth / WORKGROUP), 1, 1],
+      dispatch: (_n, count) => [Math.ceil(outWidth / WORKGROUP), count, 1],
     }
     return [project, scan]
   },

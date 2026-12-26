@@ -33,7 +33,7 @@ const HALF: i32 = ${(taps - 1) / 2};
 const KERNEL: u32 = ${kernel}u;
 const BIAS: u32 = ${bias}u;
 
-struct Params { n: u32 }
+struct Params { n: u32, length: u32 }
 
 @group(0) @binding(0) var<storage, read> weights: array<f32>;
 @group(0) @binding(1) var<uniform> params: Params;
@@ -49,9 +49,11 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let t = i32(index / WIDTH);
   let i = index % WIDTH;
   var z = weights[BIAS + i];
+  let length = i32(params.length);
+  let first = t - t % length;
   for (var j = 0u; j < TAPS; j++) {
     let source = t + i32(j) - HALF;
-    if (source >= 0 && source < i32(params.n)) {
+    if (source >= first && source < first + length) {
       z += weights[KERNEL + j * WIDTH + i] * input[u32(source) * WIDTH + i];
     }
   }

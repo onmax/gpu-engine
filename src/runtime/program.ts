@@ -5,6 +5,8 @@
 // so importing this module works where `GPUBufferUsage` does not exist.
 
 import type { WgslPass } from '../kit/ops.ts'
+import { createBatcher, type Batcher, type BatchOptions, type Run } from './batch.ts'
+import { scopedGpuWork } from './gpu-work.ts'
 
 const MAP_READ = 0x0001
 const COPY_SRC = 0x0004
@@ -15,8 +17,8 @@ const MAP_MODE_READ = 0x0001
 const SHADER_STAGE_COMPUTE = 0x4
 
 /**
- * Runs submitted and not yet read back, per program. Each holds one readback buffer of `maxOutputLength` floats, which
- * the program keeps for later runs, so this also bounds the memory overlapping runs add. 16 is where throughput
+ * Submits not yet read back, per program, each one run or one batch. A run alone holds one readback buffer of
+ * `maxOutputLength` floats, which the program keeps for later runs, so this also bounds the memory overlapping runs add. 16 is where throughput
  * levels off: 32 and 64 were no faster on apple metal-3 (Apple M4, Node; real browser: not run).
  */
 export const MAX_RUNS_IN_FLIGHT = 16
@@ -35,6 +37,8 @@ export interface ProgramOptions {
   readonly scratchLength: number
   /** The most floats one run reads back, at most `scratchLength`: the length of each readback buffer. */
   readonly maxOutputLength: number
+  /** Lets overlapping runs share a submit. Absent, each run has its own. */
+  readonly batch?: BatchOptions
 }
 
 export interface Program {
@@ -42,7 +46,8 @@ export interface Program {
    * Uploads the input and the token count, runs every pass in one command encoder and reads back the first
    * `outputLength` floats of the last op's output. Rejects on a validation error, and after `destroy`. Runs may
    * overlap: they share the input, params and scratch buffers, are submitted in call order, and each gets the result
-   * it gets alone. At most `MAX_RUNS_IN_FLIGHT` are on the queue; later ones wait for a free place.
+   * it gets alone. At most `MAX_RUNS_IN_FLIGHT` are on the queue; later ones wait for a free place. With `batch`, short
+   * runs of one tick share a submit.
    */
   run(input: Int32Array | Float32Array, n: number, outputLength: number): Promise<Float32Array>
   /** Frees the buffers once the runs already called have finished. The device stays usable. */
@@ -52,28 +57,6 @@ export interface Program {
 /** Storage buffers must be non-empty and a multiple of 4 bytes; 16 also covers the uniform. */
 function byteSize(elements: number): number {
   return Math.max(16, Math.ceil((elements * 4) / 16) * 16)
-}
-
-/** Starts work and pops every scope synchronously. Work always settles to a result, even if the caller stops waiting. */
-export function scopedGpuWork<T>(device: GPUDevice, start: () => T | Promise<T>) {
-  const filters = ['out-of-memory', 'validation', 'internal'] as const
-  for (const filter of filters.toReversed()) device.pushErrorScope(filter)
-  const pending = new Promise<T>((resolve) => resolve(start()))
-  const work = pending.then<PromiseFulfilledResult<T>, PromiseRejectedResult>(
-    (value) => ({ status: 'fulfilled', value }),
-    (reason: unknown) => ({ status: 'rejected', reason }),
-  )
-  const error = Promise.allSettled(filters.map(() => device.popErrorScope())).then((scopes) => {
-    for (const [index, scope] of scopes.entries()) {
-      if (scope.status === 'rejected') {
-        const reason: unknown = scope.reason
-        return `while popping the ${filters[index]} scope: ${reason instanceof Error ? reason.message : String(reason)}`
-      }
-      if (scope.value) return `${filters[index]}: ${scope.value.message}`
-    }
-    return undefined
-  })
-  return { work, error }
 }
 
 /**
@@ -146,7 +129,12 @@ export async function createProgram(
   ]
   const bindGroupLayout = device.createBindGroupLayout({
     label: 'gpu-engine bindings',
-    entries: bindingTypes.map((type, binding) => ({ binding, visibility: SHADER_STAGE_COMPUTE, buffer: { type } })),
+    // Params, input and output have dynamic offsets, for the batches that share the pipelines. A run alone passes zeros.
+    entries: bindingTypes.map((type, binding) => ({
+      binding,
+      visibility: SHADER_STAGE_COMPUTE,
+      buffer: { type, hasDynamicOffset: binding >= 1 && binding <= 3 },
+    })),
   })
   const layout = device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] })
 
@@ -158,12 +146,14 @@ export async function createProgram(
   const scratchA = buffer('scratch a', scratchLength, STORAGE | COPY_SRC)
   const scratchB = buffer('scratch b', scratchLength, STORAGE | COPY_SRC)
   const temp = buffer('temp', scratchLength, STORAGE)
-  const paramsData = new Uint32Array(1)
+  const paramsData = new Uint32Array(2)
   // Readback buffers no run is using. A run takes one or creates it, and gives it back once it is unmapped.
   const idle: GPUBuffer[] = []
   const all = [weightBuffer, params, input, scratchA, scratchB, temp]
+  let batcher: Batcher | undefined
   const free = () => {
     for (const item of [...idle, ...all]) item.destroy()
+    batcher?.free()
   }
   if (weights.length > 0)
     device.queue.writeBuffer(weightBuffer, 0, weights.buffer, weights.byteOffset, weights.byteLength)
@@ -172,6 +162,7 @@ export async function createProgram(
   const outputOf = (k: number) => (k % 2 === 0 ? scratchA : scratchB)
   // Every compile starts before the first await, so every scope is pushed and popped in this synchronous part.
   const compiles: Promise<{
+    readonly op: number
     readonly pass: WgslPass
     readonly pipeline: GPUComputePipeline
     readonly bindGroup: GPUBindGroup
@@ -187,7 +178,7 @@ export async function createProgram(
         })),
       })
       for (const pass of passes) {
-        compiles.push(build(device, layout, pass).then((pipeline) => ({ pass, pipeline, bindGroup })))
+        compiles.push(build(device, layout, pass).then((pipeline) => ({ op: k, pass, pipeline, bindGroup })))
       }
     }
   } catch (error) {
@@ -210,6 +201,7 @@ export async function createProgram(
   }
   const steps = compiled.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
   const output = outputOf(ops.length - 1)
+  if (options.batch !== undefined) batcher = createBatcher(device, bindGroupLayout, weightBuffer, steps, options.batch)
 
   /**
    * Submits one run and reads it back. Everything up to the first await is synchronous, so overlapping runs never
@@ -217,16 +209,12 @@ export async function createProgram(
    * were issued, and `writeBuffer` copies its data at the call: each run's passes read its own input and params, and
    * its copy to the readback buffer happens before the next run overwrites the scratch buffers.
    */
-  async function runOnce(data: Int32Array | Float32Array, n: number, outputLength: number): Promise<Float32Array> {
-    if (data.length > inputLength) throw new Error(`input has ${data.length} elements, the buffer holds ${inputLength}`)
-    if (outputLength > maxOutputLength) {
-      throw new Error(`output of ${outputLength} floats exceeds the readback buffer of ${maxOutputLength}`)
-    }
+  async function runOnce({ input: data, n, outputLength }: Run): Promise<Float32Array> {
     let readback: GPUBuffer | undefined
     let submitted = false
     try {
       const { work, error } = scopedGpuWork(device, () => {
-        paramsData[0] = n
+        paramsData.fill(n)
         device.queue.writeBuffer(params, 0, paramsData)
         if (data.length > 0) device.queue.writeBuffer(input, 0, data.buffer, data.byteOffset, data.byteLength)
         const target = idle.pop() ?? buffer('readback', maxOutputLength, MAP_READ | COPY_DST)
@@ -234,10 +222,10 @@ export async function createProgram(
         const encoder = device.createCommandEncoder()
         const compute = encoder.beginComputePass()
         for (const step of steps) {
-          const [x, y, z] = step.pass.dispatch(n)
+          const [x, y, z] = step.pass.dispatch(n, 1)
           if (x * y * z === 0) continue
           compute.setPipeline(step.pipeline)
-          compute.setBindGroup(0, step.bindGroup)
+          compute.setBindGroup(0, step.bindGroup, [0, 0, 0])
           compute.dispatchWorkgroups(x, y, z)
         }
         compute.end()
@@ -263,18 +251,41 @@ export async function createProgram(
   }
 
   let inFlight = 0
-  // Runs called while every place was taken, in call order. A run that settles hands its place to the first.
-  const waiting: (() => void)[] = []
-  async function runInTurn(data: Int32Array | Float32Array, n: number, outputLength: number): Promise<Float32Array> {
-    if (inFlight < MAX_RUNS_IN_FLIGHT) inFlight += 1
-    else await new Promise<void>((resolve) => waiting.push(resolve))
-    try {
-      return await runOnce(data, n, outputLength)
-    } finally {
-      const next = waiting.shift()
-      if (next === undefined) inFlight -= 1
-      else next()
+  // Runs without a place on the queue, in call order.
+  const waiting: Run[] = []
+
+  /** Takes a place on the queue for the runs, which share a submit when there is more than one. */
+  async function start(runs: readonly Run[]): Promise<void> {
+    inFlight += 1
+    if (batcher !== undefined && runs.length > 1) {
+      // No batch starts after one that failed, so each of its runs goes alone and reports what it reports alone.
+      await batcher.submit(runs).catch(() => waiting.unshift(...runs))
+    } else {
+      for (const run of runs) await runOnce(run).then(run.resolve, run.reject)
     }
+    inFlight -= 1
+    startWaiting()
+  }
+
+  /** Fills the free places from the runs that wait, each with as many runs as fit in a batch. */
+  function startWaiting(): void {
+    while (waiting.length > 0 && inFlight < MAX_RUNS_IN_FLIGHT) {
+      void start(waiting.splice(0, Math.max(1, batcher?.fit(waiting) ?? 1)))
+    }
+  }
+
+  // The first run of a tick starts at once. The runs after it in that tick wait for its end, to share a submit.
+  let gathering = false
+  function enqueue(run: Run): void {
+    waiting.push(run)
+    if (gathering) return
+    startWaiting()
+    if (batcher === undefined) return
+    gathering = true
+    queueMicrotask(() => {
+      gathering = false
+      startWaiting()
+    })
   }
 
   // One entry per run that has not settled, without its logits; `destroy` frees the buffers once all have.
@@ -283,7 +294,16 @@ export async function createProgram(
   return {
     run(data, n, outputLength) {
       if (destroyed !== undefined) return Promise.reject(new Error('the program was destroyed'))
-      const result = runInTurn(data, n, outputLength)
+      if (data.length > inputLength) {
+        return Promise.reject(new Error(`input has ${data.length} elements, the buffer holds ${inputLength}`))
+      }
+      if (outputLength > maxOutputLength) {
+        const message = `output of ${outputLength} floats exceeds the readback buffer of ${maxOutputLength}`
+        return Promise.reject(new Error(message))
+      }
+      const result = new Promise<Float32Array>((resolve, reject) => {
+        enqueue({ input: data, n, outputLength, resolve, reject })
+      })
       const forget = () => void pending.delete(settled)
       const settled: Promise<void> = result.then(forget, forget)
       pending.add(settled)
