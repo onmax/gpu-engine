@@ -34,7 +34,7 @@ import type {
   TrainResult,
 } from '../types.ts'
 import { adamStepChecked, createAdam, scheduledRate } from './adam.ts'
-import { liveRanges } from './live.ts'
+import { checkSkipped, liveRanges } from './live.ts'
 
 /** Examples per split for one training run, and the table a retrieve head scores against. */
 export interface TrainData {
@@ -308,15 +308,17 @@ interface RunContext {
   readonly options: TrainOptions
   readonly score: DevScorer
   readonly table?: PreparedTable
-  /** The weights a step can move, as `from, end` pairs. The steps skip every other weight, which stays zero. */
-  readonly live: readonly number[]
+  /** Every input a step can run: the train examples and, for a retrieve head, the table rows. */
+  readonly inputs: readonly Omit<PreparedExample, 'gold'>[]
 }
 
 async function runSeed(context: RunContext, seed: number, deadline: number): Promise<SeedRun> {
-  const { plan: modelPlan, train: examples, options, live } = context
+  const { plan: modelPlan, train: examples, options, inputs } = context
   const started = performance.now()
   const random = createRandom(seed)
   const master = initWeights(modelPlan, random)
+  // The weights a step can move, as `from, end` pairs. The steps skip every other weight, which stays zero.
+  const live = liveRanges(modelPlan, inputs, master)
   const quantized = new Float32Array(modelPlan.size)
   const grads = new Float32Array(modelPlan.size)
   const adam = createAdam(modelPlan.size)
@@ -339,6 +341,7 @@ async function runSeed(context: RunContext, seed: number, deadline: number): Pro
       divergedAt ??= step
       return
     }
+    checkSkipped(live, master, grads)
     const weights = new Float32Array(modelPlan.size)
     if (quant === undefined) weights.set(master)
     else quantizeInto(modelPlan, master, weights, live)
@@ -424,7 +427,7 @@ export async function train(
     options,
     score: score ?? devLossScorer(modelPlan, prepareExamples(modelPlan, data.dev, table), table),
     // Any table row can be a candidate, so all of them count as training inputs. Dev inputs get no gradient.
-    live: liveRanges(modelPlan, table === undefined ? trainExamples : [...trainExamples, ...table.rows]),
+    inputs: table === undefined ? trainExamples : [...trainExamples, ...table.rows],
     ...(table === undefined ? {} : { table }),
   }
   const budgetEnd = started + options.budgetSeconds * 1000
