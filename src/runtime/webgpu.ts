@@ -17,10 +17,15 @@ import { kindOf } from '../kit/plan.ts'
 import type { FeatureRows, ModelPlan, OpSpec, RunError, RunResult } from '../types.ts'
 import { adapterName, infoName } from './adapter.ts'
 import { scopedGpuWork } from './gpu-work.ts'
-import { createProgram, type BufferSizes, type Program } from './program.ts'
+import { createProgram, NoBuffersError, type BufferSizes, type Program } from './program.ts'
 import type { EncodedTable } from './table.ts'
 
 const defaultOps: OpRegistry = { layers: forwardOps, heads: headForwardOps }
+
+/** Logits or an error, with the reason as a third element when the device could not make the buffers for the run. */
+export type GpuRunResult =
+  | readonly [undefined, Float32Array, undefined?]
+  | readonly [RunError, undefined, noBuffers?: string]
 
 export interface WebGpuBackend {
   /** Vendor, architecture and description of the adapter, for example `mesa llvmpipe`. */
@@ -34,9 +39,7 @@ export interface WebGpuBackend {
    * Raw logits for featurized rows. Never throws: device loss and validation errors are `RUN_GPU_FAILED`. Runs
    * may overlap: they are submitted in call order and each gets the result it gets alone.
    */
-  run(rows: FeatureRows): Promise<RunResult<Float32Array>>
-  /** Why the device cannot run these rows while it can run shorter ones, once a run has found out. */
-  refused(rows: FeatureRows): string | undefined
+  run(rows: FeatureRows): Promise<GpuRunResult>
   /**
    * Frees the buffers once the runs already called have finished, and destroys the device when the backend opened
    * it. Never rejects.
@@ -322,11 +325,10 @@ async function openOn(
           const logits = await program.run(rows.rows, rows.count, logitCount(plan, rows.count, tail))
           return loss.error ? [loss.error, undefined] : [undefined, logits]
         } catch (error) {
-          return [loss.error ?? diagnostic('RUN_GPU_FAILED', `on ${name}: ${messageOf(error)}`), undefined]
+          if (loss.error) return [loss.error, undefined]
+          const failure = diagnostic('RUN_GPU_FAILED', `on ${name}: ${messageOf(error)}`)
+          return error instanceof NoBuffersError ? [failure, undefined, error.message] : [failure, undefined]
         }
-      },
-      refused(rows) {
-        return loss.error ? undefined : program.refused(rows.rows.length, logitCount(plan, rows.count, tail))
       },
       destroy() {
         destroyed ??= release()

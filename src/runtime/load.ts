@@ -491,11 +491,10 @@ async function logitsOf(state: LoadState, input: ModelInput, previous?: Previous
       runner.auto === undefined ? runner.chosen : chooseBackend(state.plan.macsPerToken, rows.count, runner.auto)
     if (started === state.started) runner.chosen = choice
     if (runner.gpu !== undefined && choice.backend === 'webgpu') {
-      const [error, logits] = await runner.gpu.run(rows)
+      const [error, logits, noBuffers] = await runner.gpu.run(rows)
       if (!error) return [undefined, { logits, count: rows.count }]
-      const refused = runner.auto === undefined ? undefined : runner.gpu.refused(rows)
-      if (refused === undefined) return [error, undefined]
-      if (started === state.started) runner.chosen = autoCpu('no WebGPU buffers for this length', refused)
+      if (runner.auto === undefined || noBuffers === undefined) return [error, undefined]
+      if (started === state.started) runner.chosen = autoCpu('no WebGPU buffers for this length', noBuffers)
     }
     const { table } = state
     const out = runCpu(state.plan, state.weights, rows, undefined, previous)

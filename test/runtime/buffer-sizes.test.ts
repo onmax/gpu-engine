@@ -24,6 +24,8 @@ interface FakeBuffer {
 interface Conditions {
   /** Buffers of more bytes than this are out of memory. */
   memory?: number
+  /** Buffers that are out of memory whatever their size. */
+  refuses?: (label: string, size: number) => boolean
   /** Creating the temp buffer throws. */
   throws?: boolean
   /** Every map rejects, as on a lost device. */
@@ -99,7 +101,7 @@ function fakeDevice(conditions: Conditions, limits: object | undefined, hold = f
     },
     createBuffer: ({ label, size }: { label: string; size: number }) => {
       if (conditions.throws === true && label === 'temp') throw new Error('no temp')
-      const invalid = size > (conditions.memory ?? Infinity)
+      const invalid = size > (conditions.memory ?? Infinity) || conditions.refuses?.(label, size) === true
       if (invalid) report('out-of-memory', `no memory for ${label}`)
       const buffer = {
         label,
@@ -135,7 +137,7 @@ const set = (tokens: number) => ({ inputLength: tokens, scratchLength: tokens, m
 const tick = () => new Promise((resolve) => setImmediate(resolve))
 
 /** A program of sets for 8, 64 and 512 tokens. `run(n, k)` resolves to 'ok' when it gets its own `n` values back. */
-async function programOn(conditions: Conditions = {}, hold = false) {
+async function programOn(conditions: Conditions = {}, hold = false, batch = false) {
   const fake = fakeDevice(conditions, AMPLE, hold)
   const pass = { label: 'copy', code: '', dispatch: () => [1, 1, 1] as const }
   const options: ProgramOptions = {
@@ -143,6 +145,7 @@ async function programOn(conditions: Conditions = {}, hold = false) {
     ops: [[pass]],
     ...set(512),
     short: [set(8), set(64)],
+    ...(batch && { batch: { inputWidth: 1, maxWidth: 1 } }),
   }
   // The fake has only what the program calls, so it goes in past the GPUDevice type.
   const program: Program = await Reflect.apply(createProgram, undefined, [fake.device, options])
@@ -206,12 +209,11 @@ describe('the buffer sets of a program', { timeout: 10_000 }, () => {
     const made = buffers.length
     expect(await Promise.all([run(512), run(65), run(2), run(64)])).toEqual([refusal, refusal, 'ok', 'ok'])
     expect(buffers).toHaveLength(made)
-    expect([program.refused(64, 64), program.refused(65, 65)]).toEqual([undefined, refusal])
     await program.destroy()
     expect(live()).toEqual([])
   })
 
-  it('tries no larger set after one that failed, and keeps a larger one it already has', async () => {
+  it('tries no larger set after one that failed, and leaves a larger one it has to its own lengths', async () => {
     const conditions: Conditions = { memory: 8 * 4 }
     const first = await programOn(conditions)
     expect(await first.run(64)).toMatch(/^no buffers for the run/)
@@ -225,7 +227,55 @@ describe('the buffer sets of a program', { timeout: 10_000 }, () => {
     conditions.memory = 8 * 4
     expect(await second.run(64)).toMatch(/^no buffers for the run/)
     delete conditions.memory
-    expect(await Promise.all([second.run(64), second.run(512), second.run(8)])).toEqual(['ok', 'ok', 'ok'])
+    expect(await Promise.all([second.run(64), second.run(512), second.run(8)])).toEqual([
+      'no buffers for the run: out-of-memory: no memory for input',
+      'ok',
+      'ok',
+    ])
+  })
+
+  it('refuses overlapping runs that could share a batch like the same runs alone', async () => {
+    const conditions: Conditions = { refuses: (label, size) => label === 'scratch a' && size > 8 * 4 }
+    const { run, program, live } = await programOn(conditions, false, true)
+    const refusal = 'no buffers for the run: out-of-memory: no memory for scratch a'
+    const lengths = [20, 20, 20, 9, 9, 20]
+    // First while the failure is not known yet, then after it.
+    for (let again = 0; again < 2; again++) {
+      expect(await Promise.all(lengths.map((n) => run(n)))).toEqual(lengths.map(() => refusal))
+      expect(await run(20)).toBe(refusal)
+    }
+    await program.destroy()
+    expect(live()).toEqual([])
+  })
+
+  it.each([false, true])(
+    'gives overlapping runs one readback buffer when there is no second, batch %s',
+    async (batch) => {
+      const conditions: Conditions = {}
+      const { run, program, live } = await programOn(conditions, false, batch)
+      expect(await run(64)).toBe('ok')
+      conditions.refuses = (label) => label.includes('readback')
+      const lengths = [8, 3, 3, 64, 0, 64, 5, 64, 3]
+      expect(await Promise.all(lengths.map((n) => run(n)))).toEqual(lengths.map(() => 'ok'))
+      expect(live().some((buffer) => buffer.invalid && !buffer.label.startsWith('batch'))).toBe(false)
+      await program.destroy()
+      expect(live()).toEqual([])
+    },
+  )
+
+  it('gives up a set whose only readback buffer a failed run freed, when it cannot be replaced', async () => {
+    const conditions: Conditions = { lost: true }
+    const { run, buffers, program, live } = await programOn(conditions)
+    expect(await run(64)).toBe('map failed')
+    conditions.lost = false
+    conditions.refuses = (label) => label === 'readback'
+    const refusal = 'no buffers for the run: out-of-memory: no memory for readback'
+    expect(await run(64)).toBe(refusal)
+    const made = buffers.length
+    expect(await Promise.all([run(64), run(512), run(8)])).toEqual([refusal, refusal, 'ok'])
+    expect(buffers).toHaveLength(made)
+    await program.destroy()
+    expect(live()).toEqual([])
   })
 
   it('frees what it made when making a set throws, and stays usable', async () => {
@@ -328,6 +378,11 @@ describe('the buffer sets of a model', { timeout: 10_000 }, () => {
     })
   })
 
+  it('fails the load when it cannot make the first readback buffer', async () => {
+    const { error } = await modelOn(tag, 4096, AMPLE, undefined, { refuses: (label: string) => label === 'readback' })
+    expect(error).toMatchObject({ code: 'RUN_GPU_FAILED', message: expect.stringContaining('no memory for readback') })
+  })
+
   it('returns RUN_GPU_FAILED for a long run without memory and still runs short ones', async () => {
     const { error, run } = await modelOn(tag, 4096, AMPLE, undefined, { memory: 100_000 })
     expect(error).toBeUndefined()
@@ -371,7 +426,7 @@ describe('a run that gets no buffers', { timeout: 10_000 }, () => {
     const made = buffers.length
     expect((await runLogits(model, textOf(300)))[0]).toBeUndefined()
     expect(model.inspect().backend).toBe('webgpu')
-    expect(buffers.slice(made).map(({ label }) => label)).toEqual(['readback'])
+    expect(buffers).toHaveLength(made)
     // The memory is back, but the length is not tried again.
     delete conditions.memory
     delete conditions.throws
@@ -379,9 +434,33 @@ describe('a run that gets no buffers', { timeout: 10_000 }, () => {
       expect(await model.run(textOf(tokens))).toEqual(await onCpu(tokens))
       expect(model.inspect().backend).toBe('cpu')
     }
-    expect(buffers).toHaveLength(made + 1)
+    expect(buffers).toHaveLength(made)
     await model.destroy()
     expect(live()).toEqual([])
+  })
+
+  it('auto runs it on the CPU when the model has a larger set', async () => {
+    const larger = { ...wideModel, input: { ...wideModel.input, max: 8192 } }
+    const weights = seededWeights(larger).bytes
+    const conditions: Conditions = {}
+    const { device } = fakeDevice(conditions, AMPLE)
+    const target: GPUDevice = Object.assign(Object.create(null), device)
+    const model = await loadModel(weights, { backend: 'auto', device: target })
+    const cpu = await loadModel(weights, { backend: 'cpu' })
+    expect((await runLogits(model, textOf(8000)))[0]).toBeUndefined()
+    expect(model.inspect().backend).toBe('webgpu')
+    conditions.refuses = (label) => label === 'temp'
+    for (let again = 0; again < 2; again++) {
+      expect(await model.run(textOf(600))).toEqual(await cpu.run(textOf(600)))
+      expect(model.inspect()).toMatchObject({ backend: 'cpu', reason: expect.stringContaining('no memory for temp') })
+    }
+    await model.destroy()
+  })
+
+  it('auto stays on the CPU when the load cannot make the first readback buffer', async () => {
+    const { model } = await load('auto', { refuses: (label) => label === 'readback' })
+    expect(await model.run(textOf(300))).toEqual(await onCpu(300))
+    expect(model.inspect()).toMatchObject({ backend: 'cpu', reason: expect.stringContaining('WebGPU failed to start') })
   })
 
   it('webgpu returns RUN_GPU_FAILED for it and still runs shorter inputs', async () => {

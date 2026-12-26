@@ -86,7 +86,7 @@ An error is a diagnostic: `{ code, message, why, fix }`. Its type is `RunError`,
 4. `macsPerToken * input.max` is below the threshold of the adapter found (or the one the `device` came from): CPU, without opening a device.
 5. The WebGPU code does not load, or the device or a pipeline fails to start: CPU.
 6. Otherwise the model opens WebGPU and picks per run: the CPU when `macsPerToken * tokens` is below that threshold, WebGPU from there.
-7. The device has no memory for the buffers of a run of that length, or refuses them: CPU for that run and for later runs that need those buffers. Shorter runs still use WebGPU.
+7. The device has no memory for the buffers of a run of that length, or refuses them: CPU for that run and for later runs of a length that needs those buffers, whether they overlap or not. Shorter runs still use WebGPU.
 
 With `gpu` or `navigator.gpu`, rules 3 to 6 wait for the first run of `AUTO_WEBGPU_HARDWARE_MIN_MACS` multiply-adds (`macsPerToken * tokens`) or more, so an app that only runs short inputs never requests an adapter or opens a device. That first long run waits for WebGPU to open, as do the long runs that start in the meantime; shorter runs never wait. It is tried once: if there is no adapter or WebGPU fails to start, the model stays on the CPU. With a `device`, every rule applies at load. To pay for the opening before the first real input, run a text of `input.max` tokens once.
 

@@ -516,7 +516,7 @@ describe('shared WebGPU device lifecycle', () => {
     expect(model.inspect().reason).toContain('lost before startup')
     if (backend === 'webgpu') await expectRunError(model, 'RUN_GPU_FAILED')
     else expect(model.inspect().backend).toBe('cpu')
-    expect(destroyBuffer).toHaveBeenCalledTimes(6)
+    expect(destroyBuffer).toHaveBeenCalledTimes(7)
     expect(device.destroy).not.toHaveBeenCalled()
   })
 
@@ -543,7 +543,7 @@ describe('shared WebGPU device lifecycle', () => {
       expect(model.inspect().reason).toContain('the device on test was lost (destroyed): lost while compiling')
       if (backend === 'webgpu') await expectRunError(model, 'RUN_GPU_FAILED')
       else expect(model.inspect().backend).toBe('cpu')
-      expect(destroyBuffer).toHaveBeenCalledTimes(6)
+      expect(destroyBuffer).toHaveBeenCalledTimes(7)
       expect(device.destroy).toHaveBeenCalledTimes(given === 'device' ? 0 : 1)
       // A compile that fails after the load has settled must not become an unhandled rejection.
       for (const reject of stalled) reject(new Error('late'))
@@ -562,7 +562,7 @@ describe('shared WebGPU device lifecycle', () => {
       const model = await loadUnchecked(seededWeights(wideModel).bytes, { backend, gpu })
       if (backend === 'auto') expect((await model.run(textOf(1024)))[1]).toHaveLength(1024)
       expect(model.inspect().reason).toContain('failed internal: compiler failed')
-      expect(destroyBuffer).toHaveBeenCalledTimes(6)
+      expect(destroyBuffer).toHaveBeenCalledTimes(7)
       expect(device.destroy).toHaveBeenCalledTimes(1)
     },
   )
@@ -578,7 +578,7 @@ describe('shared WebGPU device lifecycle', () => {
     const failed = await loadModel(bytes, { backend: 'webgpu', device })
     await expectRunError(failed, 'RUN_GPU_FAILED')
     expect(failed.inspect().reason).toMatch(/pipeline '.+' failed validation: compiler failed/)
-    expect(destroyBuffer).toHaveBeenCalledTimes(6)
+    expect(destroyBuffer).toHaveBeenCalledTimes(7)
   })
 
   it('reports a loss promise rejection without an unhandled rejection', async () => {
@@ -608,21 +608,22 @@ describe('shared WebGPU device lifecycle', () => {
     expect(await device.popErrorScope()).toBeNull()
     await expectRunError(model, 'RUN_GPU_FAILED')
     expect(model.inspect().reason).toMatch(/pipeline '.+' failed internal: compiler failed/)
-    expect(destroyBuffer).toHaveBeenCalledTimes(6)
+    expect(destroyBuffer).toHaveBeenCalledTimes(7)
   })
 
   it.each([
-    ['allocation', 'out-of-memory', 'readback allocation failed'],
-    ['map', 'validation', 'readback mapping failed'],
-  ] as const)('keeps readback %s errors out of the caller scope', async (fault, filter, message) => {
+    // The load makes the first readback buffer, so this fault fails the load, which frees every buffer.
+    ['allocation', 'out-of-memory', 'readback allocation failed', 7],
+    ['map', 'validation', 'readback mapping failed', 1],
+  ] as const)('keeps readback %s errors out of the caller scope', async (fault, filter, message, freed) => {
     const { device, failures, destroyBuffer } = sharedDevice()
-    const model = await loadModel(bytes, { backend: 'webgpu', device })
     failures[fault] = true
     device.pushErrorScope(filter)
+    const model = await loadModel(bytes, { backend: 'webgpu', device })
     const [error] = await runLogits(model, '')
     expect(await device.popErrorScope()).toBeNull()
     expect(error).toMatchObject({ code: 'RUN_GPU_FAILED', message: expect.stringContaining(message) })
-    expect(destroyBuffer).toHaveBeenCalledTimes(1)
+    expect(destroyBuffer).toHaveBeenCalledTimes(freed)
     await model.destroy()
   })
 
@@ -634,7 +635,7 @@ describe('shared WebGPU device lifecycle', () => {
     expect(error).toMatchObject({ code: 'RUN_GPU_FAILED', message: expect.stringContaining('submission failed') })
     expect(destroyBuffer).toHaveBeenCalledTimes(1)
     await model.destroy()
-    expect(destroyBuffer).toHaveBeenCalledTimes(7)
+    expect(destroyBuffer).toHaveBeenCalledTimes(8)
     expect(device.destroy).not.toHaveBeenCalled()
   }, 5000)
 })

@@ -185,6 +185,27 @@ describe.skipIf(!rig)(`buffer sets, ${rig?.adapter ?? 'no adapter'}`, { timeout:
     device.destroy()
   })
 
+  it('gives overlapping runs their bits when only the first readback buffer of each set can be made', async () => {
+    const { bytes } = seededWeights(stacked, 5)
+    const device = await openDevice()
+    const model = await loadModel(bytes, { backend: 'webgpu', device })
+    const texts = [5, 300, max, 5, 5, 300, max - 1, 66].map((n, seed) => textOf(n, seed))
+    const expected: string[] = []
+    for (const text of texts) expected.push(await outcome(model, text))
+    const createBuffer = device.createBuffer.bind(device)
+    const spy = vi
+      .spyOn(device, 'createBuffer')
+      .mockImplementation((descriptor) =>
+        createBuffer(descriptor.label?.includes('readback') ? { ...descriptor, size: 2 ** 40 } : descriptor),
+      )
+    expect(expected).not.toContain('RUN_GPU_FAILED')
+    for (let again = 0; again < 2; again++)
+      expect(await Promise.all(texts.map((text) => outcome(model, text)))).toEqual(expected)
+    expect(spy).toHaveBeenCalled()
+    await model.destroy()
+    device.destroy()
+  })
+
   it('settles every run when the device is lost while a set is made', async () => {
     const { bytes } = seededWeights(stacked, 5)
     const device = await openDevice()

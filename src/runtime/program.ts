@@ -60,16 +60,19 @@ export interface Program {
    * runs of one tick share a submit.
    */
   run(input: Int32Array | Float32Array, n: number, outputLength: number): Promise<Float32Array>
-  /** Why a run of these lengths has no buffers: making its set failed. Undefined while it has or may still get them. */
-  refused(length: number, outputLength: number): string | undefined
   /** Frees the buffers once the runs already called have finished. The device stays usable. */
   destroy(): Promise<void>
 }
 
+/** A run failed because the device could not make its buffers. */
+export class NoBuffersError extends Error {}
+
 /** The buffers of the runs that fit `sizes`. */
 interface BufferSet {
   readonly sizes: BufferSizes
-  /** Input, scratch and temp. */
+  /** Whether the device has reported that it made the set. */
+  ready: boolean
+  /** Input, scratch, temp and the first readback buffer. */
   readonly buffers: readonly GPUBuffer[]
   readonly input: GPUBuffer
   readonly output: GPUBuffer
@@ -173,7 +176,7 @@ export async function createProgram(
   /** Frees a set. The queue still finishes what was submitted on it, and no later run finds it. */
   const drop = (set: BufferSet) => {
     sets.delete(set.sizes)
-    for (const item of [...set.idle, ...set.buffers]) item.destroy()
+    for (const item of new Set([...set.idle, ...set.buffers])) item.destroy()
   }
   const free = () => {
     for (const set of sets.values()) drop(set)
@@ -205,7 +208,8 @@ export async function createProgram(
           ),
         }),
       )
-      const set = { sizes, buffers, input, output: outputOf(ops.length - 1), bindGroups, idle: [] }
+      const idle = [add('readback', sizes.maxOutputLength, MAP_READ | COPY_DST)]
+      const set = { sizes, ready: false, buffers, input, output: outputOf(ops.length - 1), bindGroups, idle }
       sets.set(sizes, set)
       return set
     } catch (error) {
@@ -218,11 +222,11 @@ export async function createProgram(
   const { limits }: Partial<Pick<GPUDevice, 'limits'>> = device
   const largest = byteSize(Math.max(inputLength, scratchLength))
   const fits = limits !== undefined && largest <= limits.maxBufferSize && largest <= limits.maxStorageBufferBindingSize
-  // The sets that are made or may be. `refusal` is the error of the latest one that could not be.
-  let allSizes: readonly BufferSizes[] = fits ? [...short, options] : [options]
-  let refusal = ''
-  const sizesFor = (length: number, outputLength: number) =>
-    allSizes.find((sizes) => length <= sizes.inputLength && outputLength <= sizes.maxOutputLength)
+  const allSizes: readonly BufferSizes[] = fits ? [...short, options] : [options]
+  const sizesFor = ({ input, outputLength }: Run) =>
+    allSizes.find((sizes) => input.length <= sizes.inputLength && outputLength <= sizes.maxOutputLength) ?? options
+  /** The sets tried so far, each with the error of one that has failed. */
+  const tried = new Map<BufferSizes, Promise<NoBuffersError | undefined>>()
   if (weights.length > 0)
     device.queue.writeBuffer(weightBuffer, 0, weights.buffer, weights.byteOffset, weights.byteLength)
 
@@ -233,7 +237,10 @@ export async function createProgram(
     readonly pipeline: GPUComputePipeline
   }>[] = []
   try {
-    createSet(allSizes[0] ?? options)
+    // The scopes of the load report on this set.
+    const first = createSet(allSizes[0] ?? options)
+    first.ready = true
+    tried.set(first.sizes, Promise.resolve(undefined))
     for (const [op, passes] of ops.entries()) {
       for (const pass of passes) {
         compiles.push(build(device, layout, pass).then((pipeline) => ({ op, pass, pipeline })))
@@ -260,46 +267,57 @@ export async function createProgram(
   const steps = compiled.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
   if (options.batch !== undefined) batcher = createBatcher(device, bindGroupLayout, weightBuffer, steps, options.batch)
 
-  const createReadback = (sizes: BufferSizes) => buffer('readback', sizes.maxOutputLength, MAP_READ | COPY_DST)
-  /** By sizes, whether a set that a run makes could be made: false once its error is known. */
-  const making = new Map<BufferSizes, Promise<boolean>>()
-
-  /** Makes a set for a run in error scopes of its own, which tell a set that failed from a run that did. */
-  async function make(sizes: BufferSizes): Promise<boolean> {
-    const { work, error } = scopedGpuWork(device, () => {
-      createSet(sizes).idle.push(createReadback(sizes))
-    })
-    const [made, scopeError] = await Promise.all([work, error])
-    if (made.status === 'fulfilled' && scopeError === undefined) return true
-    refusal = `no buffers for the run: ${scopeError ?? (made.status === 'rejected' ? String(made.reason) : '')}`
+  /** Gives up on a set and the larger ones not made yet: runs that need them get this error, without GPU work. */
+  function refuse(sizes: BufferSizes, reason: string): NoBuffersError {
+    const error = new NoBuffersError(`no buffers for the run: ${reason}`)
     const set = sets.get(sizes)
     if (set) drop(set)
-    allSizes = allSizes.filter((other) => sets.has(other) || other.inputLength < sizes.inputLength)
-    return false
+    for (const other of allSizes)
+      if (!sets.has(other) && other.inputLength >= sizes.inputLength) tried.set(other, Promise.resolve(error))
+    return error
+  }
+
+  /** Makes buffers in error scopes of their own, which tell them from the run. Resolves to why it failed. */
+  async function make(create: () => unknown): Promise<string | undefined> {
+    const { work, error } = scopedGpuWork(device, create)
+    const [made, scopeError] = await Promise.all([work, error])
+    return scopeError ?? (made.status === 'rejected' ? String(made.reason) : undefined)
+  }
+
+  async function makeSet(sizes: BufferSizes): Promise<NoBuffersError | undefined> {
+    let set: BufferSet | undefined
+    const reason = await make(() => (set = createSet(sizes)))
+    if (reason !== undefined) return refuse(sizes, reason)
+    if (set) set.ready = true
+    return undefined
   }
 
   /**
    * Submits one run and reads it back. Everything up to the first await is synchronous, so overlapping runs never
    * interleave their writes, passes and error scopes. The queue executes the writes and the submits in the order they
    * were issued, and `writeBuffer` copies its data at the call: each run's passes read its own input and params, and
-   * its copy to the readback buffer happens before the next run overwrites the scratch buffers.
+   * its copy to the readback buffer happens before the next run overwrites the scratch buffers. Resolves to undefined
+   * when there was no memory for one more readback buffer, and the run must go again.
    */
-  async function runOnce({ input: data, n, outputLength }: Run): Promise<Float32Array> {
-    const fit = sizesFor(data.length, outputLength)
-    if (fit === undefined) throw new Error(refusal)
-    if (!sets.has(fit) && !making.has(fit)) making.set(fit, make(fit))
+  async function runOnce(run: Run): Promise<Float32Array | undefined> {
+    const { input: data, n, outputLength } = run
+    const fit = sizesFor(run)
+    if (!tried.has(fit)) tried.set(fit, makeSet(fit))
     const set = sets.get(fit)
-    let readback: GPUBuffer | undefined
+    let readback = set?.idle.pop()
+    let noReadback: Promise<string | undefined> | undefined
+    if (set && !readback) {
+      noReadback = make(() => (readback = buffer('readback', fit.maxOutputLength, MAP_READ | COPY_DST)))
+    }
     let submitted = false
     try {
       const { work, error } = scopedGpuWork(device, () => {
-        if (set === undefined) throw new Error(refusal)
+        const target = readback
+        if (!set || !target) throw new NoBuffersError()
         const { input, output, bindGroups } = set
         paramsData.fill(n)
         device.queue.writeBuffer(params, 0, paramsData)
         if (data.length > 0) device.queue.writeBuffer(input, 0, data.buffer, data.byteOffset, data.byteLength)
-        const target = set.idle.pop() ?? createReadback(fit)
-        readback = target
         const encoder = device.createCommandEncoder()
         const compute = encoder.beginComputePass()
         for (const step of steps) {
@@ -317,7 +335,16 @@ export async function createProgram(
         return target.mapAsync(MAP_MODE_READ, 0, outputLength * 4).then(() => target)
       })
       const scopeError = await error
-      if ((await making.get(fit)) === false) throw new Error(refusal)
+      const unmade = await tried.get(fit)
+      if (unmade) throw unmade
+      const reason = await noReadback
+      if (reason !== undefined) {
+        // Alone, a run has the first readback buffer of its set, so it goes again once the others are done.
+        places = 1
+        if (inFlight === 1 && set?.idle.length === 0) throw refuse(fit, reason)
+        readback?.destroy()
+        return undefined
+      }
       if (submitted && scopeError) throw new Error(`run failed ${scopeError}`)
       const mapped = await work
       if (mapped.status === 'rejected') throw mapped.reason
@@ -333,6 +360,7 @@ export async function createProgram(
   }
 
   let inFlight = 0
+  let places = MAX_RUNS_IN_FLIGHT
   // Runs without a place on the queue, in call order.
   const waiting: Run[] = []
 
@@ -343,16 +371,20 @@ export async function createProgram(
       // No batch starts after one that failed, so each of its runs goes alone and reports what it reports alone.
       await batcher.submit(runs).catch(() => waiting.unshift(...runs))
     } else {
-      for (const run of runs) await runOnce(run).then(run.resolve, run.reject)
+      for (const run of runs)
+        await runOnce(run).then((output) => (output ? run.resolve(output) : waiting.unshift(run)), run.reject)
     }
     inFlight -= 1
     startWaiting()
   }
 
+  /** A run joins a batch once its set is made, so what it returns does not depend on the runs next to it. */
+  const isReady = (run: Run) => sets.get(sizesFor(run))?.ready === true
+
   /** Fills the free places from the runs that wait, each with as many runs as fit in a batch. */
   function startWaiting(): void {
-    while (waiting.length > 0 && inFlight < MAX_RUNS_IN_FLIGHT) {
-      void start(waiting.splice(0, Math.max(1, batcher?.fit(waiting) ?? 1)))
+    while (waiting.length > 0 && inFlight < places) {
+      void start(waiting.splice(0, Math.max(1, batcher?.fit(waiting, isReady) ?? 1)))
     }
   }
 
@@ -391,7 +423,6 @@ export async function createProgram(
       pending.add(settled)
       return result
     },
-    refused: (length, outputLength) => (sizesFor(length, outputLength) === undefined ? refusal : undefined),
     destroy() {
       destroyed ??= Promise.all(pending).then(() => free())
       return destroyed
