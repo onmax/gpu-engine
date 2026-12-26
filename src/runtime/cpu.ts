@@ -4,12 +4,21 @@
 
 import { forward } from '../kit/forward.ts'
 import type { ForwardScratch } from '../kit/forward.ts'
-import type { FeatureRows, ModelPlan } from '../types.ts'
+import type { FeatureRows, ModelPlan, OpPlan } from '../types.ts'
+
+const isPerInput = ({ spec }: OpPlan): boolean => spec.kind === 'pooled' || spec.kind === 'retrieve'
 
 /** Multiply-adds of a run (`macsPerToken * tokens`) from which a model keeps it. Below, a run costs too little. */
 export const REUSE_MIN_MACS = 50_000
 /** The most bytes a model may keep of its previous run. A run that needs more makes the whole pass and is not kept. */
 export const REUSE_MAX_BYTES = 32 * 1024 * 1024
+
+/** Grows a token capacity geometrically to hold `needed` tokens, capped at `max`. */
+export function nextCapacity(current: number, needed: number, max: number): number {
+  let cap = current > 0 ? current : 16
+  while (cap < needed) cap *= 2
+  return cap > max ? max : cap
+}
 
 /** What a model keeps of its latest run at or above `REUSE_MIN_MACS` that had at most `room` tokens. */
 export interface PreviousRun {
@@ -17,15 +26,24 @@ export interface PreviousRun {
   count: number
   /** The most tokens it holds: `input.max`, or fewer where `REUSE_MAX_BYTES` ends first. */
   readonly room: number
-  readonly rows: Int32Array
+  /** Feature rows of the kept run; grows on demand up to `room` tokens. */
+  rows: Int32Array
   /** Allocated by the first run that resembles the one before it, so a list of unlike inputs keeps rows only. */
-  outputs?: readonly Float32Array[]
+  outputs?: Float32Array[]
 }
 
-export function createPreviousRun({ ops, slots, maxTokens }: ModelPlan): PreviousRun {
-  const width = ops.reduce((sum, op) => sum + op.outWidth, slots)
-  const room = Math.min(maxTokens, Math.floor(REUSE_MAX_BYTES / (width * 4)))
-  return { count: 0, room, rows: new Int32Array(room * slots) }
+export function createPreviousRun({ ops, slots, maxTokens, macsPerToken }: ModelPlan): PreviousRun | undefined {
+  let perToken = slots
+  let fixed = 0
+  for (const op of ops) {
+    if (isPerInput(op)) fixed += op.outWidth
+    else perToken += op.outWidth
+  }
+  const budget = REUSE_MAX_BYTES - fixed * 4
+  if (budget <= 0) return undefined
+  const room = Math.min(maxTokens, Math.floor(budget / (perToken * 4)))
+  if (room < 1 || macsPerToken * room < REUSE_MIN_MACS) return undefined
+  return { count: 0, room, rows: new Int32Array(0) }
 }
 
 /**
@@ -34,28 +52,63 @@ export function createPreviousRun({ ops, slots, maxTokens }: ModelPlan): Previou
  */
 function keep(plan: ModelPlan, { rows, count }: FeatureRows, previous: PreviousRun): ForwardScratch | undefined {
   const { ops, slots } = plan
+  const prevCount = previous.count
+  const prevRows = previous.rows
   // The changed tokens lie between the longest start and the longest end both runs share. That end moved by `moved`.
-  const moved = count - previous.count
-  const same = (token: number, before: number): boolean => {
-    for (let s = 0; s < slots; s++) {
-      if (rows[token * slots + s] !== previous.rows[before * slots + s]) return false
-    }
-    return true
-  }
+  const moved = count - prevCount
+  const minCount = count < prevCount ? count : prevCount
   let from = 0
+  if (minCount > 0) {
+    let at = 0
+    outerPrefix: while (from < minCount) {
+      for (let s = 0; s < slots; s++) {
+        if (rows[at + s] !== prevRows[at + s]) break outerPrefix
+      }
+      from++
+      at += slots
+    }
+  }
   let to = count
-  while (from < to && from < to - moved && same(from, from)) from++
-  while (from < to && from < to - moved && same(to - 1, to - moved - 1)) to--
-  previous.outputs?.forEach((output, index) => {
-    const width = ops[index]!.outWidth
-    output.copyWithin(to * width, (to - moved) * width, previous.count * width)
-  })
-  if (!previous.outputs && (to - from) * 2 <= count) {
-    previous.outputs = ops.map((op) => new Float32Array(previous.room * op.outWidth))
+  const minTo = moved > 0 ? from + moved : from
+  if (to > minTo) {
+    let curAt = (to - 1) * slots
+    let prevAt = (to - moved - 1) * slots
+    outerSuffix: while (to > minTo) {
+      for (let s = 0; s < slots; s++) {
+        if (rows[curAt + s] !== prevRows[prevAt + s]) break outerSuffix
+      }
+      to--
+      curAt -= slots
+      prevAt -= slots
+    }
+  }
+  const existing = previous.outputs
+  if (existing !== undefined) {
+    for (let index = 0; index < existing.length; index++) {
+      const op = ops[index]!
+      if (isPerInput(op)) continue
+      const width = op.outWidth
+      const output = existing[index]!
+      if (output.length < count * width) {
+        const next = new Float32Array(nextCapacity(output.length / width, count, previous.room) * width)
+        if (from > 0) next.set(output.subarray(0, from * width), 0)
+        if (to < count) next.set(output.subarray((to - moved) * width, prevCount * width), to * width)
+        existing[index] = next
+      } else if (moved !== 0 && to < count) {
+        output.copyWithin(to * width, (to - moved) * width, prevCount * width)
+      }
+    }
+  } else if ((to - from) * 2 <= count) {
+    const cap = nextCapacity(0, count, previous.room)
+    previous.outputs = ops.map((op) => new Float32Array(isPerInput(op) ? op.outWidth : cap * op.outWidth))
     from = 0
     to = count
   }
-  previous.rows.set(rows.subarray(0, count * slots))
+  const neededRows = count * slots
+  if (previous.rows.length < neededRows) {
+    previous.rows = new Int32Array(nextCapacity(previous.rows.length / slots, count, previous.room) * slots)
+  }
+  previous.rows.set(rows.subarray(0, neededRows))
   // Until the pass is over there is no previous run, so one that throws leaves none behind.
   previous.count = 0
   const { outputs } = previous
