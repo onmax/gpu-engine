@@ -204,8 +204,8 @@ function rightPositions(count: number): Int32Array {
  * A retrieve head's loss on one example against its candidate rows: the tower on the input and on each candidate,
  * the score step, then the head's `loss` with the gold rows (the first candidates) as right. With `gradients`, the
  * score step's backward pass sends each side its gradient times `scale` and the walk runs once per tower pass.
- * When `candidateCache` is given (within one batch of fixed weights), each unique candidate's forward pass and op
- * caches are computed once and reused while backward still walks every (example, candidate) pair in exact order.
+ * When `candidateCache` is given (within one batch of fixed weights), reuse up to one query's worth of candidate
+ * activations. Backward still walks every (example, candidate) pair in exact order.
  */
 function retrieveLoss(
   modelPlan: ModelPlan,
@@ -233,7 +233,7 @@ function retrieveLoss(
         const rowCache: OpCache[] = []
         const vector = forward(modelPlan, weights, row.rows, row.n, rowCache)
         cached = { vector, cache: rowCache }
-        candidateCache.set(candidate, cached)
+        if (candidateCache.size < candidates.length) candidateCache.set(candidate, cached)
       }
       vectors.set(cached.vector, j * size)
       rowCaches.push(cached.cache)

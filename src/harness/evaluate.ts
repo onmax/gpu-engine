@@ -226,13 +226,12 @@ interface PreparedEvalRow {
 }
 
 interface PreparedEvalExample extends PreparedEvalRow {
-  readonly input: ModelInput
-  readonly expected: unknown
+  readonly example: Example
 }
 
 /**
  * A reusable dev scorer for multi-epoch training (`loop`): lazily featurizes table rows and dev examples once,
- * caches decoded references, and reuses scratch and score buffers across every epoch and seed.
+ * retains the original examples instead of full gold rankings, and reuses scratch and score buffers across every epoch and seed.
  */
 export function createModelScorer(
   project: Scored,
@@ -283,14 +282,7 @@ export function createModelScorer(
       set,
       examples.map((example) => {
         const featured = featurize(inputSpec, example.input)
-        const expected =
-          example.expect === undefined
-            ? decode(
-                encodedTable === undefined ? example.gold : goldRanking(example.gold, encodedTable.ids),
-                example.input,
-              )
-            : example.expect
-        return { rows: featured.rows, count: featured.count, input: example.input, expected }
+        return { rows: featured.rows, count: featured.count, example }
       }),
     ])
     return {
@@ -322,13 +314,20 @@ export function createModelScorer(
       const [set, examples] = preparedSets[s]!
       let sum = 0
       for (let index = 0; index < examples.length; index++) {
-        const example = examples[index]!
-        let logits = forward(modelPlan, weights, example.rows, example.count, undefined, undefined, scratch)
+        const { rows, count, example } = examples[index]!
+        let logits = forward(modelPlan, weights, rows, count, undefined, undefined, scratch)
         if (encodedTable !== undefined) {
           logits = scoreRows(logits, encodedTable.vectors, encodedTable.rows, encodedTable.size, scoreBuf)
         }
-        const predicted = decode(decodeHead(head, logits, example.count, encodedTable), example.input)
-        sum += checked(metric(predicted, example.expected), 'model', set, index)
+        const predicted = decode(decodeHead(head, logits, count, encodedTable), example.input)
+        const expected =
+          example.expect === undefined
+            ? decode(
+                encodedTable === undefined ? example.gold : goldRanking(example.gold, encodedTable.ids),
+                example.input,
+              )
+            : example.expect
+        sum += checked(metric(predicted, expected), 'model', set, index)
       }
       scores[set] = examples.length === 0 ? 0 : sum / examples.length
     }
