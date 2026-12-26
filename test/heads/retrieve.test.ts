@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { GpuEngineError } from '../../src/errors.ts'
-import { goldRanking } from '../../src/heads/retrieve.gold.ts'
+import { goldRanking, goldRows } from '../../src/heads/retrieve.gold.ts'
 import { rankRows, retrieve, retrieveDecode, topRows } from '../../src/heads/retrieve.ts'
-import { retrieveTrain, sampleCandidates } from '../../src/heads/retrieve.train.ts'
+import { retrieveLossOnly, retrieveTrain, sampleCandidates } from '../../src/heads/retrieve.train.ts'
 import { loadModel } from '../../src/index.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { encode, toWeightsFile } from '../../src/kit/weights.ts'
@@ -202,6 +202,35 @@ describe('retrieve decode', () => {
 describe('retrieve gold encoding', () => {
   it('maps ids to row indices in gold order', () => {
     expect([...retrieveTrain.encodeGold(head, ['quit', 'open'], { count: 2, tokens: 2 }, ids)]).toEqual([2, 0])
+  })
+
+  it('caches frozen id arrays without serving stale results for mutated unfrozen arrays', () => {
+    const frozen = Object.freeze(['a', 'b', 'c', 'b'])
+    expect(goldRows(['c', 'b'], frozen)).toEqual([2, 1])
+    expect(goldRows(['a', 'b'], frozen)).toEqual([0, 1])
+
+    const mutable = ['a', 'b', 'c']
+    expect(goldRows(['b'], mutable)).toEqual([1])
+    mutable[1] = 'x'
+    mutable[2] = 'b'
+    expect(goldRows(['b'], mutable)).toEqual([2])
+  })
+
+  it('retrieveLossOnly matches retrieveTrain.loss bitwise across gold counts and edge values', () => {
+    const cases: { scores: Float32Array; gold: Int32Array }[] = [
+      { scores: Float32Array.of(1.5, -0.25, 3.0, 0.0, -2.5), gold: Int32Array.of(2) },
+      { scores: Float32Array.of(1.5, -0.25, 3.0, 0.0, -2.5), gold: Int32Array.of(4, 1) },
+      { scores: Float32Array.of(1.5, -0.25, 3.0, 0.0, -2.5), gold: Int32Array.of(3, 0, 2) },
+      { scores: Float32Array.of(1.5, -0.25, 3.0, 0.0, -2.5), gold: Int32Array.of(2, 2, 0) },
+      { scores: Float32Array.of(80, 81, 79, 82), gold: Int32Array.of(1, 3, 0) },
+      { scores: Float32Array.of(1, Number.NaN, 2), gold: Int32Array.of(0) },
+      { scores: Float32Array.of(Number.POSITIVE_INFINITY, 1, 2), gold: Int32Array.of(0) },
+    ]
+    for (const { scores, gold } of cases) {
+      const expected = retrieveTrain.loss(head, scores, gold, 1).loss
+      const actual = retrieveLossOnly(scores, scores.length, gold)
+      expect(Object.is(actual, expected)).toBe(true)
+    }
   })
 
   it('reports DATA_LABEL_UNKNOWN for an id that names no row, without the id', () => {
