@@ -533,9 +533,13 @@ describe('shared WebGPU device lifecycle', () => {
       const adapter = { info: { vendor: 'test' }, requestDevice: () => Promise.resolve(device) }
       const target = given === 'device' ? { device } : { gpu: { requestAdapter: () => Promise.resolve(adapter) } }
       const loading = loadUnchecked(seededWeights(wideModel).bytes, { backend, ...target })
+      // `auto` opens its own device at the first long run, which then finishes on the CPU.
+      const late = backend === 'auto' && given === 'gpu'
+      const long = late ? (await loading).run(textOf(1024)) : undefined
       await vi.waitUntil(() => stalled.length > 0)
       loss.resolve({ reason: 'destroyed', message: 'lost while compiling' })
       const model = await loading
+      if (long !== undefined) expect((await long)[1]).toHaveLength(1024)
       expect(model.inspect().reason).toContain('the device on test was lost (destroyed): lost while compiling')
       if (backend === 'webgpu') await expectRunError(model, 'RUN_GPU_FAILED')
       else expect(model.inspect().backend).toBe('cpu')
@@ -556,6 +560,7 @@ describe('shared WebGPU device lifecycle', () => {
       const adapter = { info: { vendor: 'test' }, requestDevice: () => Promise.resolve(device) }
       const gpu = { requestAdapter: () => Promise.resolve(adapter) }
       const model = await loadUnchecked(seededWeights(wideModel).bytes, { backend, gpu })
+      if (backend === 'auto') expect((await model.run(textOf(1024)))[1]).toHaveLength(1024)
       expect(model.inspect().reason).toContain('failed internal: compiler failed')
       expect(destroyBuffer).toHaveBeenCalledTimes(6)
       expect(device.destroy).toHaveBeenCalledTimes(1)
@@ -651,14 +656,24 @@ describe('auto thresholds per adapter', () => {
     expect(perToken * 256).toBeLessThan(AUTO_WEBGPU_MIN_MACS)
   })
 
-  it('opens a device on a hardware adapter, requested once, as availability says', async () => {
+  it('opens a device on a hardware adapter at the first long run, requested once, as availability says', async () => {
     const { device } = sharedDevice()
     const requestDevice = vi.fn(() => Promise.resolve(device))
     const requestAdapter = vi.fn(() => Promise.resolve({ info: apple, requestDevice }))
     const model = await loadUnchecked(middle, { backend: 'auto', gpu: { requestAdapter } })
     expect(model.inspect()).toMatchObject({
+      backend: 'cpu',
+      reason: `auto picks per run and WebGPU is not open yet: the first run where ${perToken} multiply-adds per token * tokens >= AUTO_WEBGPU_HARDWARE_MIN_MACS = ${AUTO_WEBGPU_HARDWARE_MIN_MACS} requests an adapter, cpu below`,
+    })
+    expect((await model.run(textOf(from - 1)))[0]).toBeUndefined()
+    expect(model.inspect()).toMatchObject({ backend: 'cpu', reason: expect.stringContaining('below the WebGPU') })
+    expect(requestAdapter).not.toHaveBeenCalled()
+    // The fake device cannot read a result back, so only the choice counts here.
+    await model.run(textOf(from))
+    await model.run(textOf(from))
+    expect(model.inspect()).toMatchObject({
       backend: 'webgpu',
-      reason: `auto opened WebGPU on apple metal-3 and picks per run: webgpu when ${perToken} multiply-adds per token * tokens >= AUTO_WEBGPU_HARDWARE_MIN_MACS = ${AUTO_WEBGPU_HARDWARE_MIN_MACS}, else cpu; no run yet`,
+      reason: `auto chose webgpu by the rule "at or above the WebGPU threshold": ${perToken} multiply-adds per token * ${from} tokens = ${perToken * from} >= AUTO_WEBGPU_HARDWARE_MIN_MACS = ${AUTO_WEBGPU_HARDWARE_MIN_MACS}`,
     })
     expect(requestAdapter).toHaveBeenCalledTimes(1)
     expect(requestDevice).toHaveBeenCalledTimes(1)
@@ -696,6 +711,7 @@ describe('auto thresholds per adapter', () => {
       reason: `auto chose cpu by the rule "below the WebGPU threshold": ${perToken} multiply-adds per token * 256 tokens = ${perToken * 256} < AUTO_WEBGPU_MIN_MACS = ${AUTO_WEBGPU_MIN_MACS}, at input.max, the most tokens a run can have, on ${name}`,
     }
     const model = await loadUnchecked(middle, { backend: 'auto', gpu })
+    expect((await model.run(textOf(from)))[1]).toHaveLength(from)
     expect(model.inspect()).toMatchObject(expected)
     expect(await Reflect.apply(availability, undefined, [{ definition: middleModel, gpu }])).toEqual(expected)
     expect(requestDevice).not.toHaveBeenCalled()
