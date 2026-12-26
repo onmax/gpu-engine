@@ -54,9 +54,7 @@ const words = (count: number, first = 0): string[] =>
 const sizeOf = (tensor: TensorSpec): number => tensor.shape.reduce((size, side) => size * side, 1)
 
 function previousOf(modelPlan: ModelPlan): PreviousRun {
-  const previous = createPreviousRun(modelPlan)
-  if (!previous) throw new Error('this model keeps no previous run')
-  return previous
+  return createPreviousRun(modelPlan)
 }
 
 /** Runs `input` against `previous` and expects the bits of a forward pass that knows no other run. */
@@ -228,8 +226,46 @@ describe('a run that repeats most of the previous one', () => {
     // slots, embed, conv and tag head: one row of each per token.
     const perToken = 4 * (modelPlan.slots + 64 + 64 + 5)
     const longest = Math.floor(REUSE_MAX_BYTES / perToken)
-    expect(createPreviousRun(plan(model([embed(64), conv(3)], tag, longest)))).toBeDefined()
-    expect(createPreviousRun(plan(model([embed(64), conv(3)], tag, longest + 1)))).toBeUndefined()
+    for (const max of [longest - 1, longest, longest + 1, 1_000_000]) {
+      const { room, rows } = previousOf(plan(model([embed(64), conv(3)], tag, max)))
+      expect(room).toBe(Math.min(max, longest))
+      expect(rows).toHaveLength(room * modelPlan.slots)
+    }
+  })
+
+  it('reuses a run by its own size, not by input.max', async () => {
+    const definition = model([embed(40), conv(5), dense(40, 'tanh')], tag, 200_000)
+    const { bytes } = seededWeights(definition, 15)
+    const loaded = await loadModel(bytes, { backend: 'cpu' })
+    const doc = words(200)
+    for (let run = 0; run < 2; run++) await loaded.run(doc.join(' '))
+    // One changed token: 5 windows of the conv, 5 tokens of the dense layer.
+    expect(await tanhCalls(() => loaded.run(doc.with(100, 'x').join(' ')))).toBe((5 + 5) * 40)
+  })
+
+  it('gives fresh bits as runs grow past the bound and back, and keeps the bytes under it', () => {
+    // Wide, so the bound is about 260 tokens.
+    const definition = model([embed(8000), conv(3), conv(3), conv(3)], tag, 2000)
+    const modelPlan = plan(definition)
+    const { weights } = seededWeights(definition, 16)
+    const previous = previousOf(modelPlan)
+    const { room } = previous
+    expect(room).toBeLessThan(300)
+    const doc = words(room + 2)
+    const bytesOf = (): number =>
+      [previous.rows, ...(previous.outputs ?? [])].reduce((sum, { byteLength }) => sum + byteLength, 0)
+    const sizes = [room - 1, room, room + 1, room + 2, room, 40, room + 1, room - 1]
+    for (const [step, size] of sizes.entries()) {
+      const { count } = previous
+      const kept = previous.rows.slice()
+      // Each text differs from the one before it, so a kept value taken for another text would show.
+      const text = doc.slice(0, size).with(step * 3, 'x')
+      expectFresh(modelPlan, weights, text.join(' '), previous)
+      expect(previous.count).toBe(size > room ? count : size)
+      if (size > room) expect(previous.rows).toEqual(kept)
+      expect(bytesOf()).toBeLessThanOrEqual(REUSE_MAX_BYTES)
+    }
+    expect(previous.outputs).toBeDefined()
   })
 
   it.each([0, 1, 2])('leaves no previous run behind when the pass throws after %i runs', (runs) => {

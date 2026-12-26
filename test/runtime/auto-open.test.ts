@@ -126,6 +126,20 @@ describe('auto opens WebGPU at the first run that needs it', () => {
     expect(requestAdapter).toHaveBeenCalledTimes(1)
   })
 
+  it('frees the backend after the run when requestAdapter calls destroy synchronously', async () => {
+    const { model, requestAdapter } = await autoModel()
+    const { backend, calls } = fakeBackend()
+    let destroying: Promise<void> | undefined
+    requestAdapter.mockImplementation(() => {
+      destroying = model.destroy()
+      return Promise.resolve({ info: apple })
+    })
+    fake.openWebGpuTarget.mockResolvedValue([undefined, { backend, where: 'apple metal-3' }])
+    expect(await model.run(textOf(from))).toEqual(tags('b', from))
+    await destroying
+    expect(calls).toEqual([`run ${from}`, 'destroy'])
+  })
+
   it('destroy during the opening lets the runs already called finish, then frees the backend', async () => {
     const { model } = await autoModel()
     const { backend, calls } = fakeBackend()

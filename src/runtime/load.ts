@@ -333,7 +333,7 @@ function lateAuto(
   }
   const runner: Runner = {
     auto: LOWEST,
-    open: () => (runner.opening ??= start()),
+    open: () => (runner.opening ??= Promise.resolve().then(start)),
     chosen: {
       backend: 'cpu',
       reason: `auto picks per run and WebGPU is not open yet: the first run where ${modelPlan.macsPerToken} multiply-adds per token * tokens >= ${LOWEST.name} = ${LOWEST.macs} requests an adapter, cpu below`,
