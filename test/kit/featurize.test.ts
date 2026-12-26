@@ -1,9 +1,16 @@
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { features as f } from '../../src/define.ts'
 import { GpuEngineError } from '../../src/errors.ts'
-import { featurize, lengthBucket, rowLayout, SHAPE_CLASS, shapeClass } from '../../src/kit/featurize.ts'
-import { fnv1aBytes, fnvBasis } from '../../src/kit/hash.ts'
-import { tokenize } from '../../src/kit/tokenize.ts'
+import { featurize, lengthBucket, rowLayout, SHAPE_CLASS, shapeClass, tokenCount } from '../../src/kit/featurize.ts'
+import {
+  FNV_BASIS,
+  fnv1aBytes,
+  fnv1aUtf8String,
+  fnvBasis,
+  tryFastHashRange,
+  tryWriteHashTwoRange,
+} from '../../src/kit/hash.ts'
+import { countTokens, tokenize } from '../../src/kit/tokenize.ts'
 import type { ModelInput, TokensInput } from '../../src/types.ts'
 import { testRandom } from '../helpers/gradcheck.ts'
 
@@ -405,5 +412,154 @@ describe('shape row', () => {
     ['東'.repeat(300), 4],
   ])('puts %s in length bucket %i by code points', (text, bucket) => {
     expect(lengthBucket(text)).toBe(bucket)
+  })
+})
+
+describe('Unicode direct hashing parity', () => {
+  const encoder = new TextEncoder()
+  const buckets = 65_536
+
+  it('matches SPEC hashing for every one of the 1,114,112 Unicode code points (k=2 and single-lane)', () => {
+    const out = new Int32Array(2)
+    const basis1 = fnvBasis(1)
+    const diffs: string[] = []
+    for (let point = 0; point < 0x110000; point++) {
+      const char = String.fromCodePoint(point)
+      const normalized = char.toLowerCase().normalize('NFC')
+      const expected = encoder.encode(normalized)
+      const h0 = fnv1aBytes(expected, FNV_BASIS)
+      const h1 = fnv1aBytes(expected, basis1)
+      const r0 = h0 % buckets
+      let r1 = h1 % buckets
+      if (r1 === r0) r1 = (r1 + 1) % buckets
+
+      // Verify single-lane direct range hasher and UTF-8 string fallback.
+      const fast0 = tryFastHashRange(char, 0, char.length, FNV_BASIS)
+      const got0 = fast0 >= 0 ? fast0 : fnv1aUtf8String(normalized, FNV_BASIS)
+      const fast1 = tryFastHashRange(char, 0, char.length, basis1)
+      const got1 = fast1 >= 0 ? fast1 : fnv1aUtf8String(normalized, basis1)
+      if (got0 !== h0 || got1 !== h1) {
+        diffs.push(`single:${point.toString(16)}`)
+        if (diffs.length >= 10) break
+      }
+
+      // Verify 2-lane simultaneous direct range hasher.
+      const fastTwo = tryWriteHashTwoRange(out, 0, 0, buckets, char, 0, char.length)
+      if (fastTwo !== fast0 >= 0) {
+        diffs.push(`flag:${point.toString(16)}`)
+        if (diffs.length >= 10) break
+      }
+      if (fastTwo && (out[0] !== r0 || out[1] !== r1)) {
+        diffs.push(`two:${point.toString(16)}`)
+        if (diffs.length >= 10) break
+      }
+    }
+    expect(diffs).toEqual([])
+  })
+
+  it('matches SPEC featurize across multi-char Latin-1, Cyrillic, Arabic, Hebrew, CJK, NFD, Greek, emoji, and lone surrogates', () => {
+    const samples = [
+      'Café RÉSUMÉ naïve Ünïcode ÉCOLE garçon über Straße Español µ × ÷ ÿ ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞß',
+      'Привет Москва программа ТЕСТ Данные Ёлка ёжик АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ абвгдежзийклмнопрстуфхцчшщъыьэюя',
+      'مرحبا العربية البرنامج البيانات النموذج إسلام أحمد أإآؤئ',
+      'שלום עברית אבגדהוזחטיךכלםמןנסעףפץצקרשת',
+      '東京 日本語 ひらがな カタカナ ぁゖ ァヾ 한국어 각힣 프로그램 データ',
+      `Cafe${ACUTE} re${ACUTE}sume${ACUTE} a${ACUTE}\u0323 \u304b\u3099 \u1112\u1161\u11ab \ud558\u11ab \u212b\u2126\uf900`,
+      'ΟΔΟΣ ΣΑΣ Αθήνα Ελλάδα πρόγραμμα İstanbul',
+      `😀 🚀 🔥 ❤${EMOJI_STYLE} 👨\u200d👩 𝒳y \u{16d63}\u{16d67}`,
+      `${LONE_HIGH} ${LONE_LOW} a${LONE_HIGH}b 東${LONE_HIGH}京${LONE_LOW} ${LONE_HIGH}${LONE_HIGH} ${LONE_LOW}${LONE_HIGH}`,
+      `é${ACUTE} Я${ACUTE} א${ACUTE} ا${ACUTE} 각${ACUTE} 東${ACUTE} a\u00df\u00b5\u00d7\u00f7`,
+    ]
+    const defs = [
+      f.tokens({ max: 128, rows: [f.shape(), f.hash({ buckets: 64, k: 2 }), f.flag({ name: 'u' })] }),
+      f.tokens({ max: 128, rows: [f.shape(), f.hash({ buckets: 64, k: 3 }), f.hash({ buckets: 17, k: 2 })] }),
+      f.tokens({ max: 128, rows: [f.hash({ buckets: 8, k: 1 })] }),
+    ]
+    for (const def of defs) {
+      const buf = new Int32Array(def.max * rowLayout(def).slots).fill(77)
+      for (const sample of samples) {
+        const expected = expectedRows(def, sample)
+        expect(featurize(def, sample)).toEqual(expected)
+        const buffered = featurize(def, sample, buf)
+        expect(buffered.count).toBe(expected.count)
+        expect(buffered.rows.subarray(0, expected.rows.length)).toEqual(expected.rows)
+      }
+    }
+  })
+
+  it('never mis-classifies flanking pairs with marks or Hangul jamo as settled', () => {
+    const out = new Int32Array(2)
+    const pairs = [
+      `e${ACUTE}`,
+      `é${ACUTE}`,
+      `\u00c0\u0301`,
+      `\u0418\u0306`,
+      `\u0627\u0653`,
+      `\u304b\u3099`,
+      `\ud558\u11ab`,
+      `a\u0301\u0323`,
+      `東${LONE_HIGH}`,
+      `${LONE_LOW}東`,
+    ]
+    for (const pair of pairs) {
+      expect(tryFastHashRange(pair, 0, pair.length, FNV_BASIS)).toBe(-1)
+      expect(tryWriteHashTwoRange(out, 0, 0, buckets, pair, 0, pair.length)).toBe(false)
+    }
+  })
+})
+
+describe('countTokens and tokenCount', () => {
+  it('matches tokenize(text).length across scripts, marks, surrogates, and punctuation', () => {
+    const samples = [
+      '',
+      '   \t\n\r ',
+      'a',
+      'Hello, World! 123...456?!',
+      `1\u20e3 x ${ACUTE}a ${ACUTE}1 !${ACUTE} !${ACUTE}! a${ACUTE}b`,
+      `naïve Cafe${ACUTE} 東京 ❤${EMOJI_STYLE} 𝒳y 👨\u200d👩`,
+      `a${LONE_HIGH} ${LONE_LOW}b ${LONE_HIGH}${LONE_LOW} ${LONE_LOW}${LONE_HIGH}`,
+      'हिन्दी русский العربية שלום 한국어',
+      'a\u00a0b\u3000c',
+    ]
+    for (const text of samples) {
+      const expected = tokenize(text).length
+      expect(countTokens(text)).toBe(expected)
+      expect(tokenCount(text)).toBe(expected)
+      expect(tokenCount({ text })).toBe(expected)
+    }
+  })
+
+  it('counts long text without slicing substrings', () => {
+    const text = 'Convert 12 kg! '.repeat(7_000)
+    const cut = vi.spyOn(String.prototype, 'slice')
+    try {
+      expect(tokenCount(text)).toBe(28_000)
+      expect(cut).not.toHaveBeenCalled()
+    } finally {
+      cut.mockRestore()
+    }
+  })
+
+  it('handles flagged long strings with non-ASCII, marks, and surrogate pairs across the cut', () => {
+    const narrow = f.tokens({ max: 3, rows: [f.shape(), f.hash({ buckets: 64, k: 2 }), f.flag({ name: 'unit' })] })
+    const cases = [
+      `one two three${ACUTE} four 😀 five 𝒳 six`,
+      `a!b!c!d!e!f!`,
+      `東京 日本語 한국어 😀 🚀 🔥 ${LONE_HIGH} ${LONE_LOW}`,
+      `123 456 789${ACUTE}012 trailing`,
+      `alpha beta gamma${EMOJI_STYLE} delta`,
+    ]
+    for (const text of cases) {
+      const tokens = tokenize(text)
+      const unit = tokens.map((_, i) => i % 2 === 1)
+      expect(featurize(narrow, { text, flags: { unit } })).toEqual(expectedRows(narrow, text, { unit }))
+      const shortError = thrown(() => featurize(narrow, { text, flags: { unit: unit.slice(1) } }))
+      expect(shortError.code).toBe('RUN_INPUT_INVALID')
+      expect(shortError.message).toContain(`expected ${tokens.length} booleans`)
+      const badType: unknown[] = [...unit]
+      badType[badType.length - 1] = 'yes'
+      const typeError = thrown(() => Reflect.apply(featurize, undefined, [narrow, { text, flags: { unit: badType } }]))
+      expect(typeError.code).toBe('RUN_INPUT_INVALID')
+    }
   })
 })
