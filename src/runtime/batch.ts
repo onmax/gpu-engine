@@ -55,8 +55,8 @@ export interface Batcher {
   /** How many runs from the start of `waiting` go in one batch. Below 2 the first run goes alone. */
   fit(waiting: readonly Run[]): number
   /**
-   * Submits the runs, which `fit` accepted, and resolves each. Rejects when the batch fails, with no run settled, and
-   * from then on `fit` sends every run alone. The runs alone report the cause, so the error does not.
+   * Submits the runs, which `fit` accepted, and resolves each. Rejects when the batch fails, and from then on
+   * `fit` sends every run alone. The runs alone report the cause, so the error does not.
    */
   submit(runs: readonly Run[]): Promise<void>
   /** Frees the buffers. No batch may be in flight. */
@@ -127,6 +127,7 @@ export function createBatcher(
     }
     // Bytes of the output buffer in use.
     let used = 0
+    let readback: GPUBuffer | undefined
     const { work, error } = scopedGpuWork(device, () => {
       buffers ??= allocate()
       const { params, input, output, bindGroups } = buffers
@@ -163,29 +164,34 @@ export function createBatcher(
       compute.end()
       device.queue.writeBuffer(params, 0, paramsData)
       device.queue.writeBuffer(input, 0, inputData, 0, inputOffset / 4)
-      const readback = readbacks.pop() ?? buffer('readback', outputBytes + SLACK, MAP_READ | COPY_DST)
-      encoder.copyBufferToBuffer(output, 0, readback, 0, used)
+      const target = readbacks.pop() ?? buffer('readback', outputBytes + SLACK, MAP_READ | COPY_DST)
+      readback = target
+      encoder.copyBufferToBuffer(output, 0, target, 0, used)
       device.queue.submit([encoder.finish()])
-      return readback.mapAsync(MAP_MODE_READ, 0, used).then(() => readback)
+      return target.mapAsync(MAP_MODE_READ, 0, used).then(() => target)
     })
-    const scopeError = await error
-    // A failed scope does not wait for the readback, which may never settle.
-    const mapped = scopeError === undefined ? await work : undefined
-    if (mapped?.status !== 'fulfilled') {
-      off = true
-      throw new Error('batch failed')
-    }
-    const values = new Float32Array(mapped.value.getMappedRange(0, used))
-    let start = 0
-    for (const members of groups.values()) {
-      for (const { outputLength, resolve } of members) {
-        resolve(values.slice(start, start + outputLength))
-        start += outputLength
+    try {
+      // A failed scope does not wait for the readback, which may never settle.
+      if ((await error) !== undefined) throw new Error('batch failed')
+      const mapped = await work
+      if (mapped.status === 'rejected') throw mapped.reason
+      const values = new Float32Array(mapped.value.getMappedRange(0, used))
+      let start = 0
+      for (const members of groups.values()) {
+        for (const { outputLength, resolve } of members) {
+          resolve(values.slice(start, start + outputLength))
+          start += outputLength
+        }
+        start = align(start * 4) / 4
       }
-      start = align(start * 4) / 4
+      mapped.value.unmap()
+      readbacks.push(mapped.value)
+    } catch (cause) {
+      off = true
+      // Destroy cancels a pending map without waiting for it.
+      readback?.destroy()
+      throw cause
     }
-    mapped.value.unmap()
-    readbacks.push(mapped.value)
   }
 
   return {

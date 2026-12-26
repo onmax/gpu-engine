@@ -17,6 +17,8 @@ interface Failures {
   batchScope?: boolean
   /** Mapping a batch readback rejects. */
   batchMap?: boolean
+  /** Reading a mapped batch readback throws. */
+  batchRange?: boolean
   /** Every map rejects, as on a lost device. */
   lost?: boolean
   /** The single run whose first input element is this fails in its scope. */
@@ -101,7 +103,10 @@ function fakeDevice(fail: Failures) {
           if (fail.lost === true || (label === 'batch readback' && fail.batchMap === true))
             throw new Error('map failed')
         },
-        getMappedRange: (from: number, length: number) => buffer.data.slice(from, from + length),
+        getMappedRange: (from: number, length: number) => {
+          if (label === 'batch readback' && fail.batchRange === true) throw new Error('no range')
+          return buffer.data.slice(from, from + length)
+        },
         unmap: () => undefined,
       }
       buffers.push(buffer)
@@ -179,7 +184,7 @@ describe('batches of overlapping runs', () => {
     expect(on.live()).toEqual([])
   })
 
-  it.each(['batchScope', 'batchMap'] as const)(
+  it.each(['batchScope', 'batchMap', 'batchRange'] as const)(
     'runs a batch that fails (%s) again one by one, so only the run at fault fails',
     async (failure) => {
       const fail: Failures = {}
@@ -190,6 +195,7 @@ describe('batches of overlapping runs', () => {
       const expected = upTo(50).map((k) => (k === 7 ? 'run failed out-of-memory: bad run' : k))
       expect(await on.burst(50)).toEqual(expected)
       expect(on.openScopes()).toBe(0)
+      expect(on.live().map(({ label }) => label)).not.toContain('batch readback')
       // Batches are off for good.
       on.submits.length = 0
       expect(await on.burst(50)).toEqual(expected)
