@@ -2,7 +2,7 @@
 // candidates again for every query, which is too slow for 50,000 pairs.
 import { resolve } from 'node:path'
 import { scoreRows } from '../../src/heads/retrieve.ts'
-import { retrieveTrain, scoreBackward } from '../../src/heads/retrieve.train.ts'
+import { retrieveTrain } from '../../src/heads/retrieve.train.ts'
 import { forward } from '../../src/kit/forward.ts'
 import type { EncodedGold, OpCache } from '../../src/kit/ops.ts'
 import { plan } from '../../src/kit/plan.ts'
@@ -100,24 +100,38 @@ export function batchLoss({ plan: model, weights, gold, targets, grads, ...batch
   const vectors = new Float32Array(count * size)
   for (const [j, { vector }] of passages.entries()) vectors.set(vector, j * size)
   const dVectors = new Float32Array(count * size)
+  const scoresBuf = new Float32Array(count)
+  const dQueryAcc = new Float64Array(size)
+  const dQuery = new Float32Array(size)
+  const scale = 1 / queries.length
   let total = 0
   for (const [i, { n, caches, vector }] of queries.entries()) {
-    const scores = scoreRows(vector, vectors, count, size)
-    let { loss, dLogits } = retrieveTrain.loss({ kind: 'retrieve', size }, scores, gold[i]!, n)
+    scoreRows(vector, vectors, count, size, scoresBuf)
+    const { loss: baseLoss, dLogits } = retrieveTrain.loss({ kind: 'retrieve', size }, scoresBuf, gold[i]!, n)
+    let loss = baseLoss
     const target = targets?.[i]
     if (target) {
-      const student = softmax(scores)
-      loss = (loss - target.reduce((sum, value, j) => sum + value * Math.log(student[j]!), 0)) / 2
-      dLogits = dLogits.map((value, j) => (value + student[j]! - target[j]!) / 2)
+      const student = softmax(scoresBuf)
+      let ce = 0
+      for (let j = 0; j < count; j++) ce += target[j]! * Math.log(student[j]!)
+      loss = (loss - ce) / 2
+      for (let j = 0; j < count; j++) dLogits[j] = (dLogits[j]! + student[j]! - target[j]!) / 2
     }
     total += loss
-    const dScores = dLogits.map((value) => value / queries.length)
-    const { dQuery, dTable } = scoreBackward(vector, vectors, count, size, dScores)
-    for (let k = 0; k < dTable.length; k++) dVectors[k]! += dTable[k]!
+    dQueryAcc.fill(0)
+    for (let r = 0; r < count; r++) {
+      const d = dLogits[r]! * scale
+      const base = r * size
+      for (let k = 0; k < size; k++) {
+        dQueryAcc[k] = dQueryAcc[k]! + d * vectors[base + k]!
+        dVectors[base + k] = dVectors[base + k]! + d * vector[k]!
+      }
+    }
+    for (let k = 0; k < size; k++) dQuery[k] = dQueryAcc[k]!
     backwardWalk(model, weights, caches, dQuery, n, grads)
   }
   for (const [j, { n, caches }] of passages.entries()) {
-    backwardWalk(model, weights, caches, dVectors.slice(j * size, (j + 1) * size), n, grads)
+    backwardWalk(model, weights, caches, dVectors.subarray(j * size, (j + 1) * size), n, grads)
   }
   return total / queries.length
 }
