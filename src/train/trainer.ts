@@ -341,7 +341,7 @@ async function runSeed(context: RunContext, seed: number, deadline: number): Pro
       divergedAt ??= step
       return
     }
-    checkSkipped(live, master, grads)
+    checkSkipped(live, [master, quantized], grads)
     const weights = new Float32Array(modelPlan.size)
     if (quant === undefined) weights.set(master)
     else quantizeInto(modelPlan, master, weights, live)
