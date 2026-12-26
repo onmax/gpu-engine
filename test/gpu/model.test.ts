@@ -10,7 +10,7 @@ import { featurize } from '../../src/kit/featurize.ts'
 import type { ForwardOp } from '../../src/kit/ops.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { tokenize } from '../../src/kit/tokenize.ts'
-import { AUTO_WEBGPU_MIN_MACS, chooseBackend } from '../../src/runtime/auto.ts'
+import { AUTO_WEBGPU_HARDWARE_MIN_MACS, AUTO_WEBGPU_MIN_MACS, chooseBackend } from '../../src/runtime/auto.ts'
 import { thresholdFor } from '../../src/runtime/adapter.ts'
 import { loadModel, runLogits } from '../../src/runtime/load.ts'
 import { MAX_RUNS_IN_FLIGHT } from '../../src/runtime/program.ts'
@@ -269,16 +269,43 @@ describe.skipIf(!rig)(`whole tag model on WebGPU, ${rig?.adapter ?? 'no adapter'
     expect(modelPlan.macsPerToken * modelPlan.maxTokens).toBeGreaterThanOrEqual(AUTO_WEBGPU_MIN_MACS)
     const cpu = await loadModel(bytes, { backend: 'cpu', definition })
     const auto = await loadModel(bytes, { backend: 'auto', definition, gpu })
-    expect(auto.inspect()).toMatchObject({ backend: 'webgpu', reason: expect.stringContaining('no run yet') })
-    const threshold = thresholdFor((await gpu.requestAdapter())?.info)
+    expect(auto.inspect()).toMatchObject({ backend: 'cpu', reason: expect.stringContaining('not open yet') })
+    const adapterThreshold = thresholdFor((await gpu.requestAdapter())?.info)
+    // Until a long run opens WebGPU the model knows no adapter, so its choices name the lowest threshold.
+    let threshold: typeof adapterThreshold = {
+      name: 'AUTO_WEBGPU_HARDWARE_MIN_MACS',
+      macs: AUTO_WEBGPU_HARDWARE_MIN_MACS,
+    }
     const seen = new Set<string>()
     for (const input of randomInputs(12, 5)) {
       const count = featurize(modelPlan.definition.input, input).count
       expect(await auto.run(input)).toEqual(await cpu.run(input))
+      if (modelPlan.macsPerToken * count >= AUTO_WEBGPU_HARDWARE_MIN_MACS) threshold = adapterThreshold
       expect(auto.inspect()).toMatchObject(chooseBackend(modelPlan.macsPerToken, count, threshold))
       seen.add(auto.inspect().backend)
     }
     expect([...seen].toSorted()).toEqual(['cpu', 'webgpu'])
+  })
+
+  it('auto gives overlapping short and long runs that open WebGPU the bits of a model that has it open', async () => {
+    const adapter = await gpu.requestAdapter()
+    if (!adapter) throw new Error('no adapter')
+    const device = await adapter.requestDevice()
+    const open = await loadModel(bytes, { backend: 'auto', definition, device })
+    expect(open.inspect().backend).toBe('webgpu')
+    const requestAdapter = vi.fn(() => gpu.requestAdapter())
+    const late = await loadModel(bytes, { backend: 'auto', definition, gpu: { requestAdapter } })
+    expect(requestAdapter).not.toHaveBeenCalled()
+    const inputs = randomInputs(40, 41)
+    const results = await Promise.all(inputs.map((input) => runLogits(late, input)))
+    for (const [index, input] of inputs.entries()) expect(results[index]).toEqual(await runLogits(open, input))
+    expect(requestAdapter).toHaveBeenCalledTimes(1)
+    expect(await Promise.all(inputs.map((input) => late.run(input)))).toEqual(
+      await Promise.all(inputs.map((input) => open.run(input))),
+    )
+    await late.destroy()
+    await open.destroy()
+    device.destroy()
   })
 
   it('returns RUN_GPU_FAILED from every run after the device is lost, and never throws', async () => {

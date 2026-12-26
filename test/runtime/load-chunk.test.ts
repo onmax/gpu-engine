@@ -12,6 +12,9 @@ const gpu = { requestAdapter: () => Promise.resolve({ info: { vendor: 'apple' } 
 describe('a WebGPU chunk that does not load', () => {
   it('auto runs on the CPU and says why', async () => {
     const model = await loadModel(bytes, { backend: 'auto', gpu })
+    const [longError, longTags] = await model.run('one '.repeat(1024))
+    expect(longError).toBeUndefined()
+    expect(longTags).toHaveLength(1024)
     expect(model.inspect()).toMatchObject({
       backend: 'cpu',
       reason: expect.stringMatching(/"WebGPU failed to start": RUN_GPU_FAILED: .*the WebGPU code did not load/),
@@ -25,6 +28,7 @@ describe('a WebGPU chunk that does not load', () => {
     const { bytes: shorter } = seededWeights({ ...wideModel, input: { ...wideModel.input, max: 256 } })
     const software = { requestAdapter: () => Promise.resolve({ info: { architecture: 'swiftshader' } }) }
     const model = await loadModel(shorter, { backend: 'auto', gpu: software })
+    expect((await model.run('one '.repeat(256)))[0]).toBeUndefined()
     expect(model.inspect()).toMatchObject({
       backend: 'cpu',
       reason: expect.stringMatching(/"below the WebGPU threshold": .* at input\.max, .*, on swiftshader$/),
