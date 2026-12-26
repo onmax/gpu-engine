@@ -12,7 +12,11 @@ export interface Result {
 }
 
 export function decode(tags: readonly Tag[], input: string): Result {
-  const tokens = tokenize(input)
+  // Only the first tokens have tags, so a long text is cut after them. The cut can change its last two tokens: when they
+  // are needed, read the whole text.
+  const cut = 32 * tags.length
+  let tokens = tokenize(input.slice(0, cut))
+  if (cut < input.length && tokens.length < tags.length + 2) tokens = tokenize(input)
   let count: number | null = null
   let item: string | null = null
   for (const [index, tag] of tags.entries()) {
