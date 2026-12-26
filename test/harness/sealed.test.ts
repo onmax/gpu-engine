@@ -5,9 +5,19 @@ import { join, relative } from 'node:path'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 import { GpuEngineError } from '../../src/errors.ts'
 import { claimTestFiles, parseRows, readDataFile, readExamples } from '../../src/harness/io.ts'
+import { cleanCommitted } from '../../src/harness/outputs.ts'
 import { loadProject } from '../../src/harness/project.ts'
-import { digestSealed, fingerprint, inputText, readSealed, scanTestReferences } from '../../src/harness/sealed.ts'
-import type { CommandContext, CommandName, Project } from '../../src/types.ts'
+import {
+  digestSealed,
+  fingerprint,
+  inputText,
+  normalize,
+  readSealed,
+  SCAN_MIN_LENGTH,
+  scanTestReferences,
+  testInputScanner,
+} from '../../src/harness/sealed.ts'
+import type { CommandContext, CommandName, Example, Project } from '../../src/types.ts'
 
 const repo = join(import.meta.dirname, '../..')
 const fixture = join(repo, 'test/fixtures/project-tag')
@@ -253,5 +263,220 @@ describe('DATA_TEST_READ: source scan', () => {
 
   it('claimTestFiles( is called only from sealed.ts', async () => {
     expect(await callers('claimTestFiles')).toEqual(['src/harness/sealed.ts'])
+  })
+})
+
+const naiveLiteral = /"(?:[^"\\\n]|\\.)*"/uy
+
+function naiveDecodedTexts(text: string): string[] {
+  const found = [text]
+  for (let quote = text.indexOf('"'); quote !== -1; quote = text.indexOf('"', quote + 1)) {
+    naiveLiteral.lastIndex = quote
+    const literal = naiveLiteral.exec(text)?.[0]
+    if (literal === undefined || !literal.includes('\\')) continue
+    let value: unknown
+    try {
+      value = JSON.parse(literal)
+    } catch {
+      continue
+    }
+    if (typeof value === 'string') found.push(...naiveDecodedTexts(value))
+  }
+  return found
+}
+
+function naiveScanner(sets: Readonly<Record<string, readonly Example[]>>): (texts: readonly string[]) => number {
+  const inputs = new Set<string>()
+  for (const examples of Object.values(sets)) {
+    for (const example of examples) {
+      const text = normalize(inputText(example.input))
+      if (text.length >= SCAN_MIN_LENGTH) inputs.add(text)
+    }
+  }
+  return (texts) => {
+    const haystacks = texts.flatMap(naiveDecodedTexts).map(normalize)
+    let found = 0
+    for (const input of inputs) if (haystacks.some((haystack) => haystack.includes(input))) found++
+    return found
+  }
+}
+
+function createPrng(seed: number): () => number {
+  let state = seed >>> 0
+  return () => {
+    state = (state + 0x6d2b79f5) | 0
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state)
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296
+  }
+}
+
+describe('testInputScanner: exact parity with naive includes reference', () => {
+  it('handles empty sets, inputs below SCAN_MIN_LENGTH, and exact 8-char boundaries', () => {
+    const empty = testInputScanner({ main: [{ input: '1234567', gold: [] }] })
+    expect(empty(['1234567', '12345678'])).toBe(0)
+
+    const exact = testInputScanner({
+      main: [
+        { input: '1234567', gold: [] },
+        { input: 'abcdefgh', gold: [] },
+        { input: 'zyxwvuts', gold: [] },
+      ],
+    })
+    expect(exact([])).toBe(0)
+    expect(exact(['abcdefg'])).toBe(0)
+    expect(exact(['abcdefgh'])).toBe(1)
+    expect(exact(['xabcdefgh'])).toBe(1)
+    expect(exact(['abcdefghx'])).toBe(1)
+    expect(exact(['prefix zyxwvuts'])).toBe(1)
+    expect(exact(['abcdefgh and zyxwvuts and abcdefgh'])).toBe(2)
+    expect(exact(['nothing here'])).toBe(0)
+  })
+
+  it('matches JSON escapes, unicode escapes, stray quotes, backslashes and surrogate pairs', () => {
+    const inputs = [
+      'she said "hello"\nworld',
+      'tab\there and \\slash\\',
+      'Alpha beta gamma',
+      'emoji 😀🎉🚀✨ end',
+      'a"b\nc"d\\e',
+    ]
+    const sets = { main: inputs.map((input): Example => ({ input, gold: [] })) }
+    const scan = testInputScanner(sets)
+    const naive = naiveScanner(sets)
+
+    const cases: readonly string[][] = [
+      [JSON.stringify({ note: inputs[0] })],
+      [JSON.stringify({ nested: JSON.stringify({ note: inputs[0] }) })],
+      [JSON.stringify({ note: inputs[1] })],
+      ['{"msg":"\\u0041lpha\\u0020beta\\u0020gamma"}'],
+      ['{"bad":"\\x","ok":"\\u0041lpha\\u0020beta\\u0020gamma"}'],
+      ['5" stray quote before {"emoji":"emoji \\ud83d\\ude00\\ud83c\\udf89\\ud83d\\ude80\\u2728 end"}'],
+      ['plain text with \\ backslash and no quotes at all'],
+      ['"bad\\x"prefix"she said \\"hello\\"\\nworld"'],
+      ['"a\\\\"b\\nc" and ' + JSON.stringify(inputs[4])],
+      [JSON.stringify(inputs[0]), JSON.stringify(inputs[1]), JSON.stringify(inputs[3])],
+      ['"just plain quotes" "with no escapes" "anywhere here"'],
+    ]
+
+    for (const texts of cases) {
+      expect(scan(texts), JSON.stringify(texts)).toBe(naive(texts))
+    }
+    expect(scan(['{"msg":"\\u0041lpha\\u0020beta\\u0020gamma"}'])).toBe(1)
+    expect(
+      scan(['5" stray quote before {"emoji":"emoji \\ud83d\\ude00\\ud83c\\udf89\\ud83d\\ude80\\u2728 end"}']),
+    ).toBe(1)
+    expect(scan([JSON.stringify(inputs[4])])).toBe(1)
+  })
+
+  it('handles shared 8-char prefixes and repeated hits across calls', () => {
+    const sets = {
+      main: [
+        { input: 'the harbor lantern one', gold: [] },
+        { input: 'the harbor lantern two', gold: [] },
+        { input: 'the harbor lantern three', gold: [] },
+        { input: 'the harbor lantern one', gold: [] },
+      ],
+    }
+    const scan = testInputScanner(sets)
+    expect(scan(['the harbor lantern'])).toBe(0)
+    expect(scan(['the harbor lantern one and the harbor lantern one'])).toBe(1)
+    expect(scan(['the harbor lantern two'])).toBe(1)
+    expect(scan(['the harbor lantern one, the harbor lantern two, the harbor lantern three'])).toBe(3)
+    expect(scan(['clean line afterwards'])).toBe(0)
+  })
+
+  it('fuzz-matches the naive includes reference over 2,000 randomized inputs and haystacks', () => {
+    const rng = createPrng(20_261_226)
+    const alphabet = ['a', 'b', 'c', 'A', 'B', ' ', '\t', '\n', '"', '\\', '0', '1', 'é', '😀', '🚀', '{', '}', ':']
+    const randomString = (minLen: number, maxLen: number): string => {
+      const length = minLen + Math.floor(rng() * (maxLen - minLen + 1))
+      let out = ''
+      for (let i = 0; i < length; i++) out += alphabet[Math.floor(rng() * alphabet.length)] ?? 'a'
+      return out
+    }
+
+    const rawInputs: string[] = [
+      'the same prefix alpha',
+      'the same prefix beta',
+      'the same prefix gamma',
+      '12345678',
+      '😀🎉🚀✨',
+      'quote"and\\slash\nline',
+    ]
+    for (let i = 0; i < 60; i++) rawInputs.push(randomString(5, 24))
+    const sets: Record<string, Example[]> = {
+      a: rawInputs.slice(0, 35).map((input) => ({ input, gold: [] })),
+      b: rawInputs.slice(35).map((input) => ({ input: { text: input }, gold: [] })),
+    }
+    const scan = testInputScanner(sets)
+    const naive = naiveScanner(sets)
+
+    const escapeUnicode = (value: string): string => {
+      let out = ''
+      for (const ch of value) {
+        const code = ch.charCodeAt(0)
+        if (ch.length === 1 && rng() < 0.35 && code < 128) out += `\\u${code.toString(16).padStart(4, '0')}`
+        else out += JSON.stringify(ch).slice(1, -1)
+      }
+      return out
+    }
+
+    for (let trial = 0; trial < 2_000; trial++) {
+      const count = Math.floor(rng() * 3) + 1
+      const texts: string[] = []
+      for (let k = 0; k < count; k++) {
+        let piece = randomString(0, 40)
+        if (rng() < 0.5) {
+          const picked = rawInputs[Math.floor(rng() * rawInputs.length)] ?? ''
+          const mode = Math.floor(rng() * 6)
+          let injected: string
+          if (mode === 0) injected = picked
+          else if (mode === 1) injected = JSON.stringify(picked)
+          else if (mode === 2) injected = JSON.stringify({ nested: JSON.stringify(picked) })
+          else if (mode === 3) injected = `"${escapeUnicode(picked)}"`
+          else if (mode === 4) injected = `5" stray ${JSON.stringify(picked)} "bad\\x"`
+          else injected = picked.toUpperCase().replaceAll(' ', '  \t ')
+          piece = `${piece}${injected}${randomString(0, 20)}`
+        }
+        texts.push(piece)
+      }
+      expect(scan(texts), `trial ${trial}`).toBe(naive(texts))
+    }
+  })
+
+  it('cleanCommitted filters leaky JSONL lines (plain and JSON-escaped) while preserving clean lines', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gpu-engine-clean-'))
+    temps.push(dir)
+    const testPath = 'data/test/main.jsonl'
+    const inputs = ['canary harbor lantern alpha', 'canary "quoted"\nnewline bravo', 'canary \\backslash\\ charlie']
+    const scan = testInputScanner({ main: inputs.map((input): Example => ({ input, gold: [] })) })
+    const cleanLines = Array.from({ length: 40 }, (_, index) =>
+      JSON.stringify({ try: index, idea: `clean run ${index} mentioning ${testPath}` }),
+    )
+    const leakyLines = [
+      JSON.stringify({ try: 100, idea: `leaked ${inputs[0]}` }),
+      JSON.stringify({ try: 101, idea: `leaked ${inputs[1]}` }),
+      JSON.stringify({ try: 102, idea: `leaked ${inputs[2]}` }),
+    ]
+    const mixed = [
+      ...cleanLines.slice(0, 10),
+      leakyLines[0],
+      ...cleanLines.slice(10, 25),
+      leakyLines[1],
+      ...cleanLines.slice(25),
+      leakyLines[2],
+    ]
+    await writeFile(join(dir, 'tries.jsonl'), `${mixed.join('\n')}\n`)
+    await mkdir(join(dir, 'weights'), { recursive: true })
+    await writeFile(join(dir, 'weights/notes.txt'), `leaked ${inputs[0]}`)
+    await writeFile(join(dir, 'report.json'), '{"ok":true}\n')
+
+    const cleaned = await cleanCommitted(dir, scan, [testPath])
+    expect(cleaned).toEqual({ inputs: 3, files: 2 })
+    expect(await readFile(join(dir, 'tries.jsonl'), 'utf8')).toBe(`${cleanLines.join('\n')}\n`)
+    expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe('{"ok":true}\n')
+    await expect(readFile(join(dir, 'weights/notes.txt'))).rejects.toThrow()
+    expect(await cleanCommitted(dir, scan, [testPath])).toEqual({ inputs: 0, files: 0 })
   })
 })

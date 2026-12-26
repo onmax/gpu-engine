@@ -681,6 +681,19 @@ export function recordLock(
   }
 }
 
+/** Diagnostics, lock and decoded train/dev examples from a read-only data check. */
+export interface CheckedData {
+  readonly diagnostics: readonly Diagnostic[]
+  readonly lock: DataLock
+  readonly examples: DataStep['examples']
+}
+
+/** Runs every data check without writing, returning its diagnostics, lock and decoded train/dev examples. */
+export async function inspectDataChecks(ctx: CommandContext, project: Project): Promise<CheckedData> {
+  const { diagnostics, lock, examples } = await inspectData(ctx, project)
+  return { diagnostics, lock, examples }
+}
+
 /** Runs every data check and returns its diagnostics. Names files and counts, never examples. Writes nothing. */
 export async function checkData(ctx: CommandContext, project: Project): Promise<Diagnostic[]> {
   return [...(await inspectData(ctx, project)).diagnostics]

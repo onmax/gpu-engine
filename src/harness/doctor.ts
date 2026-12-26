@@ -7,10 +7,10 @@ import { basename, dirname, join } from 'node:path'
 import { diagnostic, formatDiagnostic, GpuEngineError } from '../errors.ts'
 import { plan as planOf } from '../kit/plan.ts'
 import type { CommandContext, Diagnostic, GateFile, Project, Report, SetKind } from '../types.ts'
-import { checkData, LOCK_FILE, parseLock, SET_KINDS, setPattern } from './dataset.ts'
+import { inspectDataChecks, LOCK_FILE, SET_KINDS, setPattern } from './dataset.ts'
 import type { DataLock } from './dataset.ts'
 import { brotliSize, GATE_FILE, readGateFile } from './gate.ts'
-import { hasAnyFile, isMissingFile, readDataFile, readOptional, readOptionalText, sha256 } from './io.ts'
+import { hasAnyFile, isMissingFile, readOptional, readOptionalText, sha256 } from './io.ts'
 import { loadProject } from './project.ts'
 import { countTestReads, dataAgainstReport } from './promote.ts'
 import {
@@ -67,26 +67,16 @@ function missingSet(entry: Diagnostic, kind: SetKind): boolean {
   return entry.code === 'DATA_SET_MISSING' && entry.message.endsWith(`so the ${kind} set is missing`)
 }
 
-/** `data.lock.json` as written, or an empty lock when it is missing or not a lock (the data checks report that). */
-async function readLock(project: Project): Promise<DataLock> {
-  try {
-    return parseLock(await readDataFile(project, LOCK_FILE)) ?? {}
-  } catch (error) {
-    if (isMissingFile(error)) return {}
-    throw error
-  }
-}
-
 async function checkDataStep(ctx: CommandContext, project: Project, result: DoctorResult): Promise<DataLock> {
   const pending = await setsToGenerate(project)
-  const found = (await checkData(ctx, project)).filter((entry) => !pending.some((kind) => missingSet(entry, kind)))
+  const { diagnostics, lock } = await inspectDataChecks(ctx, project)
+  const found = diagnostics.filter((entry) => !pending.some((kind) => missingSet(entry, kind)))
   result.findings.push(...found)
   if (pending.length > 0) {
     result.lines.push(
       `note  data: ${pending.join(', ')} ${pending.length === 1 ? 'has' : 'have'} no files yet; \`gpu-engine loop\` will generate ${pending.length === 1 ? 'it' : 'them'} with defineDataset.generate (doctor writes no data)`,
     )
   }
-  const lock = await readLock(project)
   const unrecorded = SET_KINDS.filter((kind) => lock[kind] === undefined && !pending.includes(kind))
   if (unrecorded.length > 0) {
     result.lines.push(
@@ -112,7 +102,12 @@ async function checkGate(project: Project, result: DoctorResult): Promise<GateFi
   }
 }
 
-async function checkWeightsBudget(project: Project, result: DoctorResult): Promise<Uint8Array | undefined> {
+interface CheckedWeights {
+  readonly bytes: Uint8Array
+  readonly brotliBytes: number
+}
+
+async function checkWeightsBudget(project: Project, result: DoctorResult): Promise<CheckedWeights | undefined> {
   const path = weightsPath(project.model.name)
   const bytes = await readOptional(join(project.dir, path))
   if (bytes === undefined) return undefined
@@ -121,7 +116,7 @@ async function checkWeightsBudget(project: Project, result: DoctorResult): Promi
   const detail = `${path} is ${brotliBytes} Brotli bytes; budgets.brotliBytes is ${budget}`
   if (brotliBytes > budget) result.findings.push(diagnostic('BUDGET_BYTES_EXCEEDED', detail, { file: path }))
   else result.lines.push(`pass  budget: ${detail}`)
-  return bytes
+  return { bytes, brotliBytes }
 }
 
 function sameScores(a: Readonly<Record<string, number>>, b: Readonly<Record<string, number>>): boolean {
@@ -152,7 +147,7 @@ function gateDifference(gate: GateFile, report: Report): string | undefined {
 interface ReportInputs {
   readonly lock: DataLock
   readonly gate: GateFile | undefined
-  readonly weights: Uint8Array | undefined
+  readonly weights: CheckedWeights | undefined
 }
 
 async function checkReport(project: Project, inputs: ReportInputs, result: DoctorResult): Promise<void> {
@@ -187,12 +182,13 @@ async function checkReport(project: Project, inputs: ReportInputs, result: Docto
   }
 
   const path = weightsPath(report.name)
-  const bytes = report.name === project.model.name ? inputs.weights : await readOptional(join(project.dir, path))
+  const sameModel = report.name === project.model.name
+  const bytes = sameModel ? inputs.weights?.bytes : await readOptional(join(project.dir, path))
   if (bytes === undefined) {
     findings.push(diagnostic('VERIFY_WEIGHTS_CHANGED', `${path} does not exist`, { file: path }))
   } else {
     const hash = sha256(bytes)
-    const brotliBytes = brotliSize(bytes)
+    const brotliBytes = sameModel && inputs.weights !== undefined ? inputs.weights.brotliBytes : brotliSize(bytes)
     const { weights } = report
     if (hash !== weights.sha256 || bytes.byteLength !== weights.bytes || brotliBytes !== weights.brotliBytes) {
       const message = `${path} has SHA-256 ${hash}, ${bytes.byteLength} bytes and ${brotliBytes} Brotli bytes; ${REPORT_FILE} records ${weights.sha256}, ${weights.bytes} and ${weights.brotliBytes}`

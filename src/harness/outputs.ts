@@ -152,20 +152,27 @@ export interface Cleaned {
  */
 export async function cleanCommitted(dir: string, scan: TestInputScan, paths: readonly string[]): Promise<Cleaned> {
   const files = await committedFiles(dir)
+  const rawJsonl = new Map<string, string>()
   const texts = new Map<string, string>()
-  for (const file of files) texts.set(file, withoutPaths((await readFile(join(dir, file))).toString('utf8'), paths))
-  const inputs = scan([...files.map((file) => withoutPaths(file, paths)), ...texts.values()])
+  const names = new Map<string, string>()
+  for (const file of files) {
+    const raw = (await readFile(join(dir, file))).toString('utf8')
+    if (file.endsWith('.jsonl')) rawJsonl.set(file, raw)
+    texts.set(file, withoutPaths(raw, paths))
+    names.set(file, withoutPaths(file, paths))
+  }
+  const inputs = scan([...names.values(), ...texts.values()])
   if (inputs === 0) return { inputs: 0, files: 0 }
   let repaired = 0
   for (const file of files) {
     const text = texts.get(file) ?? ''
-    if (scan([withoutPaths(file, paths)]) > 0) {
+    if (scan([names.get(file) ?? '']) > 0) {
       await rm(join(dir, file), { force: true })
       repaired++
     } else if (scan([text]) === 0) {
       continue
     } else if (file.endsWith('.jsonl')) {
-      const original = (await readFile(join(dir, file), 'utf8')).split('\n')
+      const original = (rawJsonl.get(file) ?? '').split('\n')
       const kept = original.filter((line) => scan([withoutPaths(line, paths)]) === 0)
       await writeAtomically(dir, [[file, kept.join('\n')]])
       repaired++
