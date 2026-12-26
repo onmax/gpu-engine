@@ -54,9 +54,9 @@
 //   1 `var<uniform> params: Params` with `struct Params { n: u32, length: u32 }`, or its first fields;
 //   2 `var<storage, read> input: array<i32>` (embed rows) or `array<f32>` (activations);
 //   3 `var<storage, read_write> output: array<f32>`;
-//   4 `var<storage, read_write> temp: array<f32>`, `io.maxTokens * io.maxWidth` floats for one run and
-//     `2 * io.maxWidth` per token for more, for an op with more than one pass: a pass may write it and a later pass
-//     of the same op read it. Its contents do not survive the op.
+//   4 `var<storage, read_write> temp: array<f32>`, for an op with more than one pass: a pass may write it and a later
+//     pass of the same op read it. It holds at least `max(n, min(65, io.maxTokens)) * io.maxWidth` floats for one run
+//     of `n` tokens and `2 * io.maxWidth` per token for more. Its contents do not survive the op.
 //   A module declares only the bindings it uses.
 // - `dispatch(n, count)` returns workgroup counts; invocations past the end return early. Softmax, argmax and decode
 //   stay on the CPU.
@@ -78,7 +78,7 @@ export interface TokenSpan {
 /** Shapes the WGSL template inlines as `const`. Only the token count arrives at run time. */
 export interface WgslIo {
   readonly maxTokens: number
-  /** The widest activation in the model: scratch and `temp` buffers hold `maxTokens * maxWidth` floats. */
+  /** The widest activation in the model: scratch and `temp` buffers hold this many floats per token. */
   readonly maxWidth: number
 }
 

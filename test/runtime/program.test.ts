@@ -159,7 +159,6 @@ async function programOn(fail: Failures, holdMaps = false) {
 
 const failures: readonly [keyof Failures, string][] = [
   ['write', 'write failed'],
-  ['readback', 'readback failed'],
   ['encoder', 'encoder failed'],
   ['dispatch', 'dispatch failed'],
   ['validation', 'run failed validation: bad'],
@@ -222,7 +221,7 @@ describe('a program compile', () => {
       fast: refused('fast failure', 'internal'),
     })
     await expect(program).rejects.toThrow("pipeline 'slow' failed validation: slow failure")
-    expect(buffers).toHaveLength(6)
+    expect(buffers).toHaveLength(7)
     expect(buffers.every((buffer) => buffer.destroyed)).toBe(true)
   })
 
@@ -251,6 +250,10 @@ describe('a program compile', () => {
 })
 
 describe('a program run', () => {
+  it('needs its first readback buffer to start', async () => {
+    await expect(programOn({ readback: true })).rejects.toThrow('readback failed')
+  })
+
   it('reuses one readback across successful runs and frees it on destruction', async () => {
     const { run, buffers, scopes, counts, program } = await programOn({})
     const before = { ...counts }
@@ -279,7 +282,7 @@ describe('a program run', () => {
     const before = { ...counts }
     await expect(program.run(new Float32Array(4), 1, 5)).rejects.toThrow('exceeds the readback buffer of 4')
     expect(counts).toEqual(before)
-    expect(buffers.filter((buffer) => buffer.label === 'readback')).toHaveLength(0)
+    expect(buffers.filter((buffer) => buffer.label === 'readback')).toHaveLength(1)
     expect(await run()).toBe('ok')
   })
 

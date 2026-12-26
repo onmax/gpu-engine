@@ -17,10 +17,15 @@ import { kindOf } from '../kit/plan.ts'
 import type { FeatureRows, ModelPlan, OpSpec, RunError, RunResult } from '../types.ts'
 import { adapterName, infoName } from './adapter.ts'
 import { scopedGpuWork } from './gpu-work.ts'
-import { createProgram, type Program } from './program.ts'
+import { createProgram, NoBuffersError, type BufferSizes, type Program } from './program.ts'
 import type { EncodedTable } from './table.ts'
 
 const defaultOps: OpRegistry = { layers: forwardOps, heads: headForwardOps }
+
+/** Logits or an error, with the reason as a third element when the device could not make the buffers for the run. */
+export type GpuRunResult =
+  | readonly [undefined, Float32Array, undefined?]
+  | readonly [RunError, undefined, noBuffers?: string]
 
 export interface WebGpuBackend {
   /** Vendor, architecture and description of the adapter, for example `mesa llvmpipe`. */
@@ -34,7 +39,7 @@ export interface WebGpuBackend {
    * Raw logits for featurized rows. Never throws: device loss and validation errors are `RUN_GPU_FAILED`. Runs
    * may overlap: they are submitted in call order and each gets the result it gets alone.
    */
-  run(rows: FeatureRows): Promise<RunResult<Float32Array>>
+  run(rows: FeatureRows): Promise<GpuRunResult>
   /**
    * Frees the buffers once the runs already called have finished, and destroys the device when the backend opened
    * it. Never rejects.
@@ -123,6 +128,27 @@ function logitCount(plan: ModelPlan, n: number, tail: WgslTail | undefined): num
   return kind === 'pooled' || kind === 'retrieve' ? plan.outWidth : n * plan.outWidth
 }
 
+/** A model with a longer `input.max` has smaller buffers for its short runs. */
+const SHORT_TOKENS = 512
+
+/** The buffers of the model's longest run, and the smaller sets for shorter ones, smallest first (SPEC.md section 9). */
+function bufferSizes(plan: ModelPlan, maxWidth: number, tail: WgslTail | undefined) {
+  const rows = tail?.outputs ?? 0
+  const sizesOf = (tokens: number): BufferSizes => ({
+    inputLength: tokens * plan.slots,
+    scratchLength: Math.max(tokens * maxWidth, rows),
+    maxOutputLength: logitCount(plan, tokens, tail),
+  })
+  const short: BufferSizes[] = []
+  let tokens = plan.maxTokens
+  while (tokens > SHORT_TOKENS) {
+    tokens = Math.ceil(tokens / 8)
+    if (tokens * maxWidth < rows) break
+    short.unshift(sizesOf(tokens))
+  }
+  return { ...sizesOf(plan.maxTokens), short }
+}
+
 /** The name of the adapter a device came from, from `device.adapterInfo`. */
 function deviceAdapterName(device: GPUDevice): string {
   return infoName(device.adapterInfo)
@@ -155,9 +181,7 @@ async function compileModel(
       {
         weights: all,
         ops: passes,
-        inputLength: plan.maxTokens * plan.slots,
-        scratchLength: Math.max(plan.maxTokens * maxWidth, tail?.outputs ?? 0),
-        maxOutputLength: logitCount(plan, plan.maxTokens, tail),
+        ...bufferSizes(plan, maxWidth, tail),
         batch: { inputWidth: plan.slots, maxWidth },
       },
       lost,
@@ -301,7 +325,9 @@ async function openOn(
           const logits = await program.run(rows.rows, rows.count, logitCount(plan, rows.count, tail))
           return loss.error ? [loss.error, undefined] : [undefined, logits]
         } catch (error) {
-          return [loss.error ?? diagnostic('RUN_GPU_FAILED', `on ${name}: ${messageOf(error)}`), undefined]
+          if (loss.error) return [loss.error, undefined]
+          const failure = diagnostic('RUN_GPU_FAILED', `on ${name}: ${messageOf(error)}`)
+          return error instanceof NoBuffersError ? [failure, undefined, error.message] : [failure, undefined]
         }
       },
       destroy() {

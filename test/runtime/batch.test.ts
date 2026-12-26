@@ -155,7 +155,7 @@ describe('batches of overlapping runs', () => {
     const before = on.buffers.length
     for (let k = 0; k < 5; k++) expect(await on.run(k)).toBe(k)
     expect(on.submits).toEqual(upTo(5).map(() => 'run'))
-    expect(on.buffers.slice(before).map(({ label }) => label)).toEqual(['readback'])
+    expect(on.buffers.slice(before)).toEqual([])
   })
 
   it('starts the first run of a tick at once and puts the rest in one submit', async () => {

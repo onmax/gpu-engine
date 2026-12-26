@@ -52,8 +52,8 @@ export interface BatchStep {
 }
 
 export interface Batcher {
-  /** How many runs from the start of `waiting` go in one batch. Below 2 the first run goes alone. */
-  fit(waiting: readonly Run[]): number
+  /** How many runs from the start of `waiting`, all `ready`, go in one batch. Below 2 the first run goes alone. */
+  fit(waiting: readonly Run[], ready: (run: Run) => boolean): number
   /**
    * Submits the runs, which `fit` accepted, and resolves each. Rejects when the batch fails, and from then on
    * `fit` sends every run alone. The runs alone report the cause, so the error does not.
@@ -195,14 +195,15 @@ export function createBatcher(
   }
 
   return {
-    fit(waiting) {
+    fit(waiting, ready) {
       if (off) return 1
       const lengths = new Set<number>()
       let tokens = 0
       let outputs = 0
       let count = 0
-      for (const { n, outputLength } of waiting) {
-        if (n === 0) break
+      for (const run of waiting) {
+        const { n, outputLength } = run
+        if (n === 0 || !ready(run)) break
         tokens += n
         outputs += outputLength
         lengths.add(n)

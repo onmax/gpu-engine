@@ -490,18 +490,19 @@ async function logitsOf(state: LoadState, input: ModelInput, previous?: Previous
     const choice =
       runner.auto === undefined ? runner.chosen : chooseBackend(state.plan.macsPerToken, rows.count, runner.auto)
     if (started === state.started) runner.chosen = choice
-    if (runner.gpu === undefined || choice.backend === 'cpu') {
-      const { table } = state
-      const out = runCpu(state.plan, state.weights, rows, undefined, previous)
-      // The caller reads the logits later, so it never gets the previous run's own array.
-      const logits =
-        table === undefined
-          ? out.slice(0, outputLogitCount(state.plan, rows.count, table))
-          : scoreRows(out, table.vectors, table.rows, table.size)
-      return [undefined, { logits, count: rows.count }]
+    if (runner.gpu !== undefined && choice.backend === 'webgpu') {
+      const [error, logits, noBuffers] = await runner.gpu.run(rows)
+      if (!error) return [undefined, { logits, count: rows.count }]
+      if (runner.auto === undefined || noBuffers === undefined) return [error, undefined]
+      if (started === state.started) runner.chosen = autoCpu('no WebGPU buffers for this length', noBuffers)
     }
-    const [error, logits] = await runner.gpu.run(rows)
-    if (error) return [error, undefined]
+    const { table } = state
+    const out = runCpu(state.plan, state.weights, rows, undefined, previous)
+    // The caller reads the logits later, so it never gets the previous run's own array.
+    const logits =
+      table === undefined
+        ? out.slice(0, outputLogitCount(state.plan, rows.count, table))
+        : scoreRows(out, table.vectors, table.rows, table.size)
     return [undefined, { logits, count: rows.count }]
   } catch (error) {
     return [toRunError(error), undefined]
