@@ -8,7 +8,7 @@ import { plan } from '../../src/kit/plan.ts'
 import { quantizeInto } from '../../src/kit/quant.ts'
 import { createRandom } from '../../src/kit/rng.ts'
 import { encode, toWeightsFile } from '../../src/kit/weights.ts'
-import type { RawLogits } from '../../src/runtime/load.ts'
+import type { RawLogits } from '../../src/runtime/logits.ts'
 import type { EvalDefinition, Head, ModelDefinition, ModelInput, RunResult } from '../../src/types.ts'
 
 type Side = 'cpu' | 'gpu'
@@ -31,7 +31,6 @@ const { sides, runSpies, destroyed, hookRef } = vi.hoisted(() => ({
 
 vi.mock('../../src/runtime/load.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/runtime/load.ts')>()
-  let callIndex = 0
   const loadModel: typeof actual.loadModel = async (weights, options) => {
     const side: Side = options.backend === 'webgpu' ? 'gpu' : 'cpu'
     const model = await actual.loadModel(weights, { ...options, backend: 'cpu' })
@@ -44,6 +43,12 @@ vi.mock('../../src/runtime/load.ts', async (importOriginal) => {
     }
     return model
   }
+  return { ...actual, loadModel }
+})
+
+vi.mock('../../src/runtime/logits.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/runtime/logits.ts')>()
+  let callIndex = 0
   const runLogits: typeof actual.runLogits = async (model, input) => {
     const side = sides.get(model) ?? 'cpu'
     const index = callIndex++
@@ -51,7 +56,7 @@ vi.mock('../../src/runtime/load.ts', async (importOriginal) => {
     if (hookRef.current !== undefined) return hookRef.current({ side, input, callIndex: index, actual: runActual })
     return runActual()
   }
-  return { ...actual, loadModel, runLogits }
+  return { ...actual, runLogits }
 })
 
 const webgpu: WebGpuEntry = {

@@ -9,10 +9,11 @@ import {
   GpuEngineError,
   isRunCode,
   loadDiagnostics,
-  runCodes,
+  registerPlanDiagnostics,
   type DiagnosticLocation,
   type DiagnosticText,
   type LoadCode,
+  type PlanCode,
   type RunCode,
 } from './load-errors.ts'
 
@@ -21,12 +22,56 @@ export {
   engineError,
   GpuEngineError,
   isRunCode,
-  runCodes,
   type DiagnosticLocation,
   type DiagnosticText,
   type LoadCode,
+  type PlanCode,
   type RunCode,
 }
+
+/** The codes a load or a run returns (SPEC.md section 9): the weights file codes and every `RUN_*` code. */
+export const runCodes = [
+  'WEIGHTS_FORMAT_INVALID',
+  'WEIGHTS_VERSION_UNSUPPORTED',
+  'WEIGHTS_DEFINITION_MISMATCH',
+  'RUN_BACKEND_UNAVAILABLE',
+  'RUN_GPU_FAILED',
+  'RUN_INPUT_INVALID',
+  'RUN_OUTPUT_NONFINITE',
+  'RUN_FAILED',
+  'RUN_MODEL_DESTROYED',
+  'RUN_TABLE_MISSING',
+] as const satisfies readonly RunCode[]
+
+/** Definition codes thrown by `plan` and `rowLayout`; `loadModel` wraps them into `WEIGHTS_FORMAT_INVALID`. */
+const planDiagnostics = {
+  DEFINE_NET_ORDER: {
+    why: '`net` must start with exactly one `embed` layer, and `embed` may not appear anywhere else.',
+    fix: 'Put one `layers.embed({ size })` first in `net` and remove any other `embed` layer.',
+  },
+  DEFINE_LAYER_SHAPE: {
+    why: 'A layer has a size, tap count or activation it cannot run with.',
+    fix: 'Use positive integer sizes, an odd `taps` of at least 1, and an activation from `relu`, `tanh` or `none`.',
+  },
+  DEFINE_FEATURE_ROW: {
+    why: 'The token input cannot be featurized: it is not `features.tokens(...)`, `max` or `buckets` is not a positive integer, `k` is outside 1 to `buckets`, `rows` is empty or has an unknown kind, a flag name is empty, or a shape row or a flag name repeats.',
+    fix: 'Give `features.tokens` a positive integer `max` and at least one row, keep `k` between 1 and `buckets`, use one `features.shape()` and distinct non-empty flag names.',
+  },
+  DEFINE_HEAD_LABELS: {
+    why: 'The head cannot be built from its labels: fewer than two labels, a duplicate label, or both or neither of `labels` and `outputs`.',
+    fix: 'Give the head two or more distinct `labels`, or for a pooled values head only `outputs`.',
+  },
+  DEFINE_QUANT_INVALID: {
+    why: '`quant` is not int6 quantization with `qatFrom` a finite share of the run from 0 to 1.',
+    fix: 'Write `quant: int6({ qatFrom })` with `qatFrom` from 0 to 1, such as 0.7, or leave `quant` out for float32 weights.',
+  },
+  DEFINE_NAME_INVALID: {
+    why: 'The model name names the weights file, `weights/<name>.bin`, and the package, so it must be a lowercase name that cannot leave the `weights/` folder.',
+    fix: 'Use lowercase letters, digits and `-`, starting with a letter, at most 64 characters, such as `unit-phrases`.',
+  },
+} as const satisfies Record<PlanCode, DiagnosticText>
+
+registerPlanDiagnostics(planDiagnostics)
 
 /** Codes only reported by `defineModel` budget checks, `defineEval` and head gold checks, never by `loadModel`. */
 const evalDiagnostics = {
@@ -82,6 +127,7 @@ const evalDiagnostics = {
 
 export const runtimeDiagnostics: Readonly<Record<LoadCode | EvalCode, DiagnosticText>> = /* @__PURE__ */ Object.assign(
   {},
+  planDiagnostics,
   loadDiagnostics,
   evalDiagnostics,
 )

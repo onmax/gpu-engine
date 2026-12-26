@@ -5,7 +5,8 @@
 // its logits, so the logits come from a second load with `runLogits`, the internal function `gpu-engine parity`
 // compares with, from the library source and the weights the package bundles. The page renders the result; a test runs
 // it in Node.
-import { loadModel, runLogits } from '../../../src/runtime/load.ts'
+import { loadModel } from '../../../src/runtime/load.ts'
+import { runLogits } from '../../../src/runtime/logits.ts'
 import type { BackendRequest, GpuEntryPoint, Inspection, Model, RunError, RunResult } from '../../../src/types.ts'
 import type retrieveModel from '../../retrieve/command-lookup.model.ts'
 import { table } from '../../retrieve/src/table.ts'

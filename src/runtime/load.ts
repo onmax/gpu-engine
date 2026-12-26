@@ -1,5 +1,5 @@
-// loadModel, availability and the internal runLogits. Never reject, never throw (SPEC.md section 9).
-// Owner: R1. W1 owns the backend switch (`openBackend`, `autoAvailability`); RH1 adds the table: a retrieve model
+// loadModel and its internal runtime helpers. Never reject, never throw (SPEC.md section 9).
+// Owner: R1. W1 owns the backend switch (`openBackend`, `autoTarget`); RH1 adds the table: a retrieve model
 // encodes its table at load, except rows a live model already encoded, the CPU scores the rows after the forward pass,
 // and WebGPU runs the score step as a tail op with the row vectors after the weights.
 
@@ -7,7 +7,7 @@ import { diagnostic, engineError, GpuEngineError, isRunCode } from '../load-erro
 import { pooledDecode, retrieveDecode, scoreRows, tableIds, tagDecode, topRows } from '../heads/cpu.ts'
 import { featurize } from '../kit/featurize.ts'
 import { createForwardScratch, type ForwardScratch } from '../kit/forward.ts'
-import { definitionHash, kindOf, plan as planOf } from '../kit/plan.ts'
+import { definitionHash, kindOf } from '../kit/plan.ts'
 import { decodeWithPlan } from '../kit/weights-read.ts'
 import { infoName, thresholdFor } from './adapter.ts'
 import { AUTO_WEBGPU_HARDWARE_MIN_MACS, chooseBackend, type Threshold } from './auto.ts'
@@ -17,7 +17,6 @@ import { checkTable, type EncodedTable } from './table.ts'
 import type { WebGpuBackend, WebGpuTarget } from './webgpu.ts'
 import type {
   Availability,
-  AvailabilityOptions,
   BackendRequest,
   FeatureRows,
   GpuDevice,
@@ -34,12 +33,6 @@ import type {
   RunError,
   RunResult,
 } from '../types.ts'
-
-/** Raw logits of one run, before the head decodes them, and the number of tokens they cover. */
-export interface RawLogits {
-  readonly logits: Float32Array
-  readonly count: number
-}
 
 /** How a loaded model runs: on the CPU, or on a WebGPU device, where `auto` picks per run. */
 interface Runner {
@@ -351,35 +344,6 @@ function lateAuto(
   return runner
 }
 
-/**
- * The `auto` choice for a definition before its weights load: rules 1 and 2 and the adapter half of rule 3, without
- * opening a device. A caller's device skips the adapter. A definition that cannot be planned answers the CPU with its
- * code.
- */
-async function autoAvailability(definition: ModelDefinition | undefined, target: Target): Promise<Availability> {
-  if (target.kind === 'none') return autoCpu('no WebGPU entry point', target.why)
-  let modelPlan: ModelPlan
-  try {
-    if (typeof definition !== 'object' || definition === null) {
-      throw engineError('RUN_FAILED', `definition is ${describe(definition)}, expected a model definition`)
-    }
-    // A definition from plain JavaScript is checked by `plan`, which throws a coded error for a bad field.
-    modelPlan = planOf(definition)
-  } catch (error) {
-    const { code, message } = toRunError(error)
-    return { backend: 'cpu', reason: `auto cannot choose for this definition, so it answers cpu: ${code}: ${message}` }
-  }
-  const choice = await autoTarget(target, modelPlan)
-  if (choice.kind === 'cpu') return choice.chosen
-  const { threshold } = choice
-  const rule = target.kind === 'device' ? 'WebGPU device given' : 'WebGPU adapter found'
-  const from = Math.ceil(threshold.macs / modelPlan.macsPerToken)
-  return {
-    backend: 'webgpu',
-    reason: `auto chose webgpu by the rule "${rule}": the model opens WebGPU and picks per run, webgpu from ${from} tokens (${modelPlan.macsPerToken} multiply-adds per token * tokens >= ${threshold.name} = ${threshold.macs}), cpu below`,
-  }
-}
-
 /** True for a Uint8Array from any realm (a worker, an iframe, `node:vm`), where `instanceof` is false. */
 function isUint8Array(value: unknown): value is Uint8Array {
   return ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === '[object Uint8Array]'
@@ -575,25 +539,6 @@ async function runGpuOrOpen(
   return [undefined, undefined]
 }
 
-async function logitsOf(state: LoadState, input: ModelInput): Promise<RunResult<RawLogits>> {
-  if (!state.ok) return [state.error, undefined]
-  try {
-    const rows = featurize(state.plan.definition.input, input)
-    const [error, gpuLogits] = await runGpuOrOpen(state, rows, ++state.started)
-    if (error) return [error, undefined]
-    if (gpuLogits !== undefined) return [undefined, { logits: gpuLogits, count: rows.count }]
-    const { table, plan } = state
-    const out = runCpu(plan, state.weights, rows)
-    const logits =
-      table === undefined
-        ? out.slice(0, outputLogitCount(plan, rows.count, table))
-        : scoreRows(out, table.vectors, table.rows, table.size)
-    return [undefined, { logits, count: rows.count }]
-  } catch (error) {
-    return [toRunError(error), undefined]
-  }
-}
-
 function decodeHead(
   head: Head,
   logits: Float32Array,
@@ -766,28 +711,18 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
   return model
 }
 
-/**
- * Which backend `auto` would run a model of `options.definition` on, and the rule that chose it, without loading
- * weights or opening a device. Never rejects.
- */
-export async function availability(options: AvailabilityOptions): Promise<Availability> {
-  const settings: Partial<AvailabilityOptions> = options ?? {}
-  try {
-    return await autoAvailability(settings.definition, targetOf(settings))
-  } catch {
-    return autoAvailability(settings.definition, NO_TARGET)
-  }
+// Internal helpers shared with `availability.ts` and `logits.ts`.
+export {
+  autoCpu,
+  autoTarget,
+  describe,
+  destroyed,
+  destroyedError,
+  NO_TARGET,
+  outputLogitCount,
+  runGpuOrOpen,
+  states,
+  targetOf,
+  toRunError,
 }
-
-/**
- * Raw logits of one run on a model from `loadModel`, for the parity harness. Internal: not exported from the package
- * entry. Always the whole forward pass: it neither reads nor changes what `run` keeps of the previous run. Never throws.
- */
-export async function runLogits(model: Model, input: ModelInput): Promise<RunResult<RawLogits>> {
-  const state = states.get(model)
-  if (state === undefined) {
-    return [diagnostic('RUN_FAILED', 'runLogits was given an object that loadModel did not return'), undefined]
-  }
-  if (destroyed.has(model)) return [destroyedError(), undefined]
-  return logitsOf(state, input)
-}
+export type { Target }

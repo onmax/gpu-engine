@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite-plus'
 import { configDefaults } from 'vite-plus/test/config'
+import { wgslMinifyPlugin } from './scripts/minify-wgsl.ts'
 
 // Vite+ (`vp`) reads this file for format, lint, pack, test and tasks.
 export default defineConfig({
@@ -32,12 +33,16 @@ export default defineConfig({
     dts: true,
     // Every shipped model bundles the runtime from this dist, so it is minified here once (SPEC.md section 6, Build).
     minify: true,
-    // The definition builders, their checks and diagnostics get a chunk of their own. A shipped model imports only
-    // `loadModel`, so `gpu-engine build` leaves that chunk out.
+    plugins: [wgslMinifyPlugin()],
+    // The definition builders, their checks and diagnostics, plus `availability`, get chunks of their own. A shipped
+    // model imports only `loadModel`, so `gpu-engine build` leaves those chunks out.
     outputOptions: {
       codeSplitting: {
         includeDependenciesRecursively: false,
-        groups: [{ name: 'define', test: /src[\\/](?:define|runtime-errors)\.ts$/ }],
+        groups: [
+          { name: 'define', test: /src[\\/](?:define|runtime-errors)\.ts$/ },
+          { name: 'availability', test: /src[\\/]runtime[\\/]availability\.ts$/ },
+        ],
       },
     },
   },

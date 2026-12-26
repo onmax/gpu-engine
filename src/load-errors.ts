@@ -10,30 +10,6 @@ export interface DiagnosticText {
 }
 
 export const loadDiagnostics = {
-  DEFINE_NET_ORDER: {
-    why: '`net` must start with exactly one `embed` layer, and `embed` may not appear anywhere else.',
-    fix: 'Put one `layers.embed({ size })` first in `net` and remove any other `embed` layer.',
-  },
-  DEFINE_LAYER_SHAPE: {
-    why: 'A layer has a size, tap count or activation it cannot run with.',
-    fix: 'Use positive integer sizes, an odd `taps` of at least 1, and an activation from `relu`, `tanh` or `none`.',
-  },
-  DEFINE_FEATURE_ROW: {
-    why: 'The token input cannot be featurized: it is not `features.tokens(...)`, `max` or `buckets` is not a positive integer, `k` is outside 1 to `buckets`, `rows` is empty or has an unknown kind, a flag name is empty, or a shape row or a flag name repeats.',
-    fix: 'Give `features.tokens` a positive integer `max` and at least one row, keep `k` between 1 and `buckets`, use one `features.shape()` and distinct non-empty flag names.',
-  },
-  DEFINE_HEAD_LABELS: {
-    why: 'The head cannot be built from its labels: fewer than two labels, a duplicate label, or both or neither of `labels` and `outputs`.',
-    fix: 'Give the head two or more distinct `labels`, or for a pooled values head only `outputs`.',
-  },
-  DEFINE_QUANT_INVALID: {
-    why: '`quant` is not int6 quantization with `qatFrom` a finite share of the run from 0 to 1.',
-    fix: 'Write `quant: int6({ qatFrom })` with `qatFrom` from 0 to 1, such as 0.7, or leave `quant` out for float32 weights.',
-  },
-  DEFINE_NAME_INVALID: {
-    why: 'The model name names the weights file, `weights/<name>.bin`, and the package, so it must be a lowercase name that cannot leave the `weights/` folder.',
-    fix: 'Use lowercase letters, digits and `-`, starting with a letter, at most 64 characters, such as `unit-phrases`.',
-  },
   WEIGHTS_FORMAT_INVALID: {
     why: 'The bytes are not a gpu-engine weights file: the magic, a length or a tensor record is wrong.',
     fix: 'Load the `weights/<name>.bin` file written by `gpu-engine promote`, or re-export it with the byte layout in SPEC.md section 5.',
@@ -76,28 +52,30 @@ export const loadDiagnostics = {
   },
 } as const satisfies Record<string, DiagnosticText>
 
-/** A code reachable from `loadModel` and `run`. */
-export type LoadCode = keyof typeof loadDiagnostics
+/** Definition codes thrown by `plan` and `rowLayout`. Their why/fix prose lives in `src/runtime-errors.ts`. */
+export type PlanCode =
+  | 'DEFINE_NET_ORDER'
+  | 'DEFINE_LAYER_SHAPE'
+  | 'DEFINE_FEATURE_ROW'
+  | 'DEFINE_HEAD_LABELS'
+  | 'DEFINE_QUANT_INVALID'
+  | 'DEFINE_NAME_INVALID'
 
-/** The codes a load or a run returns (SPEC.md section 9): the weights file codes and every `RUN_*` code. */
-export const runCodes = [
-  'WEIGHTS_FORMAT_INVALID',
-  'WEIGHTS_VERSION_UNSUPPORTED',
-  'WEIGHTS_DEFINITION_MISMATCH',
-  'RUN_BACKEND_UNAVAILABLE',
-  'RUN_GPU_FAILED',
-  'RUN_INPUT_INVALID',
-  'RUN_OUTPUT_NONFINITE',
-  'RUN_FAILED',
-  'RUN_MODEL_DESTROYED',
-  'RUN_TABLE_MISSING',
-] as const satisfies readonly LoadCode[]
+/** A code `loadModel` and `run` return (SPEC.md section 9): the weights file codes and every `RUN_*` code. */
+export type RunCode = keyof typeof loadDiagnostics
 
-/** A code `loadModel` and `run` return. */
-export type RunCode = (typeof runCodes)[number]
+/** A code reachable from `loadModel`, `run`, `plan` and `rowLayout`. */
+export type LoadCode = RunCode | PlanCode
 
 export function isRunCode(code: string): code is RunCode {
-  return runCodes.some((run) => run === code)
+  return Object.hasOwn(loadDiagnostics, code)
+}
+
+let planDiagnostics: Readonly<Record<PlanCode, DiagnosticText>> | undefined
+
+/** Registers the why/fix prose for `PlanCode` entries when `src/runtime-errors.ts` loads. */
+export function registerPlanDiagnostics(entries: Readonly<Record<PlanCode, DiagnosticText>>): void {
+  planDiagnostics = entries
 }
 
 /** Where a diagnostic points, when it points at a file. */
@@ -113,8 +91,8 @@ export function diagnostic<C extends LoadCode>(
   location: DiagnosticLocation = {},
 ): Diagnostic & { readonly code: C } {
   const registered: LoadCode = code
-  const { why, fix } = loadDiagnostics[registered]
-  return { code, message, why, fix, ...location }
+  const text = isRunCode(registered) ? loadDiagnostics[registered] : planDiagnostics?.[registered]
+  return { code, message, why: text?.why ?? '', fix: text?.fix ?? '', ...location }
 }
 
 /** Thrown at define time and by harness commands. Run-time code returns `[error, data]` instead. */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { diagnostic, diagnostics, engineError, formatDiagnostic, GpuEngineError } from '../src/errors.ts'
+import { loadDiagnostics } from '../src/load-errors.ts'
 import * as runtime from '../src/runtime-errors.ts'
 
 describe('diagnostic registry', () => {
@@ -14,6 +15,7 @@ describe('run-time registry', () => {
   it('is the full registry restricted to the codes the runtime reports, with the same text', () => {
     expect(diagnostics).toMatchObject(runtime.runtimeDiagnostics)
     expect(Object.keys(runtime.runtimeDiagnostics).every((code) => /^(DEFINE|WEIGHTS|RUN|DATA)_/.test(code))).toBe(true)
+    expect(Object.keys(loadDiagnostics).every((code) => /^(WEIGHTS|RUN)_/.test(code))).toBe(true)
   })
 
   it('throws the same error class the harness throws, with why and fix', () => {
