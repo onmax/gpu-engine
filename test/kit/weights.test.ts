@@ -48,6 +48,34 @@ function expectCode(run: () => unknown, code: DiagnosticCode, message: RegExp): 
   expect(error.diagnostic.fix).toBe(diagnostics[code].fix)
 }
 
+function referencePackInt6(levels: ArrayLike<number>): Uint8Array {
+  const out = new Uint8Array(Math.ceil((levels.length * 6) / 8))
+  for (let index = 0; index < levels.length; index++) {
+    const code = levels[index]! + 32
+    for (let bit = 0; bit < 6; bit++) {
+      if ((code >> bit) & 1) {
+        const pos = index * 6 + bit
+        out[pos >> 3] = (out[pos >> 3] ?? 0) | (1 << (pos & 7))
+      }
+    }
+  }
+  return out
+}
+
+function firstPayloadOffset(bytes: Uint8Array): number {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const jsonLen = view.getUint32(16, true)
+  const tensorCount = view.getUint32(20, true)
+  let at = 24 + ((jsonLen + 3) & ~3)
+  for (let t = 0; t < tensorCount; t++) {
+    const nameLen = view.getUint16(at, true)
+    at += (2 + nameLen + 3) & ~3
+    const rank = view.getUint8(at + 1)
+    at += 4 + rank * 4 + 8
+  }
+  return at
+}
+
 describe('encode and decode', () => {
   it('round-trips an int6 file byte-identically and dequantizes to the QAT weights', () => {
     const modelPlan = plan(tagModel)
@@ -92,6 +120,115 @@ describe('encode and decode', () => {
     const shifted = new Uint8Array(bytes.length + 3)
     shifted.set(bytes, 3)
     expect(encode(decode(shifted.subarray(3)))).toEqual(bytes)
+  })
+
+  it('packs int6 payloads byte-identically across all remainder lengths and all levels -31..31', () => {
+    for (const count of [1, 2, 3, 4, 5, 6, 7, 8, 9, 63, 64, 65, 66]) {
+      const def = {
+        name: `rem-${count}`,
+        input: { kind: 'tokens', max: 4, rows: [{ kind: 'hash', buckets: count, k: 1 }] },
+        net: [{ kind: 'embed', size: 1 }],
+        head: { kind: 'tag', labels: ['a', 'b'] },
+        quant: { kind: 'int6', qatFrom: 0.5 },
+      } as const satisfies CanonicalDefinition
+      const modelPlan = plan(def)
+      const file = toWeightsFile(modelPlan, new Float32Array(modelPlan.size))
+      const levels = new Int8Array(count)
+      for (let i = 0; i < count; i++) levels[i] = ((i * 7 + count) % 63) - 31
+      if (count >= 63) {
+        for (let i = 0; i < 63; i++) levels[i] = i - 31
+      }
+      const scale = 0.25
+      const updated = {
+        ...file,
+        tensors: file.tensors.map((tensor, idx) => (idx === 0 ? { ...tensor, scale, values: levels } : tensor)),
+      }
+      const bytes = encode(updated)
+
+      const at = firstPayloadOffset(bytes)
+      const expectedPayload = referencePackInt6(levels)
+      const actualPayload = bytes.subarray(at, at + expectedPayload.length)
+      expect(actualPayload).toEqual(expectedPayload)
+
+      // Unused upper bits of the last payload byte and any 4-byte padding must be zero.
+      const usedBits = count * 6
+      if (usedBits % 8 !== 0) {
+        expect(actualPayload[actualPayload.length - 1]! >> (usedBits % 8)).toBe(0)
+      }
+      const paddedLen = (expectedPayload.length + 3) & ~3
+      for (let pad = expectedPayload.length; pad < paddedLen; pad++) {
+        expect(bytes[at + pad]).toBe(0)
+      }
+
+      // Same bytes when backed by Float32Array holding exact integer levels.
+      const asFloat = {
+        ...updated,
+        tensors: updated.tensors.map((tensor, idx) =>
+          idx === 0 ? { ...tensor, values: Float32Array.from(levels) } : tensor,
+        ),
+      }
+      expect(encode(asFloat)).toEqual(bytes)
+
+      // Full round-trip through decode and decodeWithPlan.
+      const decoded = decode(bytes)
+      expect(decoded.tensors[0]?.values).toEqual(levels)
+      expect(encode(decoded)).toEqual(bytes)
+      const withPlan = decodeWithPlan(bytes)
+      for (let i = 0; i < count; i++) {
+        expect(withPlan.weights[i]).toBe(levels[i]! * scale)
+      }
+    }
+
+    // Empty tensors (count 0) encode cleanly for both int6 and float32.
+    const emptyBase = toWeightsFile(plan(tagModel), new Float32Array(plan(tagModel).size))
+    const emptyInt6 = encode({
+      ...emptyBase,
+      tensors: [{ name: 'empty', shape: [0], bitWidth: 6, scale: 0, values: new Int8Array(0) }],
+    })
+    const emptyF32 = encode({
+      ...emptyBase,
+      tensors: [{ name: 'empty', shape: [0], bitWidth: 32, scale: 1, values: new Float32Array(0) }],
+    })
+    expect(emptyInt6.length).toBeGreaterThan(24)
+    expect(emptyF32.length).toBeGreaterThan(24)
+  })
+
+  it('round-trips float32 tensors on aligned and unaligned buffers and non-zero value byteOffsets', () => {
+    const modelPlan = plan(floatModel)
+    const weights = randomWeights(modelPlan.size, 15)
+    weights[0] = -0
+    weights[1] = 0
+    weights[2] = Math.fround(1e-40)
+    weights[3] = 3.4028234663852886e38
+    weights[4] = -3.4028234663852886e38
+    const file = toWeightsFile(modelPlan, weights)
+    const bytes = encode(file)
+
+    // Encoding from Float32Array subarrays with non-zero byteOffset matches byte-for-byte.
+    const shiftedFile = {
+      ...file,
+      tensors: file.tensors.map((tensor) => {
+        const backing = new Float32Array(tensor.values.length + 3)
+        backing.set(tensor.values, 2)
+        return { ...tensor, values: backing.subarray(2, 2 + tensor.values.length) }
+      }),
+    }
+    expect(encode(shiftedFile)).toEqual(bytes)
+
+    const expectedBits = new Uint32Array(weights.buffer, weights.byteOffset, weights.length)
+    for (const shift of [0, 1, 2, 3]) {
+      const copy = new Uint8Array(bytes.length + shift)
+      copy.set(bytes, shift)
+      const slice = copy.subarray(shift)
+      const decoded = decode(slice)
+      expect(encode(decoded)).toEqual(bytes)
+      const deq = dequantize(decoded, modelPlan)
+      expect(new Uint32Array(deq.buffer, deq.byteOffset, deq.length)).toEqual(expectedBits)
+      const withPlan = decodeWithPlan(slice)
+      expect(new Uint32Array(withPlan.weights.buffer, withPlan.weights.byteOffset, withPlan.weights.length)).toEqual(
+        expectedBits,
+      )
+    }
   })
 })
 
@@ -337,6 +474,29 @@ describe('reader errors', () => {
     const other = plan({ ...tagModel, head: { kind: 'tag', labels: ['a', 'b', 'd'] } })
     expectCode(() => dequantize(decode(good), other), 'WEIGHTS_DEFINITION_MISMATCH', /the definition hashes to/)
   })
+
+  it.each([
+    ['NaN', 0x7fc00000, 'NaN'],
+    ['negative NaN', 0xffc00000, 'NaN'],
+    ['signaling NaN', 0x7f800001, 'NaN'],
+    ['+Infinity', 0x7f800000, 'Infinity'],
+    ['-Infinity', 0xff800000, '-Infinity'],
+  ])('WEIGHTS_FORMAT_INVALID for float32 %s on aligned and unaligned buffers', (_label, bits, expectedText) => {
+    const floatPlan = plan(floatModel)
+    const bytes = encode(toWeightsFile(floatPlan, randomWeights(floatPlan.size, 16)))
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    const payloadStart = firstPayloadOffset(bytes)
+    const badIndex = 3
+    view.setUint32(payloadStart + badIndex * 4, bits, true)
+    const pattern = new RegExp(`holds ${expectedText} at value ${badIndex}$`)
+    for (const shift of [0, 1]) {
+      const copy = new Uint8Array(bytes.length + shift)
+      copy.set(bytes, shift)
+      const slice = copy.subarray(shift)
+      expectCode(() => decode(slice), 'WEIGHTS_FORMAT_INVALID', pattern)
+      expectCode(() => decodeWithPlan(slice), 'WEIGHTS_FORMAT_INVALID', pattern)
+    }
+  })
 })
 
 describe('writer checks', () => {
@@ -348,6 +508,24 @@ describe('writer checks', () => {
     if (first === undefined) throw new Error('no tensor')
     expect(() => encode({ ...file, tensors: [{ ...first, shape: [1] }] })).toThrow('values for shape')
     expect(() => encode({ ...file, tensors: [{ ...first, values: first.values.map(() => 40) }] })).toThrow('bit width')
+    for (const bad of [-32, 32]) {
+      const badInt8 = new Int8Array(first.values.length)
+      badInt8[badInt8.length - 1] = bad
+      expect(() => encode({ ...file, tensors: [{ ...first, values: badInt8 }] })).toThrow('bit width')
+    }
+    for (const bad of [-32, 32, 1.5, -0.5, Number.NaN, Infinity, -Infinity]) {
+      const badFloat = new Float32Array(first.values.length)
+      badFloat[badFloat.length - 1] = bad
+      expect(() => encode({ ...file, tensors: [{ ...first, values: badFloat }] })).toThrow('bit width')
+    }
+    const floatFile = toWeightsFile(plan(floatModel), randomWeights(plan(floatModel).size, 17))
+    const [floatFirst] = floatFile.tensors
+    if (floatFirst === undefined) throw new Error('no tensor')
+    for (const bits of [0x7fc00000, 0xffc00000, 0x7f800000, 0xff800000]) {
+      const badValues = new Float32Array(floatFirst.values.length)
+      new Uint32Array(badValues.buffer)[badValues.length - 1] = bits
+      expect(() => encode({ ...floatFile, tensors: [{ ...floatFirst, values: badValues }] })).toThrow('bit width')
+    }
     expect(() => encode({ ...file, hash: 'xyz' })).toThrow('16 hex characters')
     expect(() => toWeightsFile(modelPlan, new Float32Array(3))).toThrow(`expected ${modelPlan.size} weights`)
   })

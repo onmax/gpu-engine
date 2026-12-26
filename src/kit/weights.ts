@@ -10,6 +10,7 @@ import {
   countOf,
   HEADER_BYTES,
   invalid,
+  LITTLE_ENDIAN,
   MAGIC,
   pad4,
   payloadBytes,
@@ -93,10 +94,43 @@ export function dequantize(file: WeightsFile, modelPlan: ModelPlan): Float32Arra
 function overflowingLevel(tensor: EncodedTensor): string | undefined {
   const scale = Math.fround(tensor.scale)
   if (tensor.bitWidth !== 6 || scale <= MAX_INT6_SCALE) return undefined
-  const level = tensor.values.find((value) => !Number.isFinite(Math.fround(value * scale)))
-  if (level !== undefined)
-    return `level ${level} at scale ${scale} dequantizes to infinity; write the file again from its float weights`
+  const { values } = tensor
+  for (let index = 0; index < values.length; index++) {
+    const level = values[index]!
+    if (!Number.isFinite(Math.fround(level * scale))) {
+      return `level ${level} at scale ${scale} dequantizes to infinity; write the file again from its float weights`
+    }
+  }
   return undefined
+}
+
+function valuesFit(tensor: EncodedTensor): boolean {
+  const { values } = tensor
+  if (tensor.bitWidth === 6) {
+    if (values instanceof Int8Array) {
+      for (let index = 0; index < values.length; index++) {
+        const value = values[index]!
+        if (value < -INT6_LEVELS || value > INT6_LEVELS) return false
+      }
+      return true
+    }
+    for (let index = 0; index < values.length; index++) {
+      const value = values[index]!
+      if (!Number.isInteger(value) || value < -INT6_LEVELS || value > INT6_LEVELS) return false
+    }
+    return true
+  }
+  if (values instanceof Float32Array) {
+    const words = new Uint32Array(values.buffer, values.byteOffset, values.length)
+    for (let index = 0; index < words.length; index++) {
+      if ((words[index]! & 0x7f800000) === 0x7f800000) return false
+    }
+    return true
+  }
+  for (let index = 0; index < values.length; index++) {
+    if (!Number.isFinite(values[index]!)) return false
+  }
+  return true
 }
 
 function checkTensor(tensor: EncodedTensor): void {
@@ -107,12 +141,42 @@ function checkTensor(tensor: EncodedTensor): void {
   }
   const problem = scaleProblem(tensor.bitWidth, tensor.scale) ?? overflowingLevel(tensor)
   if (problem !== undefined) throw new RangeError(`tensor '${tensor.name}' ${problem}`)
-  const fits =
-    tensor.bitWidth === 6
-      ? (value: number) => Number.isInteger(value) && Math.abs(value) <= INT6_LEVELS
-      : (value: number) => Number.isFinite(value)
-  if (!tensor.values.every(fits))
+  if (!valuesFit(tensor)) {
     throw new RangeError(`tensor '${tensor.name}' holds a value its bit width cannot store`)
+  }
+}
+
+function packInt6(values: Int8Array | Float32Array, out: Uint8Array, at: number): void {
+  const count = values.length
+  const full = count & ~3
+  let p = at
+  for (let index = 0; index < full; index += 4) {
+    const c0 = values[index]! + 32
+    const c1 = values[index + 1]! + 32
+    const c2 = values[index + 2]! + 32
+    const c3 = values[index + 3]! + 32
+    out[p] = c0 | ((c1 & 3) << 6)
+    out[p + 1] = (c1 >> 2) | ((c2 & 15) << 4)
+    out[p + 2] = (c2 >> 4) | (c3 << 2)
+    p += 3
+  }
+  const rem = count - full
+  if (rem >= 1) {
+    const c0 = values[full]! + 32
+    if (rem === 1) {
+      out[p] = c0
+    } else {
+      const c1 = values[full + 1]! + 32
+      out[p] = c0 | ((c1 & 3) << 6)
+      if (rem === 2) {
+        out[p + 1] = c1 >> 2
+      } else {
+        const c2 = values[full + 2]! + 32
+        out[p + 1] = (c1 >> 2) | ((c2 & 15) << 4)
+        out[p + 2] = c2 >> 4
+      }
+    }
+  }
 }
 
 /** Writes a weights file. `encode(decode(bytes))` is byte-identical. */
@@ -156,20 +220,17 @@ export function encode(file: WeightsFile): Uint8Array {
     at += 8
   }
   for (const tensor of file.tensors) {
+    const { values } = tensor
     if (tensor.bitWidth === 32) {
-      for (const [index, value] of tensor.values.entries()) view.setFloat32(at + 4 * index, value, true)
-    } else {
-      for (const [index, level] of tensor.values.entries()) {
-        const code = level + 32
-        for (let bit = 0; bit < 6; bit++) {
-          if ((code >> bit) & 1) {
-            const position = index * 6 + bit
-            bytes[at + (position >> 3)] = (bytes[at + (position >> 3)] ?? 0) | (1 << (position & 7))
-          }
-        }
+      if (LITTLE_ENDIAN && values instanceof Float32Array) {
+        bytes.set(new Uint8Array(values.buffer, values.byteOffset, values.byteLength), at)
+      } else {
+        for (let index = 0; index < values.length; index++) view.setFloat32(at + 4 * index, values[index]!, true)
       }
+    } else {
+      packInt6(values, bytes, at)
     }
-    at += pad4(payloadBytes(tensor.bitWidth, tensor.values.length))
+    at += pad4(payloadBytes(tensor.bitWidth, values.length))
   }
   return bytes
 }
