@@ -118,7 +118,7 @@ Fix: Upgrade gpu-engine or export a supported version.
 
 Why: The definition hash or tensor shapes disagree.
 
-Fix: Load matching weights. While tuning, train with `gpu-engine loop` and promote once when done.
+Fix: Load matching weights. Model changes are expected while tuning. Run `gpu-engine loop` and promote once when done.
 
 ## Runtime, returned by `run`
 

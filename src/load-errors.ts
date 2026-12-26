@@ -44,7 +44,7 @@ export const loadDiagnostics = {
   },
   WEIGHTS_DEFINITION_MISMATCH: {
     why: 'The definition hash or tensor shapes disagree.',
-    fix: 'Load matching weights. While tuning, train with `gpu-engine loop` and promote once when done.',
+    fix: 'Load matching weights. Model changes are expected while tuning. Run `gpu-engine loop` and promote once when done.',
   },
   RUN_BACKEND_UNAVAILABLE: {
     why: 'No WebGPU adapter is available.',
