@@ -7,13 +7,12 @@
 // `n * out`. Decode is the argmax label (first on a tie) or the logits as numbers.
 // The `retrieve` head runs the same pool and linear step (`poolLinear`, `poolLinearWgsl`) with `out = size`.
 
+import { INVOCATION, WORKGROUP, workgroups } from '../kit/dispatch.ts'
 import type { HeadForwardOp, WgslIo, WgslPass } from '../kit/ops.ts'
 import type { OpPlan } from '../types.ts'
 import { pool, pooledDecode, poolLinear, type PooledHead } from './cpu.ts'
 
 export { pool, pooledDecode, poolLinear, type PooledHead }
-
-const WORKGROUP = 64
 
 /** Offsets of the weight matrix and the bias of a pooled or retrieve op in the parameter array. */
 export function pooledTensors(op: OpPlan): { readonly weight: number; readonly bias: number } {
@@ -47,19 +46,19 @@ struct Params { n: u32, length: u32 }
 
 @compute @workgroup_size(${WORKGROUP})
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  let o = id.x;
+  let o = ${INVOCATION};
   if (o >= OUT) {
     return;
   }
-  let row = id.y * 2u * IN_WIDTH;
+  let row = id.z * 2u * IN_WIDTH;
   var z = weights[BIAS + o];
   for (var j = 0u; j < 2u * IN_WIDTH; j++) {
     z += weights[WEIGHT + o * 2u * IN_WIDTH + j] * temp[row + j];
   }
-  output[id.y * OUT + o] = z;
+  output[id.z * OUT + o] = z;
 }
 `,
-    dispatch: (_n, count) => [Math.ceil(outWidth / WORKGROUP), count, 1],
+    dispatch: (_n, count) => workgroups(outWidth, count),
   }
 
   if (io.maxTokens * io.maxWidth < 2 * inWidth) {
@@ -73,21 +72,21 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
 @compute @workgroup_size(${WORKGROUP})
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  let o = id.x;
+  let o = ${INVOCATION};
   if (o >= OUT) {
     return;
   }
-  let row = id.y * IN_WIDTH;
+  let row = id.z * IN_WIDTH;
   var z = weights[BIAS + o];
   if (params.n > 0u) {
     for (var j = 0u; j < 2u * IN_WIDTH; j++) {
       z += weights[WEIGHT + o * 2u * IN_WIDTH + j] * input[row + j % IN_WIDTH];
     }
   }
-  output[id.y * OUT + o] = z;
+  output[id.z * OUT + o] = z;
 }
 `,
-      dispatch: (_n, count) => [Math.ceil(outWidth / WORKGROUP), count, 1],
+      dispatch: (_n, count) => workgroups(outWidth, count),
     }
     return [single]
   }
@@ -101,13 +100,13 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
 @compute @workgroup_size(${WORKGROUP})
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  let i = id.x;
+  let i = ${INVOCATION};
   if (i >= IN_WIDTH) {
     return;
   }
   let n = params.length;
-  let first = id.y * n * IN_WIDTH + i;
-  let mean = id.y * 2u * IN_WIDTH + i;
+  let first = id.z * n * IN_WIDTH + i;
+  let mean = id.z * 2u * IN_WIDTH + i;
   let most = mean + IN_WIDTH;
   if (n == 0u) {
     temp[mean] = 0.0;
@@ -145,7 +144,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   temp[most] = best;
 }
 `,
-    dispatch: (_n, count) => [Math.ceil(inWidth / WORKGROUP), count, 1],
+    dispatch: (_n, count) => workgroups(inWidth, count),
   }
   return [poolPass, linear]
 }

@@ -3,13 +3,12 @@
 // Depthwise: each channel has its own kernel. With h = (taps - 1) / 2,
 // y[t, i] = tanh(b[i] + sum over j of kernel[j, i] * x[t + j - h, i]), where tokens outside 0..n-1 read as zero.
 
+import { INVOCATION, WORKGROUP, workgroups } from '../kit/dispatch.ts'
 import type { ForwardOp, WgslPass } from '../kit/ops.ts'
 import type { ConvLayer, OpPlan } from '../types.ts'
 import { convForward } from './cpu.ts'
 
 export { convForward }
-
-const WORKGROUP = 64
 
 /** Offsets of the kernel and the bias in the parameter array. */
 export function convTensors(op: OpPlan<ConvLayer>): { readonly kernel: number; readonly bias: number } {
@@ -42,7 +41,7 @@ struct Params { n: u32, length: u32 }
 
 @compute @workgroup_size(${WORKGROUP})
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  let index = id.x;
+  let index = ${INVOCATION};
   if (index >= params.n * WIDTH) {
     return;
   }
@@ -63,7 +62,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     const pass: WgslPass = {
       label: `conv ${op.index}`,
       code,
-      dispatch: (n) => [Math.ceil((n * width) / WORKGROUP), 1, 1],
+      dispatch: (n) => workgroups(n * width),
     }
     return [pass]
   },
