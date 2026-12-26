@@ -5,9 +5,9 @@
 // The whole sweep runs SWEEPS times, and each cell takes the median of its SWEEPS medians, so one burst of load from
 // other jobs moves no cell on its own. The threshold is the smallest multiply-add count (macsPerToken * tokens) from which WebGPU beats the CPU in every
 // measured cell; when no such count exists the threshold is the largest count measured. On a hardware
-// adapter WebGPU must win every sweep of those cells, not only their medians, and that crossover times HARDWARE_MARGIN
-// is the threshold. The sweep and the margin are fixed: do not retune them
-// to move the result. Writes docs/measurements/auto-threshold.json and .md, or auto-threshold-hardware.json and .md.
+// adapter WebGPU must win every sweep of those cells, not only their medians, and the
+// threshold is the constant while it is at least HARDWARE_MIN_MARGIN times that crossover. The sweep and the least margin
+// are fixed: do not retune them to move the result. Writes docs/measurements/auto-threshold.json and .md, or auto-threshold-hardware.json and .md.
 
 import { spawnSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
@@ -20,6 +20,7 @@ import { plan } from '../src/kit/plan.ts'
 import { quantizeInto } from '../src/kit/quant.ts'
 import { encode, toWeightsFile } from '../src/kit/weights.ts'
 import { adapterName, softwareAdapter, thresholdFor } from '../src/runtime/adapter.ts'
+import { AUTO_WEBGPU_HARDWARE_MIN_MACS } from '../src/runtime/auto.ts'
 import { loadModel } from '../src/runtime/load.ts'
 import type { Model, ModelDefinition } from '../src/types.ts'
 
@@ -30,11 +31,12 @@ const RUNS = 15
 const SWEEPS = 5
 const MAX_TOKENS = 256
 /**
- * One GPU stands for every hardware adapter, so its crossover is multiplied by this. A CPU run grows with the
- * multiply-adds while a WebGPU run near the crossover is mostly fixed cost, so at four times the crossover a GPU can be
- * several times slower next to its CPU than the measured one and still break even.
+ * One GPU stands for every hardware adapter, so the threshold is at least this many times its crossover. A CPU run
+ * grows with the multiply-adds while a WebGPU run near the crossover is mostly fixed cost, so at four times the
+ * crossover a GPU can be several times slower next to its CPU than the measured one and still break even. A lower
+ * crossover on this GPU says nothing about slower ones, so it widens the margin and leaves the constant.
  */
-const HARDWARE_MARGIN = 4
+const HARDWARE_MIN_MARGIN = 4
 
 const repo = resolve(import.meta.dirname, '..')
 const outDir = join(repo, 'docs/measurements')
@@ -71,9 +73,12 @@ function weightsFor(definition: ModelDefinition): Uint8Array {
 
 const words = ['how', 'many', 'feet', 'in', 'miles', 'to', 'pounds', 'cups', 'into', 'litre', 'kilo', 'yard']
 
-/** A text of exactly `tokens` tokens: letter-only words separated by spaces. */
-function textOf(tokens: number): string {
-  return Array.from({ length: tokens }, (_, k) => words[k % words.length]).join(' ')
+/**
+ * A text of exactly `tokens` tokens: letter-only words separated by spaces. The texts of `run` and `run + 1` differ in
+ * every token, so a CPU run finds nothing to reuse from the one before it and makes the whole pass.
+ */
+function textOf(tokens: number, run: number): string {
+  return Array.from({ length: tokens }, (_, k) => words[(k + run) % words.length]).join(' ')
 }
 
 function median(values: readonly number[]): number {
@@ -83,17 +88,18 @@ function median(values: readonly number[]): number {
 }
 
 /** Median milliseconds of one `run`, after warm runs. Fails when the run errors or ran on another backend. */
-async function measure(model: Model, text: string, backend: 'cpu' | 'webgpu'): Promise<number> {
-  const once = async (): Promise<number> => {
+async function measure(model: Model, tokens: number, backend: 'cpu' | 'webgpu'): Promise<number> {
+  const once = async (k: number): Promise<number> => {
+    const text = textOf(tokens, k)
     const started = performance.now()
     const [error] = await model.run(text)
     const ms = performance.now() - started
     if (error) throw new Error(`${backend} run failed: ${error.code}: ${error.message}`)
     return ms
   }
-  for (let k = 0; k < WARM_RUNS; k++) await once()
+  for (let k = 0; k < WARM_RUNS; k++) await once(k)
   const times: number[] = []
-  for (let k = 0; k < RUNS; k++) times.push(await once())
+  for (let k = 0; k < RUNS; k++) times.push(await once(WARM_RUNS + k))
   const ran = model.inspect().backend
   if (ran !== backend) throw new Error(`asked for ${backend}, ran on ${ran}`)
   return median(times)
@@ -168,9 +174,8 @@ for (const width of WIDTHS) {
 const loadBySweep: number[][] = []
 for (let sweep = 1; sweep <= SWEEPS; sweep++) {
   for (const cell of cells) {
-    const text = textOf(cell.tokens)
-    cell.cpuMs.push(round(await measure(cell.cpu, text, 'cpu')))
-    cell.webgpuMs.push(round(await measure(cell.webgpu, text, 'webgpu')))
+    cell.cpuMs.push(round(await measure(cell.cpu, cell.tokens, 'cpu')))
+    cell.webgpuMs.push(round(await measure(cell.webgpu, cell.tokens, 'webgpu')))
     console.log(
       `sweep ${sweep}/${SWEEPS}, width ${cell.width}, ${cell.tokens} tokens, ${cell.macsPerToken * cell.tokens} multiply-adds: cpu ${cell.cpuMs.at(-1)} ms, webgpu ${cell.webgpuMs.at(-1)} ms`,
     )
@@ -193,14 +198,16 @@ const loadEnd = loadavg()
 const measured = threshold(rows, hardware ? wonEverySweep : wonMedian)
 const largest = Math.max(...rows.map((row) => row.macs))
 const crossoverMacs = measured ?? largest
-const margin = hardware ? HARDWARE_MARGIN : 1
-const chosen = crossoverMacs * margin
+const chosen = hardware ? Math.max(AUTO_WEBGPU_HARDWARE_MIN_MACS, crossoverMacs * HARDWARE_MIN_MARGIN) : crossoverMacs
+const margin = Math.round((chosen / crossoverMacs) * 10) / 10
 const rule =
   measured === undefined
     ? 'WebGPU did not beat the CPU from any multiply-add count up to the largest measured, so the crossover is the largest multiply-add count measured'
     : 'the smallest multiply-add count from which WebGPU beat the CPU in every measured cell'
 const everySweep = hardware && measured !== undefined ? ' and every sweep of it' : ''
-const marginRule = hardware ? `, ${crossoverMacs}, times a safety margin of ${margin}, since one GPU was measured` : ''
+const marginRule = hardware
+  ? `, ${crossoverMacs}, times a safety margin of ${margin} (at least ${HARDWARE_MIN_MARGIN}, and never a lower threshold than before), since one GPU was measured`
+  : ''
 
 const result = {
   chosen,
@@ -271,7 +278,7 @@ ${context}
 ${loadBySweep.map((load, index) => `| Load average after sweep ${index + 1} (1, 5, 15 min) | ${load.join(', ')} |`).join('\n')}
 | Load average at end (1, 5, 15 min) | ${result.loadAverage.end.join(', ')} |
 
-Sweep, fixed before measuring: tag models of widths ${WIDTHS.join(', ')} (embed width, conv 5 taps, biScan width / 2 per direction, dense width tanh, tag head of 5 labels, \`input.max\` ${MAX_TOKENS}), inputs of ${TOKENS.join(', ')} tokens, each run through \`loadModel\` with \`backend: 'cpu'\` and \`backend: 'webgpu'\` (Dawn, the \`webgpu\` package). Per cell and sweep: ${WARM_RUNS} warm runs, then the median of ${RUNS} timed runs of \`model.run(text)\`, featurizing and decoding included. The whole sweep ran ${SWEEPS} times in a row; each cell below is the median of its ${SWEEPS} sweep medians, and the last two columns list them in sweep order.
+Sweep, fixed before measuring: tag models of widths ${WIDTHS.join(', ')} (embed width, conv 5 taps, biScan width / 2 per direction, dense width tanh, tag head of 5 labels, \`input.max\` ${MAX_TOKENS}), inputs of ${TOKENS.join(', ')} tokens, the texts of two runs in a row different in every token so that the CPU reuses nothing, each run through \`loadModel\` with \`backend: 'cpu'\` and \`backend: 'webgpu'\` (Dawn, the \`webgpu\` package). Per cell and sweep: ${WARM_RUNS} warm runs, then the median of ${RUNS} timed runs of \`model.run(text)\`, featurizing and decoding included. The whole sweep ran ${SWEEPS} times in a row; each cell below is the median of its ${SWEEPS} sweep medians, and the last two columns list them in sweep order.
 
 ${table.join('\n')}
 `
