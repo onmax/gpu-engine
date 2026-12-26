@@ -71,7 +71,11 @@ const planDiagnostics = {
   },
 } as const satisfies Record<PlanCode, DiagnosticText>
 
-registerPlanDiagnostics(planDiagnostics)
+export function ensurePlanDiagnostics(): void {
+  registerPlanDiagnostics(planDiagnostics)
+}
+
+ensurePlanDiagnostics()
 
 /** Codes only reported by `defineModel` budget checks, `defineEval` and head gold checks, never by `loadModel`. */
 const evalDiagnostics = {

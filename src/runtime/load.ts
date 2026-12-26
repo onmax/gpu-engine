@@ -7,7 +7,7 @@ import { diagnostic, engineError, GpuEngineError, isRunCode } from '../load-erro
 import { pooledDecode, retrieveDecode, scoreRows, tableIds, tagDecode, topRows } from '../heads/cpu.ts'
 import { featurize } from '../kit/featurize.ts'
 import { createForwardScratch, type ForwardScratch } from '../kit/forward.ts'
-import { definitionHash, kindOf } from '../kit/plan.ts'
+import { definitionHash, kindOf } from '../kit/plan-core.ts'
 import { decodeWithPlan } from '../kit/weights-read.ts'
 import { infoName, thresholdFor } from './adapter.ts'
 import { AUTO_WEBGPU_HARDWARE_MIN_MACS, chooseBackend, type Threshold } from './auto.ts'
