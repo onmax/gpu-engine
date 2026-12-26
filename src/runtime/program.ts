@@ -37,6 +37,8 @@ export interface BufferSizes {
 export interface ProgramOptions extends BufferSizes {
   /** All parameters, uploaded once: binding 0 of every pass. */
   readonly weights: Float32Array
+  /** Parameters appended after `weights` in binding 0 (a retrieve table's row vectors), uploaded without copying. */
+  readonly tailWeights?: Float32Array
   /**
    * The passes of each op, in order. Op 0 reads the input buffer; op `k` reads the output of op `k - 1`.
    * Outputs alternate between two scratch buffers.
@@ -83,7 +85,7 @@ interface BufferSet {
 }
 
 /** Storage buffers must be non-empty and a multiple of 4 bytes; 16 also covers the uniform. */
-function byteSize(elements: number): number {
+export function byteSize(elements: number): number {
   return Math.max(16, Math.ceil((elements * 4) / 16) * 16)
 }
 
@@ -142,7 +144,7 @@ export async function createProgram(
   options: ProgramOptions,
   stopped?: Promise<never>,
 ): Promise<Program> {
-  const { weights, ops, inputLength, scratchLength, maxOutputLength, short = [] } = options
+  const { weights, tailWeights, ops, inputLength, scratchLength, maxOutputLength, short = [] } = options
   if (ops.length === 0) throw new Error('a program needs at least one op')
   if (maxOutputLength > scratchLength) {
     throw new Error(`output of ${maxOutputLength} floats exceeds the scratch buffer of ${scratchLength}`)
@@ -168,7 +170,7 @@ export async function createProgram(
 
   const buffer = (label: string, elements: number, usage: number) =>
     device.createBuffer({ label, size: byteSize(elements), usage })
-  const weightBuffer = buffer('weights', weights.length, STORAGE | COPY_DST)
+  const weightBuffer = buffer('weights', weights.length + (tailWeights?.length ?? 0), STORAGE | COPY_DST)
   const params = buffer('params', 4, UNIFORM | COPY_DST)
   const paramsData = new Uint32Array(2)
   const sets = new Map<BufferSizes, BufferSet>()
@@ -229,6 +231,14 @@ export async function createProgram(
   const tried = new Map<BufferSizes, Promise<NoBuffersError | undefined>>()
   if (weights.length > 0)
     device.queue.writeBuffer(weightBuffer, 0, weights.buffer, weights.byteOffset, weights.byteLength)
+  if (tailWeights !== undefined && tailWeights.length > 0)
+    device.queue.writeBuffer(
+      weightBuffer,
+      weights.byteLength,
+      tailWeights.buffer,
+      tailWeights.byteOffset,
+      tailWeights.byteLength,
+    )
 
   // Every compile starts before the first await, so every scope is pushed and popped in this synchronous part.
   const compiles: Promise<{
