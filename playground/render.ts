@@ -9,7 +9,7 @@
 // changed the model, and the result is an issue that says the model needs training.
 
 import { loadModel, tokenize } from 'gpu-engine'
-import type { Head, Model, RetrieveMatch, TableRow } from 'gpu-engine'
+import type { Head, Model, RetrieveMatch, TableRow, Token } from 'gpu-engine'
 
 export type Files = Readonly<Record<string, string | Uint8Array>>
 
@@ -39,6 +39,35 @@ export const MANIFEST = 'example.json'
 /** Matches in a ranking the playground shows per query. */
 const TOP = 3
 
+const EMPTY_MAP: ReadonlyMap<string, string> = new Map()
+
+interface CachedModel {
+  readonly weights: Uint8Array
+  readonly tableFile: string | undefined
+  readonly tableText: string | undefined
+  readonly tableById: ReadonlyMap<string, string>
+  readonly tableIssues: readonly Issue[]
+  readonly model: Model
+  inUse: number
+  evicted: boolean
+}
+
+let cachedFingerprint: { readonly source: string; readonly value: string } | undefined
+let cachedModel: CachedModel | undefined
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.byteLength !== b.byteLength) return false
+  for (let i = 0; i < a.byteLength; i++) {
+    if (a[i] !== b[i]) return false
+  }
+  return true
+}
+
+async function releaseModel(entry: CachedModel): Promise<void> {
+  entry.inUse--
+  if (entry.evicted && entry.inUse === 0) await entry.model.destroy()
+}
+
 function fingerprintText(source: string): string {
   const tokens: string[] = []
   const lex =
@@ -67,13 +96,16 @@ function fingerprintText(source: string): string {
  * not comments or whitespace between tokens. Fall back to the original text for ambiguous literals.
  */
 export function modelFingerprint(source: string): string {
+  if (cachedFingerprint !== undefined && cachedFingerprint.source === source) return cachedFingerprint.value
   const bytes = new TextEncoder().encode(fingerprintText(source))
   const lane = (basis: number) => {
     let hash = basis
     for (const byte of bytes) hash = Math.imul(hash ^ byte, 0x01000193)
     return (hash >>> 0).toString(16).padStart(8, '0')
   }
-  return lane(0x811c9dc5) + lane((0x811c9dc5 + 0x9e3779b9) >>> 0)
+  const value = lane(0x811c9dc5) + lane((0x811c9dc5 + 0x9e3779b9) >>> 0)
+  cachedFingerprint = { source, value }
+  return value
 }
 
 function escape(text: string): string {
@@ -110,10 +142,10 @@ function readManifest(files: Files): readonly [Issue, undefined] | readonly [und
 }
 
 /** The `{ id, text }` rows of a table file, one JSON object per line, with an issue for each line that breaks. */
-function readTable(file: string, text: string): { rows: TableRow[]; issues: Issue[] } {
+function readTable(file: string, text: string): { rows: TableRow[]; byId: Map<string, string>; issues: Issue[] } {
   const rows: TableRow[] = []
+  const byId = new Map<string, string>()
   const issues: Issue[] = []
-  const seen = new Set<string>()
   for (const [index, raw] of text.split('\n').entries()) {
     if (raw.trim() === '') continue
     const line = index + 1
@@ -126,23 +158,22 @@ function readTable(file: string, text: string): { rows: TableRow[]; issues: Issu
     }
     if (!isRecord(value) || typeof value.id !== 'string' || value.id === '' || typeof value.text !== 'string') {
       issues.push({ file, line, message: 'A table row needs a non-empty string "id" and a string "text".' })
-    } else if (seen.has(value.id)) {
+    } else if (byId.has(value.id)) {
       issues.push({ file, line, message: `Another row already uses the id "${value.id}".` })
     } else {
-      seen.add(value.id)
+      byId.set(value.id, value.text)
       rows.push({ id: value.id, text: value.text })
     }
   }
   if (rows.length === 0 && issues.length === 0) issues.push({ file, message: 'The table has no rows.' })
-  return { rows, issues }
+  return { rows, byId, issues }
 }
 
 function isMatch(value: unknown): value is RetrieveMatch {
   return isRecord(value) && typeof value.id === 'string' && typeof value.score === 'number'
 }
 
-function renderTags(text: string, tags: readonly string[]): string {
-  const tokens = tokenize(text)
+function renderTags(tokens: readonly Token[], tags: readonly string[]): string {
   return tokens
     .map((token, index) => {
       const tag = tags[index]
@@ -154,20 +185,23 @@ function renderTags(text: string, tags: readonly string[]): string {
 
 function renderOutput(
   head: Head['kind'] | undefined,
-  text: string,
+  tokens: readonly Token[],
   output: unknown,
-  table: readonly TableRow[],
+  tableById: ReadonlyMap<string, string>,
 ): string {
-  if (head === 'retrieve' && Array.isArray(output) && output.every(isMatch)) {
-    const items = output.slice(0, TOP).map((match) => {
-      const row = table.find((candidate) => candidate.id === match.id)
-      const label = row === undefined ? '' : ` ${escape(row.text)}`
-      return `<li><code>${escape(match.id)}</code>${label} <data value="${match.score}">${match.score.toFixed(3)}</data></li>`
-    })
-    return `<ol data-ranking>${items.join('')}</ol>`
+  if (head === 'retrieve' && Array.isArray(output)) {
+    const top = output.length <= TOP ? output : output.slice(0, TOP)
+    if (top.every(isMatch)) {
+      const items = top.map((match) => {
+        const text = tableById.get(match.id)
+        const label = text === undefined ? '' : ` ${escape(text)}`
+        return `<li><code>${escape(match.id)}</code>${label} <data value="${match.score}">${match.score.toFixed(3)}</data></li>`
+      })
+      return `<ol data-ranking>${items.join('')}</ol>`
+    }
   }
   if (head === 'tag' && Array.isArray(output) && output.every((tag) => typeof tag === 'string')) {
-    return `<p data-tags>${renderTags(text, output)}</p>`
+    return `<p data-tags>${renderTags(tokens, output)}</p>`
   }
   if (head === 'pooled' && typeof output === 'string') return `<p data-class>${escape(output)}</p>`
   if (head === 'pooled' && Array.isArray(output) && output.every((value) => typeof value === 'number')) {
@@ -194,17 +228,39 @@ async function run(files: Files): Promise<Rendered> {
     return { html: '', issues: [{ file: manifest.weights, message: `${manifest.weights} is missing or not bytes` }] }
   }
 
-  const issues: Issue[] = []
-  let table: TableRow[] = []
-  if (manifest.table !== undefined) {
-    const text = fileAt(files, manifest.table)
+  const tableFile = manifest.table
+  let tableText: string | undefined
+  if (tableFile !== undefined) {
+    const text = fileAt(files, tableFile)
     if (typeof text !== 'string') {
-      return { html: '', issues: [{ file: manifest.table, message: `${manifest.table} is missing or not text` }] }
+      return { html: '', issues: [{ file: tableFile, message: `${tableFile} is missing or not text` }] }
     }
-    const read = readTable(manifest.table, text)
-    issues.push(...read.issues)
-    table = read.rows
-    if (table.length === 0) return { html: '', issues }
+    tableText = text
+  }
+
+  const issues: Issue[] = []
+  const hit =
+    cachedModel !== undefined &&
+    cachedModel.tableFile === tableFile &&
+    cachedModel.tableText === tableText &&
+    sameBytes(weights, cachedModel.weights)
+      ? cachedModel
+      : undefined
+
+  let tableRows: TableRow[] = []
+  let tableById: ReadonlyMap<string, string> = EMPTY_MAP
+  let tableIssues: readonly Issue[] = []
+  if (hit !== undefined) {
+    tableById = hit.tableById
+    tableIssues = hit.tableIssues
+    issues.push(...tableIssues)
+  } else if (tableFile !== undefined && tableText !== undefined) {
+    const read = readTable(tableFile, tableText)
+    tableRows = read.rows
+    tableById = read.byId
+    tableIssues = read.issues
+    issues.push(...tableIssues)
+    if (tableRows.length === 0) return { html: '', issues }
   }
 
   const input = fileAt(files, manifest.input)
@@ -223,35 +279,69 @@ async function run(files: Files): Promise<Rendered> {
     return { html: '', issues }
   }
 
-  const model: Model = await loadModel(weights, { backend: 'cpu', ...(table.length > 0 ? { table } : {}) })
-  const { inputMax, head } = model.inspect()
-  const parts: string[] = []
-  for (const { text, line } of lines) {
-    const [error, output] = await model.run(text)
-    if (error) {
-      const message = `${error.code}: ${error.message}`
-      if (error.code.startsWith('WEIGHTS_') || error.code === 'RUN_TABLE_MISSING') {
-        const file = error.code === 'RUN_TABLE_MISSING' ? (manifest.table ?? MANIFEST) : manifest.weights
-        issues.push({ file, message })
-        break
+  let entry: CachedModel | undefined
+  let model: Model
+  if (hit !== undefined) {
+    hit.inUse++
+    entry = hit
+    model = hit.model
+  } else {
+    const weightsCopy = weights.slice()
+    model = await loadModel(weightsCopy, { backend: 'cpu', ...(tableRows.length > 0 ? { table: tableRows } : {}) })
+    if (model.inspect().head !== undefined) {
+      const next: CachedModel = {
+        weights: weightsCopy,
+        tableFile,
+        tableText,
+        tableById,
+        tableIssues,
+        model,
+        inUse: 1,
+        evicted: false,
       }
-      issues.push({ file: manifest.input, line, message })
-      continue
+      const previous = cachedModel
+      cachedModel = next
+      entry = next
+      if (previous !== undefined) {
+        previous.evicted = true
+        if (previous.inUse === 0) await previous.model.destroy()
+      }
     }
-    const tokens = tokenize(text).length
-    if (inputMax !== undefined && tokens > inputMax) {
-      issues.push({
-        file: manifest.input,
-        line,
-        message: `This line has ${tokens} tokens and the model reads only the first ${inputMax}.`,
-      })
-    }
-    parts.push(
-      `<section data-line="${line}"><p><q>${escape(text)}</q></p>${renderOutput(head, text, output, table)}</section>`,
-    )
   }
-  const html = parts.join('\n')
-  return issues.length > 0 ? { html, issues } : { html }
+
+  try {
+    const { inputMax, head } = model.inspect()
+    const parts: string[] = []
+    for (const { text, line } of lines) {
+      const [error, output] = head === 'retrieve' ? await model.run(text, { limit: TOP }) : await model.run(text)
+      if (error) {
+        const message = `${error.code}: ${error.message}`
+        if (error.code.startsWith('WEIGHTS_') || error.code === 'RUN_TABLE_MISSING') {
+          const file = error.code === 'RUN_TABLE_MISSING' ? (manifest.table ?? MANIFEST) : manifest.weights
+          issues.push({ file, message })
+          break
+        }
+        issues.push({ file: manifest.input, line, message })
+        continue
+      }
+      const tokens = tokenize(text)
+      if (inputMax !== undefined && tokens.length > inputMax) {
+        issues.push({
+          file: manifest.input,
+          line,
+          message: `This line has ${tokens.length} tokens and the model reads only the first ${inputMax}.`,
+        })
+      }
+      parts.push(
+        `<section data-line="${line}"><p><q>${escape(text)}</q></p>${renderOutput(head, tokens, output, tableById)}</section>`,
+      )
+    }
+    const html = parts.join('\n')
+    return issues.length > 0 ? { html, issues } : { html }
+  } finally {
+    if (entry !== undefined) await releaseModel(entry)
+    else await model.destroy()
+  }
 }
 
 /** Runs the example in `files` on its edited input and returns the output as HTML, with an issue for each problem. */

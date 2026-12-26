@@ -144,9 +144,20 @@ interface Subject {
 }
 
 function bytes(hex: string): Uint8Array {
-  return Uint8Array.from({ length: hex.length / 2 }, (_, index) =>
-    Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16),
-  )
+  // Damaged hex reads as parseInt reads it, so loadModel reports the bytes it finds broken.
+  if (/[^0-9a-f]/i.test(hex)) {
+    return Uint8Array.from({ length: hex.length / 2 }, (_, index) =>
+      Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16),
+    )
+  }
+  const len = hex.length >>> 1
+  const out = new Uint8Array(len)
+  for (let i = 0; i < len; i++) {
+    const hi = hex.charCodeAt(i << 1)
+    const lo = hex.charCodeAt((i << 1) | 1)
+    out[i] = ((hi <= 57 ? hi - 48 : (hi | 32) - 87) << 4) | (lo <= 57 ? lo - 48 : (lo | 32) - 87)
+  }
+  return out
 }
 
 const subjects: readonly Subject[] = [
@@ -170,8 +181,8 @@ const subjects: readonly Subject[] = [
       return {
         model,
         async head(input) {
-          const [error, ranking] = await model.run(input)
-          return error === undefined ? [undefined, ranking.slice(0, 3).map((match) => match.id)] : [error, undefined]
+          const [error, ranking] = await model.run(input, { limit: 3 })
+          return error === undefined ? [undefined, ranking.map((match) => match.id)] : [error, undefined]
         },
       }
     },
