@@ -234,6 +234,17 @@ describe('the buffer sets of a program', { timeout: 10_000 }, () => {
     ])
   })
 
+  it('keeps the original error for a larger set when a smaller set fails later', async () => {
+    const conditions: Conditions = {}
+    const { run } = await programOn(conditions)
+    conditions.refuses = (label) => label === 'temp'
+    const refusal = 'no buffers for the run: out-of-memory: no memory for temp'
+    expect(await run(512)).toBe(refusal)
+    conditions.refuses = (label) => label === 'input'
+    expect(await run(64)).toBe('no buffers for the run: out-of-memory: no memory for input')
+    expect(await run(512)).toBe(refusal)
+  })
+
   it('refuses overlapping runs that could share a batch like the same runs alone', async () => {
     const conditions: Conditions = { refuses: (label, size) => label === 'scratch a' && size > 8 * 4 }
     const { run, program, live } = await programOn(conditions, false, true)

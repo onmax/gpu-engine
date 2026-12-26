@@ -273,7 +273,8 @@ export async function createProgram(
     const set = sets.get(sizes)
     if (set) drop(set)
     for (const other of allSizes)
-      if (!sets.has(other) && other.inputLength >= sizes.inputLength) tried.set(other, Promise.resolve(error))
+      if (other === sizes || (other.inputLength > sizes.inputLength && !tried.has(other)))
+        tried.set(other, Promise.resolve(error))
     return error
   }
 
