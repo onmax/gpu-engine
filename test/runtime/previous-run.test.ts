@@ -232,19 +232,24 @@ describe('a run that repeats most of the previous one', () => {
     expect(createPreviousRun(plan(model([embed(64), conv(3)], tag, longest + 1)))).toBeUndefined()
   })
 
-  it('leaves no previous run behind when the pass throws', () => {
+  it.each([0, 1, 2])('leaves no previous run behind when the pass throws after %i runs', (runs) => {
     const definition = model([embed(48), conv(3)], tag)
     const modelPlan = plan(definition)
     const { weights } = seededWeights(definition, 11)
     const previous = previousOf(modelPlan)
     const doc = words(200)
-    for (let run = 0; run < 2; run++) expectFresh(modelPlan, weights, doc.join(' '), previous)
+    for (let run = 0; run < runs; run++) expectFresh(modelPlan, weights, doc.join(' '), previous)
     vi.spyOn(Math, 'tanh').mockImplementationOnce(() => {
       throw new Error('stopped')
     })
     const edited = featurize(definition.input, doc.with(9, 'x').join(' '))
     expect(() => runCpu(modelPlan, weights, edited, undefined, previous)).toThrow('stopped')
     expect(previous.count).toBe(0)
+    if (runs === 0) {
+      // The same input again resembles no run, so it is not a reason to keep outputs.
+      runCpu(modelPlan, weights, edited, undefined, previous)
+      expect(previous.outputs).toBeUndefined()
+    }
     for (const text of [doc, doc.with(9, 'x'), doc]) expectFresh(modelPlan, weights, text.join(' '), previous)
   })
 })

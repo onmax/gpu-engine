@@ -31,8 +31,7 @@ export function createPreviousRun({ ops, slots, maxTokens }: ModelPlan): Previou
  * or `undefined` when an ordinary pass is the better one.
  */
 function keep(plan: ModelPlan, { rows, count }: FeatureRows, previous: PreviousRun): ForwardScratch | undefined {
-  const { macsPerToken, maxTokens, ops, slots } = plan
-  if (macsPerToken * count < REUSE_MIN_MACS) return undefined
+  const { maxTokens, ops, slots } = plan
   // The changed tokens lie between the longest start and the longest end both runs share. That end moved by `moved`.
   const moved = count - previous.count
   const same = (token: number, before: number): boolean => {
@@ -55,9 +54,9 @@ function keep(plan: ModelPlan, { rows, count }: FeatureRows, previous: PreviousR
     to = count
   }
   previous.rows.set(rows.subarray(0, count * slots))
+  // Until the pass is over there is no previous run, so one that throws leaves none behind.
+  previous.count = 0
   const { outputs } = previous
-  // Until the pass is over the outputs belong to no run, so one that throws leaves no previous run behind.
-  previous.count = outputs ? 0 : count
   return outputs && { outputs, changed: { from, to } }
 }
 
@@ -72,8 +71,9 @@ export function runCpu(
   scratch?: ForwardScratch,
   previous?: PreviousRun,
 ): Float32Array {
-  const kept = previous && keep(plan, rows, previous)
+  const replaced = plan.macsPerToken * rows.count < REUSE_MIN_MACS ? undefined : previous
+  const kept = replaced && keep(plan, rows, replaced)
   const out = forward(plan, weights, rows.rows, rows.count, undefined, undefined, kept ?? scratch)
-  if (kept) previous.count = rows.count
+  if (replaced) replaced.count = rows.count
   return out
 }
