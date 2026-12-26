@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { GpuEngineError } from '../../src/errors.ts'
 import { goldRanking } from '../../src/heads/retrieve.gold.ts'
-import { rankRows, retrieve, topRows } from '../../src/heads/retrieve.ts'
+import { rankRows, retrieve, retrieveDecode, topRows } from '../../src/heads/retrieve.ts'
 import { retrieveTrain, sampleCandidates } from '../../src/heads/retrieve.train.ts'
 import { loadModel } from '../../src/index.ts'
 import { plan } from '../../src/kit/plan.ts'
@@ -14,6 +14,26 @@ import { retrieveModel, retrieveTask } from '../helpers/retrieve-task.ts'
 
 const head: RetrieveHead = { kind: 'retrieve', size: 4 }
 const ids = ['open', 'save', 'quit']
+
+function assertTopRowsBitExact(
+  many: readonly string[],
+  scores: Float32Array,
+  limits: readonly number[],
+  label: string,
+): void {
+  const full = retrieveDecode(head, scores, many.length, many)
+  for (const limit of new Set(limits)) {
+    if (limit < 1) continue
+    const top = topRows(many, scores, limit)
+    const expected = full.slice(0, limit)
+    const at = `${label}, n=${many.length}, limit=${limit}`
+    expect(top.length, at).toBe(expected.length)
+    const same = top.every(
+      (match, k) => Object.is(match.id, expected[k]?.id) && Object.is(match.score, expected[k]?.score),
+    )
+    expect(same, at).toBe(true)
+  }
+}
 
 function codeOf(run: () => unknown): string | undefined {
   try {
@@ -79,6 +99,77 @@ describe('retrieve decode', () => {
         }
       }
     }
+  })
+
+  it('matches retrieveDecode bit-exactly across large tables, sampled selection, ties, extremes and fallbacks', () => {
+    const random = createRandom(17)
+    const sampleLimits = [1, 10, 32, 100, 500, 2000, 5000]
+    const makeDistributions = (n: number): Readonly<Record<string, Float32Array>> => {
+      const fill = (fn: (row: number) => number) => Float32Array.from({ length: n }, (_, row) => fn(row))
+      const tailCount = Math.min(n, Math.max(1, Math.min(200, n >> 4)))
+      const subnormals = [
+        -Number.POSITIVE_INFINITY,
+        -1e-40,
+        -1.401298464324817e-45,
+        -0,
+        0,
+        1.401298464324817e-45,
+        1e-40,
+        Number.POSITIVE_INFINITY,
+      ]
+      return {
+        random: fill(() => random() * 20 - 10),
+        rising: fill((row) => row * 0.01),
+        falling: fill((row) => -row * 0.01),
+        'all-equal': new Float32Array(n).fill(1.5),
+        'heavy ties at threshold': fill((row) => {
+          if (row % 250 === 0) return 5
+          if (row % 10 === 0) return 1
+          return -1
+        }),
+        'tail spikes': fill((row) => (row >= n - tailCount ? 100 + (row - (n - tailCount)) : random())),
+        'negative and positive zero ties': fill((row) => {
+          if (row % 100 === 0) return 1
+          if (row % 3 === 0) return -0
+          if (row % 3 === 1) return 0
+          return -1
+        }),
+        'subnormals and infinities': fill((row) => subnormals[row % subnormals.length]!),
+      }
+    }
+
+    for (const n of [1, 10, 64, 1000, 20_000, 100_000]) {
+      const many = Array.from({ length: n }, (_, row) => `row-${row}`)
+      const limits = [...sampleLimits.filter((l) => l < n), n]
+      for (const [name, scores] of Object.entries(makeDistributions(n))) {
+        assertTopRowsBitExact(many, scores, limits, name)
+      }
+    }
+
+    // Explicit adversarial fallback tests at n = 20_000:
+    // 1. Sample underflow: put high scores specifically at sampled positions, fewer than limit, so tau is too high.
+    const nAdv = 20_000
+    const advIds = Array.from({ length: nAdv }, (_, row) => `row-${row}`)
+    const sampleSize = Math.min(2048, Math.max(128, nAdv >> 7))
+    const step = nAdv / sampleSize
+    const sampledIndices = Array.from({ length: sampleSize }, (_, j) =>
+      Math.floor((j + ((j * 2654435761) >>> 0) / 4294967296) * step),
+    )
+
+    const underflowScores = new Float32Array(nAdv)
+    for (let k = 0; k < 40; k++) underflowScores[sampledIndices[k]!] = 100
+    assertTopRowsBitExact(advIds, underflowScores, [1, 10, 32, 100, 500], 'sample underflow fallback')
+
+    // 2. Sample overflow: put low score 0 at every sampled position and high scores > 0 everywhere else.
+    const overflowScores = Float32Array.from({ length: nAdv }, (_, row) => 1 + (row % 97) * 0.01)
+    for (const idx of sampledIndices) overflowScores[idx] = 0
+    assertTopRowsBitExact(advIds, overflowScores, [1, 10, 32, 100, 500], 'sample overflow fallback')
+
+    // 3. Subarray with non-zero byteOffset into a larger buffer.
+    const backing = new Float32Array(nAdv + 13)
+    for (let i = 0; i < backing.length; i++) backing[i] = random() * 20 - 10
+    const sliced = backing.subarray(7, 7 + nAdv)
+    assertTopRowsBitExact(advIds, sliced, [1, 10, 32, 100, 500, 2000], 'non-zero byteOffset subarray')
   })
 
   it('puts the gold rows first in gold order, then the rest in table order', () => {
