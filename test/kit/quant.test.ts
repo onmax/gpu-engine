@@ -123,6 +123,93 @@ describe('quantizeInto', () => {
       'expected 20 weights',
     )
   })
+
+  it('matches Math.round clamping bitwise on half-integers, -0, extremes, and subnormals', () => {
+    const modelPlan = plan(definition)
+    const refQuantize = (src: Float32Array): Float32Array => {
+      const out = new Float32Array(src.length)
+      for (const op of modelPlan.ops) {
+        for (const { offset, length } of op.tensors) {
+          const scale = int6Scale(src, offset, length)
+          for (let i = offset; i < offset + length; i++) {
+            const level = int6Level(src[i]!, scale)
+            out[i] = level === 0 ? 0 : level * scale
+          }
+        }
+      }
+      return out
+    }
+    const checkBits = (src: Float32Array) => {
+      const actual = new Float32Array(src.length)
+      quantizeInto(modelPlan, src, actual)
+      const expected = refQuantize(src)
+      expect(new Uint32Array(actual.buffer)).toEqual(new Uint32Array(expected.buffer))
+      const ranged = new Float32Array(src.length)
+      quantizeInto(modelPlan, src, ranged, [0, src.length])
+      expect(new Uint32Array(ranged.buffer)).toEqual(new Uint32Array(expected.buffer))
+    }
+
+    // Half-integers and negative zero at normal scale.
+    const halfScale = Math.fround(31 / 31)
+    const halves = new Float32Array(modelPlan.size)
+    halves[0] = 31 * halfScale
+    halves[1] = -0.5 * halfScale
+    halves[2] = 0.5 * halfScale
+    halves[3] = -0
+    halves[4] = -1.5 * halfScale
+    halves[5] = 1.5 * halfScale
+    halves[6] = -30.5 * halfScale
+    halves[7] = 30.5 * halfScale
+    halves[8] = -0.001
+    halves[9] = 0.001
+    halves[10] = -31 * halfScale
+    halves[11] = 31 * halfScale
+    checkBits(halves)
+
+    // Subnormal scales where largest / 31 underflows and |value / scale| can exceed 31.
+    const smallestSub = float32Bits(0x00000001)
+    for (const mag of [
+      smallestSub,
+      15 * smallestSub,
+      46 * smallestSub,
+      1e-40,
+      1e-38,
+      1e-37,
+      float32Bits(0x007fffff),
+      float32Bits(0x00800000),
+    ]) {
+      const sub = new Float32Array(modelPlan.size)
+      sub[0] = mag
+      sub[1] = -mag
+      sub[2] = -0
+      sub[3] = mag * 0.5
+      sub[4] = -mag * 0.5
+      sub[6] = mag
+      sub[7] = -mag * 0.25
+      checkBits(sub)
+    }
+
+    // Largest float32 and MAX_INT6_SCALE boundary.
+    const extreme = new Float32Array(modelPlan.size)
+    extreme[0] = float32Bits(0x7f7fffff)
+    extreme[1] = -float32Bits(0x7f7fffff)
+    extreme[2] = MAX_INT6_SCALE
+    extreme[3] = -MAX_INT6_SCALE
+    extreme[4] = 0.5 * MAX_INT6_SCALE
+    extreme[5] = -0.5 * MAX_INT6_SCALE
+    checkBits(extreme)
+
+    // Non-finite weights report the first non-finite index, including across 4-way SIMD lanes.
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      for (const pos of [0, 1, 2, 3, 4, 5, 19]) {
+        const broken = new Float32Array(modelPlan.size)
+        broken[pos] = bad
+        expect(() => quantizeInto(modelPlan, broken, new Float32Array(modelPlan.size))).toThrow(
+          `weight ${pos} is ${bad}, not a finite number`,
+        )
+      }
+    }
+  })
 })
 
 // The measurement SPEC.md section 5 states for DEFINE_BUDGET_EXCEEDED: how far Brotli (quality 11) shrinks packed int6.

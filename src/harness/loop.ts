@@ -23,7 +23,7 @@ import type {
 } from '../types.ts'
 import { LOCK_KINDS, REGENERATE_KINDS, regenerateData, runDataStep, SET_KINDS } from './dataset.ts'
 import type { DataLock, LockKind, RegenerateKind, SetExamples } from './dataset.ts'
-import { evaluate, meanScore, modelScores, scoreSets } from './evaluate.ts'
+import { createModelScorer, evaluate, meanScore, scoreSets } from './evaluate.ts'
 import { brotliSize, formatGateLine, gateLines, gatePasses, readGateFile } from './gate.ts'
 import { isMissingFile, sha256 } from './io.ts'
 import { finite, nonNegativeInteger, object, readJson, record, safeSeed, sha256Hex } from './json.ts'
@@ -334,11 +334,12 @@ export async function runLoop(ctx: CommandContext): Promise<number> {
 
   const options = project.evaluation.train
   const dev = step.examples.dev
+  const scoreDev = createModelScorer(project, modelPlan, dev)
   const result = await train(
     project.model,
     { train: concat(step.examples.train), dev: concat(dev), ...(project.table ? { table: project.table } : {}) },
     options,
-    (model) => meanScore(modelScores(project, model.plan, model.weights, dev)),
+    (model) => meanScore(scoreDev(model.weights)),
     (seedRun, index, count) => ctx.print(seedLine(seedRun, index, count)),
   )
   const bytes = encode(toWeightsFile(result.plan, result.weights))
