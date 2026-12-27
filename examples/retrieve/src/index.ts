@@ -47,7 +47,7 @@ export async function load(options: LoadOptions): Promise<Loaded> {
   const runtime = await loadModel<typeof model>(bytes(weightsHex), { ...options, table })
   return {
     async run(text) {
-      const [error, ranking] = await runtime.run(text)
+      const [error, ranking] = await runtime.run(text, { limit: 1 })
       return error === undefined ? [undefined, decode(ranking)] : [error, undefined]
     },
     inspect: () => runtime.inspect(),

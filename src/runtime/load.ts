@@ -1,5 +1,5 @@
-// loadModel, availability and the internal runLogits. Never reject, never throw (SPEC.md section 9).
-// Owner: R1. W1 owns the backend switch (`openBackend`, `autoAvailability`); RH1 adds the table: a retrieve model
+// loadModel and its internal runtime helpers. Never reject, never throw (SPEC.md section 9).
+// Owner: R1. W1 owns the backend switch (`openBackend`, `autoTarget`); RH1 adds the table: a retrieve model
 // encodes its table at load, except rows a live model already encoded, the CPU scores the rows after the forward pass,
 // and WebGPU runs the score step as a tail op with the row vectors after the weights.
 
@@ -7,18 +7,18 @@ import { diagnostic, engineError, GpuEngineError, isRunCode } from '../load-erro
 import { pooledDecode, retrieveDecode, scoreRows, tableIds, tagDecode, topRows } from '../heads/cpu.ts'
 import { featurize } from '../kit/featurize.ts'
 import { createForwardScratch, type ForwardScratch } from '../kit/forward.ts'
-import { definitionHash, kindOf, plan as planOf } from '../kit/plan.ts'
+import { definitionHash, kindOf } from '../kit/plan-core.ts'
 import { decodeWithPlan } from '../kit/weights-read.ts'
 import { infoName, thresholdFor } from './adapter.ts'
 import { AUTO_WEBGPU_HARDWARE_MIN_MACS, chooseBackend, type Threshold } from './auto.ts'
-import { createPreviousRun, runCpu, type PreviousRun } from './cpu.ts'
+import { createPreviousRun, nextCapacity, REUSE_MIN_MACS, runCpu, type PreviousRun } from './cpu.ts'
 import { shareTable, type SharedRows } from './shared-rows.ts'
 import { checkTable, type EncodedTable } from './table.ts'
 import type { WebGpuBackend, WebGpuTarget } from './webgpu.ts'
 import type {
   Availability,
-  AvailabilityOptions,
   BackendRequest,
+  FeatureRows,
   GpuDevice,
   GpuEntryPoint,
   Head,
@@ -34,12 +34,6 @@ import type {
   RunResult,
 } from '../types.ts'
 
-/** Raw logits of one run, before the head decodes them, and the number of tokens they cover. */
-export interface RawLogits {
-  readonly logits: Float32Array
-  readonly count: number
-}
-
 /** How a loaded model runs: on the CPU, or on a WebGPU device, where `auto` picks per run. */
 interface Runner {
   gpu?: WebGpuBackend | undefined
@@ -51,6 +45,9 @@ interface Runner {
   opening?: Promise<void>
   /** The backend of the latest run (before any run, of the load) and the rule that chose it. */
   chosen: Availability
+  /** Deferred threshold choice for `inspect()`, avoiding reason string formatting on every `auto` run. */
+  chosenTokens?: number | undefined
+  chosenThreshold?: Threshold | undefined
 }
 
 interface Ready {
@@ -61,12 +58,13 @@ interface Ready {
   readonly runner: Runner
   /** Runs started, so that a run that waited for WebGPU to open knows whether it is still the latest. */
   started: number
-  /** Reusable buffers for synchronous CPU runs; never returned directly to callers. */
-  readonly rowsBuf: Int32Array
-  readonly cpuScratch: ForwardScratch
+  /** Reusable buffers for synchronous CPU runs, allocated lazily and freed by `destroy()`. */
+  rowsBuf?: Int32Array | undefined
+  cpuScratch?: ForwardScratch | undefined
+  cpuScratchCap: number
   /** What the next CPU `run` may reuse. `destroy()` drops it. */
   previous: PreviousRun | undefined
-  readonly scoreBuf?: Float32Array
+  scoreBuf?: Float32Array | undefined
   readonly labelSet?: ReadonlySet<string>
   /** A retrieve model's table, encoded at load. */
   readonly table?: EncodedTable
@@ -325,9 +323,13 @@ function lateAuto(
       const { gpu, auto, chosen } = await openAuto(target, modelPlan, weights, table)
       runner.gpu = gpu
       runner.auto = auto
-      if (gpu === undefined) runner.chosen = chosen
+      if (gpu === undefined) {
+        runner.chosenThreshold = undefined
+        runner.chosen = chosen
+      }
     } catch (error) {
       runner.auto = undefined
+      runner.chosenThreshold = undefined
       runner.chosen = failedToStart(toRunError(error))
     }
   }
@@ -340,35 +342,6 @@ function lateAuto(
     },
   }
   return runner
-}
-
-/**
- * The `auto` choice for a definition before its weights load: rules 1 and 2 and the adapter half of rule 3, without
- * opening a device. A caller's device skips the adapter. A definition that cannot be planned answers the CPU with its
- * code.
- */
-async function autoAvailability(definition: ModelDefinition | undefined, target: Target): Promise<Availability> {
-  if (target.kind === 'none') return autoCpu('no WebGPU entry point', target.why)
-  let modelPlan: ModelPlan
-  try {
-    if (typeof definition !== 'object' || definition === null) {
-      throw engineError('RUN_FAILED', `definition is ${describe(definition)}, expected a model definition`)
-    }
-    // A definition from plain JavaScript is checked by `plan`, which throws a coded error for a bad field.
-    modelPlan = planOf(definition)
-  } catch (error) {
-    const { code, message } = toRunError(error)
-    return { backend: 'cpu', reason: `auto cannot choose for this definition, so it answers cpu: ${code}: ${message}` }
-  }
-  const choice = await autoTarget(target, modelPlan)
-  if (choice.kind === 'cpu') return choice.chosen
-  const { threshold } = choice
-  const rule = target.kind === 'device' ? 'WebGPU device given' : 'WebGPU adapter found'
-  const from = Math.ceil(threshold.macs / modelPlan.macsPerToken)
-  return {
-    backend: 'webgpu',
-    reason: `auto chose webgpu by the rule "${rule}": the model opens WebGPU and picks per run, webgpu from ${from} tokens (${modelPlan.macsPerToken} multiply-adds per token * tokens >= ${threshold.name} = ${threshold.macs}), cpu below`,
-  }
 }
 
 /** True for a Uint8Array from any realm (a worker, an iframe, `node:vm`), where `instanceof` is false. */
@@ -443,7 +416,7 @@ async function load(weights: unknown, options: Partial<LoadOptions> | undefined)
     const [backendError, runner] = await openBackend(request, target, modelPlan, usedWeights, table)
     if (backendError) return failed(backendError)
     const head = modelPlan.definition.head
-    const labelSet = 'labels' in head ? new Set<string>(head.labels) : undefined
+    const labelSet = head.kind === 'pooled' && 'labels' in head ? new Set<string>(head.labels) : undefined
     return {
       ok: true,
       plan: modelPlan,
@@ -451,10 +424,8 @@ async function load(weights: unknown, options: Partial<LoadOptions> | undefined)
       bytes,
       runner,
       started: 0,
-      rowsBuf: new Int32Array(modelPlan.maxTokens * modelPlan.slots),
-      cpuScratch: createForwardScratch(modelPlan),
-      previous: createPreviousRun(modelPlan),
-      ...(table === undefined ? {} : { scoreBuf: new Float32Array(table.rows) }),
+      cpuScratchCap: 0,
+      previous: request === 'webgpu' ? undefined : createPreviousRun(modelPlan),
       ...(labelSet === undefined ? {} : { labelSet }),
       ...(table === undefined ? {} : { table }),
       ...(shared === undefined ? {} : { sharedRows: shared.rows }),
@@ -466,8 +437,13 @@ async function load(weights: unknown, options: Partial<LoadOptions> | undefined)
 
 function inspectionOf(state: LoadState): Inspection {
   if (!state.ok) return state.inspection
+  const { runner } = state
+  const chosen =
+    runner.chosenThreshold === undefined
+      ? runner.chosen
+      : chooseBackend(state.plan.macsPerToken, runner.chosenTokens ?? 0, runner.chosenThreshold)
   return {
-    ...state.runner.chosen,
+    ...chosen,
     bytes: state.bytes,
     macs: state.plan.macsPerToken,
     inputMax: state.plan.definition.input.max,
@@ -475,38 +451,92 @@ function inspectionOf(state: LoadState): Inspection {
   }
 }
 
-async function logitsOf(state: LoadState, input: ModelInput, previous?: PreviousRun): Promise<RunResult<RawLogits>> {
-  if (!state.ok) return [state.error, undefined]
-  try {
-    const rows = featurize(state.plan.definition.input, input)
-    const { runner } = state
-    const started = ++state.started
-    if (runner.open !== undefined && state.plan.macsPerToken * rows.count >= LOWEST.macs) {
-      await runner.open()
-      // Cleared here, not by `open`, so a run called in between queues behind the ones that waited.
-      runner.open = undefined
+/** Pre-sizes `rowsBuf` for short string inputs so `featurize` takes its single-pass path without over-allocating. */
+const PREALLOC_STRING_MAX = 4096
+
+function featurizeForRun(state: Ready, input: ModelInput): FeatureRows {
+  const { plan } = state
+  const { slots, maxTokens } = plan
+  if (typeof input === 'string') {
+    const upper = Math.min(maxTokens, input.length)
+    if (
+      upper > 0 &&
+      upper <= PREALLOC_STRING_MAX &&
+      (state.rowsBuf === undefined || state.rowsBuf.length < upper * slots)
+    ) {
+      const cur = state.rowsBuf === undefined ? 0 : state.rowsBuf.length / slots
+      state.rowsBuf = new Int32Array(nextCapacity(cur, upper, maxTokens) * slots)
     }
-    // This run's choice stays local; `inspect()` reads the choice of the latest run started.
-    const choice =
-      runner.auto === undefined ? runner.chosen : chooseBackend(state.plan.macsPerToken, rows.count, runner.auto)
-    if (started === state.started) runner.chosen = choice
-    if (runner.gpu !== undefined && choice.backend === 'webgpu') {
-      const [error, logits, noBuffers] = await runner.gpu.run(rows)
-      if (!error) return [undefined, { logits, count: rows.count }]
-      if (runner.auto === undefined || noBuffers === undefined) return [error, undefined]
-      if (started === state.started) runner.chosen = autoCpu('no WebGPU buffers for this length', noBuffers)
-    }
-    const { table } = state
-    const out = runCpu(state.plan, state.weights, rows, undefined, previous)
-    // The caller reads the logits later, so it never gets the previous run's own array.
-    const logits =
-      table === undefined
-        ? out.slice(0, outputLogitCount(state.plan, rows.count, table))
-        : scoreRows(out, table.vectors, table.rows, table.size)
-    return [undefined, { logits, count: rows.count }]
-  } catch (error) {
-    return [toRunError(error), undefined]
   }
+  return featurize(plan.definition.input, input, state.rowsBuf)
+}
+
+/** Runs one CPU pass, growing reusable buffers on demand when `reuseBuffers` is true. */
+function runCpuSync(
+  state: Ready,
+  rows: FeatureRows,
+  reuseBuffers: boolean,
+): { readonly logits: Float32Array; readonly length: number } {
+  const { plan, table } = state
+  const { count } = rows
+  let scratch: ForwardScratch | undefined
+  let previous: PreviousRun | undefined
+  let scoreBuf: Float32Array | undefined
+  if (reuseBuffers) {
+    if (rows.rows !== state.rowsBuf && count > 0) {
+      const cur = state.rowsBuf === undefined ? 0 : state.rowsBuf.length / plan.slots
+      const cap = nextCapacity(cur, count, plan.maxTokens)
+      state.rowsBuf = rows.rows.length >= cap * plan.slots ? rows.rows : new Int32Array(cap * plan.slots)
+    }
+    previous = state.previous
+    const canReuse =
+      previous !== undefined &&
+      previous.outputs !== undefined &&
+      count <= previous.room &&
+      plan.macsPerToken * count >= REUSE_MIN_MACS
+    if (!canReuse) {
+      if (state.cpuScratch === undefined || count > state.cpuScratchCap) {
+        const cap = nextCapacity(state.cpuScratchCap, count, plan.maxTokens)
+        state.cpuScratch = createForwardScratch(plan, cap)
+        state.cpuScratchCap = cap
+      }
+      scratch = state.cpuScratch
+    }
+    if (table !== undefined) scoreBuf = state.scoreBuf ??= new Float32Array(table.rows)
+  }
+  const out = runCpu(plan, state.weights, rows, scratch, previous)
+  const logits = table === undefined ? out : scoreRows(out, table.vectors, table.rows, table.size, scoreBuf)
+  return { logits, length: outputLogitCount(plan, count, table) }
+}
+
+async function runGpuOrOpen(
+  state: Ready,
+  rows: FeatureRows,
+  started: number,
+): Promise<RunResult<Float32Array | undefined>> {
+  const { runner, plan } = state
+  const work = plan.macsPerToken * rows.count
+  if (runner.open !== undefined && work >= LOWEST.macs) {
+    await runner.open()
+    // Cleared here, not by `open`, so a run called in between queues behind the ones that waited.
+    runner.open = undefined
+  }
+  const useGpu =
+    runner.gpu !== undefined &&
+    (runner.auto === undefined ? runner.chosen.backend === 'webgpu' : work >= runner.auto.macs)
+  if (started === state.started && runner.auto !== undefined) {
+    runner.chosenTokens = rows.count
+    runner.chosenThreshold = runner.auto
+  }
+  if (!useGpu) return [undefined, undefined]
+  const [error, logits, noBuffers] = await runner.gpu!.run(rows)
+  if (!error) return [undefined, logits]
+  if (runner.auto === undefined || noBuffers === undefined) return [error, undefined]
+  if (started === state.started) {
+    runner.chosenThreshold = undefined
+    runner.chosen = autoCpu('no WebGPU buffers for this length', noBuffers)
+  }
+  return [undefined, undefined]
 }
 
 function decodeHead(
@@ -530,17 +560,8 @@ function decodeHead(
 
 /** Whether `output` has the shape and the labels of `head`. */
 function matchesHead(output: unknown, head: Head, labelSet: ReadonlySet<string> | undefined): boolean {
-  if (head.kind === 'tag') {
-    if (!Array.isArray(output) || labelSet === undefined) return false
-    for (let i = 0; i < output.length; i++) {
-      const item: unknown = output[i]
-      if (typeof item !== 'string' || !labelSet.has(item)) return false
-    }
-    return true
-  }
-  // The decode has just made every entry, from the string ids `load` checked and the scores `run` found finite, so
-  // reading them all back only costs a pass over the table.
-  if (head.kind === 'retrieve') return Array.isArray(output)
+  // `tagDecode` picks only from `head.labels` and `retrieveDecode` builds entries from the checked ids and finite scores.
+  if (head.kind === 'tag' || head.kind === 'retrieve') return Array.isArray(output)
   if (labelSet !== undefined) return typeof output === 'string' && labelSet.has(output)
   return Array.isArray(output) && output.every((value) => typeof value === 'number')
 }
@@ -609,23 +630,48 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
       let logits: Float32Array
       let count: number
       let logitsLength: number
-      if (state.runner.gpu === undefined && state.runner.open === undefined) {
-        try {
-          const rows = featurize(state.plan.definition.input, input, state.rowsBuf)
+      try {
+        const { runner, plan } = state
+        if (runner.gpu !== undefined && runner.auto === undefined) {
+          const rows = featurize(plan.definition.input, input)
           count = rows.count
-          const out = runCpu(state.plan, state.weights, rows, state.cpuScratch, state.previous)
-          const { table } = state
-          logits = table === undefined ? out : scoreRows(out, table.vectors, table.rows, table.size, state.scoreBuf)
-          logitsLength = outputLogitCount(state.plan, count, table)
-        } catch (caught) {
-          return [toRunError(caught), undefined]
+          state.started++
+          const [error, gpuLogits] = await runner.gpu.run(rows)
+          if (error) return [error, undefined]
+          logits = gpuLogits
+          logitsLength = gpuLogits.length
+        } else {
+          const rows = featurizeForRun(state, input)
+          count = rows.count
+          const started = ++state.started
+          const work = plan.macsPerToken * count
+          const syncCpu =
+            (runner.gpu === undefined && runner.open === undefined) ||
+            (runner.open !== undefined ? work < LOWEST.macs : runner.auto === undefined || work < runner.auto.macs)
+          if (syncCpu) {
+            if (runner.auto !== undefined) {
+              runner.chosenTokens = count
+              runner.chosenThreshold = runner.auto
+            }
+            ;({ logits, length: logitsLength } = runCpuSync(state, rows, true))
+          } else {
+            // Copy before any await so an overlapping CPU run cannot overwrite `state.rowsBuf`.
+            const ownRows: FeatureRows =
+              rows.rows === state.rowsBuf
+                ? { count, slots: rows.slots, rows: rows.rows.slice(0, count * rows.slots) }
+                : rows
+            const [error, gpuLogits] = await runGpuOrOpen(state, ownRows, started)
+            if (error) return [error, undefined]
+            if (gpuLogits !== undefined) {
+              logits = gpuLogits
+              logitsLength = gpuLogits.length
+            } else {
+              ;({ logits, length: logitsLength } = runCpuSync(state, ownRows, !destroyed.has(model)))
+            }
+          }
         }
-      } else {
-        const [error, raw] = await logitsOf(state, input, state.previous)
-        if (error) return [error, undefined]
-        logits = raw.logits
-        count = raw.count
-        logitsLength = logits.length
+      } catch (caught) {
+        return [toRunError(caught), undefined]
       }
       const bad = firstNonFinite(logits, logitsLength)
       if (bad !== -1) {
@@ -650,6 +696,10 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
     async destroy() {
       destroyed.add(model)
       if (!state.ok) return
+      state.rowsBuf = undefined
+      state.cpuScratch = undefined
+      state.cpuScratchCap = 0
+      state.scoreBuf = undefined
       state.previous = undefined
       delete state.sharedRows
       // The runs that wait for the opening started waiting first, so they reach the backend before it is destroyed.
@@ -661,28 +711,18 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
   return model
 }
 
-/**
- * Which backend `auto` would run a model of `options.definition` on, and the rule that chose it, without loading
- * weights or opening a device. Never rejects.
- */
-export async function availability(options: AvailabilityOptions): Promise<Availability> {
-  const settings: Partial<AvailabilityOptions> = options ?? {}
-  try {
-    return await autoAvailability(settings.definition, targetOf(settings))
-  } catch {
-    return autoAvailability(settings.definition, NO_TARGET)
-  }
+// Internal helpers shared with `availability.ts` and `logits.ts`.
+export {
+  autoCpu,
+  autoTarget,
+  describe,
+  destroyed,
+  destroyedError,
+  NO_TARGET,
+  outputLogitCount,
+  runGpuOrOpen,
+  states,
+  targetOf,
+  toRunError,
 }
-
-/**
- * Raw logits of one run on a model from `loadModel`, for the parity harness. Internal: not exported from the package
- * entry. Always the whole forward pass: it neither reads nor changes what `run` keeps of the previous run. Never throws.
- */
-export async function runLogits(model: Model, input: ModelInput): Promise<RunResult<RawLogits>> {
-  const state = states.get(model)
-  if (state === undefined) {
-    return [diagnostic('RUN_FAILED', 'runLogits was given an object that loadModel did not return'), undefined]
-  }
-  if (destroyed.has(model)) return [destroyedError(), undefined]
-  return logitsOf(state, input)
-}
+export type { Target }

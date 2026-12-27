@@ -384,4 +384,48 @@ describe.skipIf(webgpu === undefined)('parity on the WebGPU adapter', () => {
     const perturbed = await compareParity(project, bytes, fixtures, gpu(), scaled(bytes, 1.05))
     expect(codes(perturbed.diagnostics)).toContain('PARITY_TOLERANCE_EXCEEDED')
   }, 60_000)
+
+  it('batches WebGPU submits on 600+ fixtures and matches serial maxDifference bit for bit', async () => {
+    const project = await loadProject(promoted)
+    const bytes = new Uint8Array(await readFile(join(promoted, 'weights/project-tag.bin')))
+    const base = await parityFixtures(project)
+    const fixtures: Fixture[] = Array.from({ length: 610 }, (_, index) => {
+      const source = base[index % base.length]!
+      return { label: `batch-${index}`, input: source.input }
+    })
+
+    let submits = 0
+    const countingEntry: GPU = Reflect.apply(Object, undefined, [
+      {
+        async requestAdapter() {
+          const real = await gpu().gpu.requestAdapter()
+          if (real === null) return null
+          return {
+            info: Reflect.get(real, 'info'),
+            async requestDevice(...args: unknown[]) {
+              const device: GPUDevice = await Reflect.apply(Reflect.get(real, 'requestDevice'), real, args)
+              const originalSubmit = device.queue.submit.bind(device.queue)
+              device.queue.submit = (buffers) => {
+                submits += 1
+                originalSubmit(buffers)
+              }
+              return device
+            },
+          }
+        },
+      },
+    ])
+    const batched = await compareParity(project, bytes, fixtures, { gpu: countingEntry, adapter: gpu().adapter })
+    expect(batched.diagnostics).toEqual([])
+    expect(batched.fixtures).toBe(610)
+    expect(submits).toBeLessThan(100)
+
+    // Compare against running each unique base fixture alone: maxDifference must match bit for bit.
+    let serialMax = 0
+    for (const fixture of base) {
+      const single = await compareParity(project, bytes, [fixture], gpu())
+      if (single.maxDifference > serialMax) serialMax = single.maxDifference
+    }
+    expect(batched.maxDifference).toBe(serialMax)
+  }, 60_000)
 })

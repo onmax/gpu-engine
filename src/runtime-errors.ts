@@ -9,10 +9,11 @@ import {
   GpuEngineError,
   isRunCode,
   loadDiagnostics,
-  runCodes,
+  registerPlanDiagnostics,
   type DiagnosticLocation,
   type DiagnosticText,
   type LoadCode,
+  type PlanCode,
   type RunCode,
 } from './load-errors.ts'
 
@@ -21,12 +22,60 @@ export {
   engineError,
   GpuEngineError,
   isRunCode,
-  runCodes,
   type DiagnosticLocation,
   type DiagnosticText,
   type LoadCode,
+  type PlanCode,
   type RunCode,
 }
+
+/** The codes a load or a run returns (SPEC.md section 9): the weights file codes and every `RUN_*` code. */
+export const runCodes = [
+  'WEIGHTS_FORMAT_INVALID',
+  'WEIGHTS_VERSION_UNSUPPORTED',
+  'WEIGHTS_DEFINITION_MISMATCH',
+  'RUN_BACKEND_UNAVAILABLE',
+  'RUN_GPU_FAILED',
+  'RUN_INPUT_INVALID',
+  'RUN_OUTPUT_NONFINITE',
+  'RUN_FAILED',
+  'RUN_MODEL_DESTROYED',
+  'RUN_TABLE_MISSING',
+] as const satisfies readonly RunCode[]
+
+/** Definition codes thrown by `plan` and `rowLayout`; `loadModel` wraps them into `WEIGHTS_FORMAT_INVALID`. */
+const planDiagnostics = {
+  DEFINE_NET_ORDER: {
+    why: 'Only the first layer may embed tokens.',
+    fix: 'Put one `layers.embed({ size })` first in `net`.',
+  },
+  DEFINE_LAYER_SHAPE: {
+    why: 'Invalid layer size, taps or activation.',
+    fix: 'Use positive integer sizes, an odd `taps` of at least 1 and `relu`, `tanh` or `none`.',
+  },
+  DEFINE_FEATURE_ROW: {
+    why: 'Invalid token limits or feature rows.',
+    fix: 'Give `features.tokens` a positive integer `max`, at least one row, 1 ≤ k ≤ buckets, at most one shape row and unique nonempty flag names.',
+  },
+  DEFINE_HEAD_LABELS: {
+    why: 'Invalid head labels or outputs.',
+    fix: 'Supply two or more distinct `labels` or, for pooled values, only `outputs`.',
+  },
+  DEFINE_QUANT_INVALID: {
+    why: 'Invalid int6 schedule.',
+    fix: 'Use `int6({ qatFrom })` with 0 ≤ qatFrom ≤ 1 or omit `quant` for float32.',
+  },
+  DEFINE_NAME_INVALID: {
+    why: 'The name must be safe for weights paths.',
+    fix: 'Use up to 64 lowercase letters, digits and `-`, starting with a letter.',
+  },
+} as const satisfies Record<PlanCode, DiagnosticText>
+
+export function ensurePlanDiagnostics(): void {
+  registerPlanDiagnostics(planDiagnostics)
+}
+
+ensurePlanDiagnostics()
 
 /** Codes only reported by `defineModel` budget checks, `defineEval` and head gold checks, never by `loadModel`. */
 const evalDiagnostics = {
@@ -82,6 +131,7 @@ const evalDiagnostics = {
 
 export const runtimeDiagnostics: Readonly<Record<LoadCode | EvalCode, DiagnosticText>> = /* @__PURE__ */ Object.assign(
   {},
+  planDiagnostics,
   loadDiagnostics,
   evalDiagnostics,
 )

@@ -14,13 +14,55 @@ for (let code = 0; code < 0x80; code++) {
   else ASCII_CLASS[code] = CLASS_OTHER
 }
 
-/** Calls `onToken(start, end, ascii)` for up to `max` tokens without allocating Token objects or substrings. */
+/** Counts tokens in `text` starting from UTF-16 offset `from` (at a token boundary), without allocating. */
+export function countTokens(text: string, from = 0): number {
+  const length = text.length
+  // -1 represents an active CLASS_OTHER token so `kind !== current` handles consecutive non-joining tokens in one check.
+  let current = NONE
+  let count = 0
+  let i = from
+  while (i < length) {
+    const code = text.charCodeAt(i)
+    let kind: number
+    if (code < 0x80) {
+      kind = ASCII_CLASS[code]!
+      i++
+    } else {
+      // A lone surrogate is its own code point.
+      const point = text.codePointAt(i)!
+      kind = classOf(point)
+      i += point > 0xffff ? 2 : 1
+      if (kind === CLASS_MARK) {
+        if (current === NONE) {
+          count++
+          current = CLASS_LETTER
+        }
+        continue
+      }
+    }
+    if (kind !== current) {
+      if (kind === CLASS_SPACE) {
+        current = NONE
+      } else {
+        count++
+        current = kind === CLASS_OTHER ? -1 : kind
+      }
+    }
+  }
+  return count
+}
+
+/**
+ * Calls `onToken(start, end, ascii)` for up to `max` tokens without allocating Token objects or substrings.
+ * When `countAll` is true, returns the total token count of `text` by counting the remainder after `max`.
+ */
 export function scanTokenSpans(
   text: string,
   max: number,
   onToken: (start: number, end: number, ascii: boolean) => void,
+  countAll = false,
 ): number {
-  if (max <= 0) return 0
+  if (max <= 0) return countAll ? countTokens(text) : 0
   const length = text.length
   let current = NONE
   let start = 0
@@ -45,7 +87,7 @@ export function scanTokenSpans(
     } else {
       if (current !== NONE) {
         onToken(start, i, ascii)
-        if (++count === max) return count
+        if (++count === max) return countAll ? count + countTokens(text, i) : count
       }
       if (kind === CLASS_SPACE) {
         current = NONE

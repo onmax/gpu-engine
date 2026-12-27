@@ -8,7 +8,7 @@ import { headForwardOps } from '../heads/index.ts'
 import { goldRanking } from '../heads/retrieve.gold.ts'
 import { scoreRows } from '../heads/retrieve.ts'
 import { featurize } from '../kit/featurize.ts'
-import { forward } from '../kit/forward.ts'
+import { createForwardScratch, forward } from '../kit/forward.ts'
 import { kindOf, plan as planOf } from '../kit/plan.ts'
 import { encodeTable } from '../runtime/encode-table.ts'
 import { type EncodedTable } from '../runtime/table.ts'
@@ -55,7 +55,7 @@ function evaluationOf(project: Scored): Evaluation {
   return evaluation
 }
 
-function decodeHead(head: Head, logits: Float32Array, count: number, table?: EncodedTable): HeadOutput<Head> {
+export function decodeHead(head: Head, logits: Float32Array, count: number, table?: EncodedTable): HeadOutput<Head> {
   switch (head.kind) {
     case 'tag':
       return headForwardOps.tag.decode(head, logits, count)
@@ -75,7 +75,9 @@ export function scoringTable(project: Scored, modelPlan: ModelPlan, weights: Flo
   if (table === undefined || table.length === 0) {
     throw engineError('RUN_TABLE_MISSING', `a retrieve head is scored against eval.table, and it has no rows`)
   }
-  return encodeTable(modelPlan, weights, table)
+  const encoded = encodeTable(modelPlan, weights, table)
+  Object.freeze(encoded.ids)
+  return encoded
 }
 
 /** The raw head output for one input. A retrieve head needs `table`, from `scoringTable`, and ranks its rows. */
@@ -121,13 +123,26 @@ function scorer(project: Scored, modelPlan: ModelPlan, weights: Float32Array): S
       ? (raw: unknown) => raw
       : (raw: unknown, row: ModelInput) => userDecode(raw, toEvalInput(row))
   const table = scoringTable(project, modelPlan, weights)
+  const { input: inputSpec, head } = modelPlan.definition
+  const rowsBuf = new Int32Array(modelPlan.maxTokens * modelPlan.slots)
+  const scratch = createForwardScratch(modelPlan)
+  const scoreBuf = table === undefined ? undefined : new Float32Array(table.rows)
+  const isRetrieve = head.kind === 'retrieve'
   return {
     evaluation,
     decode,
     input: toEvalInput,
     table,
     gold: (gold) => (table === undefined ? gold : goldRanking(gold, table.ids)),
-    predict: (input) => decode(headOutput(modelPlan, weights, input, table), input),
+    predict: (input) => {
+      const rows = featurize(inputSpec, input, rowsBuf)
+      let logits = forward(modelPlan, weights, rows.rows, rows.count, undefined, undefined, scratch)
+      if (isRetrieve) {
+        if (table === undefined) throw engineError('RUN_TABLE_MISSING', 'a retrieve head needs the encoded table')
+        logits = scoreRows(logits, table.vectors, table.rows, table.size, scoreBuf)
+      }
+      return decode(decodeHead(head, logits, rows.count, table), input)
+    },
   }
 }
 
@@ -138,18 +153,17 @@ function reference(context: Scorer, example: Example): unknown {
 function scoreWith(context: Scorer, set: string, examples: readonly Example[]): ExampleScore[] {
   const { metric, baselines } = context.evaluation
   return examples.map((example, index) => {
-    const expected = reference(context, example)
+    const goldDecoded =
+      example.expect === undefined ? context.decode(context.gold(example.gold), example.input) : undefined
+    const expected = example.expect === undefined ? goldDecoded : example.expect
     const predicted = context.predict(example.input)
     const byBaseline: Record<string, number> = Object.create(null)
     for (const [name, baseline] of Object.entries(baselines)) {
       byBaseline[name] = checked(metric(baseline(context.input(example.input)), expected), name, set, index)
     }
-    const oracle = checked(
-      metric(context.decode(context.gold(example.gold), example.input), expected),
-      'oracle',
-      set,
-      index,
-    )
+    const oracleValue =
+      example.expect === undefined ? goldDecoded : context.decode(context.gold(example.gold), example.input)
+    const oracle = checked(metric(oracleValue, expected), 'oracle', set, index)
     const model = checked(metric(predicted, expected), 'model', set, index)
     return { model, baselines: byBaseline, oracle, predicted, reference: expected }
   })
@@ -204,6 +218,121 @@ export function modelScores(
     scores[set] = mean(each)
   }
   return scores
+}
+
+interface PreparedEvalRow {
+  readonly rows: Int32Array
+  readonly count: number
+}
+
+interface PreparedEvalExample extends PreparedEvalRow {
+  readonly example: Example
+}
+
+/**
+ * A reusable dev scorer for multi-epoch training (`loop`): lazily featurizes table rows and dev examples once,
+ * retains the original examples instead of full gold rankings, and reuses scratch and score buffers across every epoch and seed.
+ */
+export function createModelScorer(
+  project: Scored,
+  modelPlan: ModelPlan,
+  sets: Readonly<Record<string, readonly Example[]>>,
+): (weights: Float32Array) => Record<string, number> {
+  let prepared:
+    | {
+        readonly evaluation: Evaluation
+        readonly decode: (raw: unknown, input: ModelInput) => unknown
+        readonly head: Head
+        readonly scratch: ReturnType<typeof createForwardScratch>
+        readonly tableRows?: readonly PreparedEvalRow[]
+        readonly encodedTable?: EncodedTable
+        readonly scoreBuf?: Float32Array
+        readonly sets: readonly (readonly [string, readonly PreparedEvalExample[]])[]
+      }
+    | undefined
+
+  const init = () => {
+    const evaluation = evaluationOf(project)
+    const { decode: userDecode } = evaluation
+    const toEvalInput = evalInput(modelPlan.definition)
+    const decode =
+      userDecode === undefined
+        ? (raw: unknown) => raw
+        : (raw: unknown, row: ModelInput) => userDecode(raw, toEvalInput(row))
+    const { input: inputSpec, head } = modelPlan.definition
+    const scratch = createForwardScratch(modelPlan)
+    let tableRows: PreparedEvalRow[] | undefined
+    let encodedTable: EncodedTable | undefined
+    let scoreBuf: Float32Array | undefined
+    if (head.kind === 'retrieve') {
+      const { table } = project
+      if (table === undefined || table.length === 0) {
+        throw engineError('RUN_TABLE_MISSING', `a retrieve head is scored against eval.table, and it has no rows`)
+      }
+      const ids = Object.freeze(table.map((row) => row.id))
+      tableRows = table.map((row) => {
+        const featured = featurize(inputSpec, row.text)
+        return { rows: featured.rows, count: featured.count }
+      })
+      const size = modelPlan.outWidth
+      encodedTable = { ids, rows: table.length, size, vectors: new Float32Array(table.length * size) }
+      scoreBuf = new Float32Array(table.length)
+    }
+    const preparedSets = Object.entries(sets).map(([set, examples]): readonly [string, PreparedEvalExample[]] => [
+      set,
+      examples.map((example) => {
+        const featured = featurize(inputSpec, example.input)
+        return { rows: featured.rows, count: featured.count, example }
+      }),
+    ])
+    return {
+      evaluation,
+      decode,
+      head,
+      scratch,
+      ...(tableRows === undefined ? {} : { tableRows }),
+      ...(encodedTable === undefined ? {} : { encodedTable }),
+      ...(scoreBuf === undefined ? {} : { scoreBuf }),
+      sets: preparedSets,
+    }
+  }
+
+  return (weights: Float32Array): Record<string, number> => {
+    prepared ??= init()
+    const { evaluation, decode, head, scratch, tableRows, encodedTable, scoreBuf, sets: preparedSets } = prepared
+    if (tableRows !== undefined && encodedTable !== undefined) {
+      const { size, vectors } = encodedTable
+      for (let r = 0; r < tableRows.length; r++) {
+        const row = tableRows[r]!
+        const out = forward(modelPlan, weights, row.rows, row.count, undefined, undefined, scratch)
+        vectors.set(out.subarray(0, size), r * size)
+      }
+    }
+    const { metric } = evaluation
+    const scores: Record<string, number> = Object.create(null)
+    for (let s = 0; s < preparedSets.length; s++) {
+      const [set, examples] = preparedSets[s]!
+      let sum = 0
+      for (let index = 0; index < examples.length; index++) {
+        const { rows, count, example } = examples[index]!
+        let logits = forward(modelPlan, weights, rows, count, undefined, undefined, scratch)
+        if (encodedTable !== undefined) {
+          logits = scoreRows(logits, encodedTable.vectors, encodedTable.rows, encodedTable.size, scoreBuf)
+        }
+        const predicted = decode(decodeHead(head, logits, count, encodedTable), example.input)
+        const expected =
+          example.expect === undefined
+            ? decode(
+                encodedTable === undefined ? example.gold : goldRanking(example.gold, encodedTable.ids),
+                example.input,
+              )
+            : example.expect
+        sum += checked(metric(predicted, expected), 'model', set, index)
+      }
+      scores[set] = examples.length === 0 ? 0 : sum / examples.length
+    }
+    return scores
+  }
 }
 
 /** The mean of the model's scores over the sets: the dev score. */

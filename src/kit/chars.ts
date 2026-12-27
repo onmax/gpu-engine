@@ -47,11 +47,15 @@ export function classOf(point: number): number {
 
 /** The case of a letter or whether a code point is punctuation, a `DETAIL_*` value. */
 export function detailOf(point: number): number {
-  const kind = classOf(point)
-  const block = blocks[point >> BLOCK_SHIFT]!
+  const index = point >> BLOCK_SHIFT
   const at = point & (BLOCK_SIZE - 1)
-  const known = block[at]! >> DETAIL_SHIFT
-  if (known !== 0) return known
+  const existing = blocks[index]
+  if (existing !== undefined) {
+    const known = existing[at]! >> DETAIL_SHIFT
+    if (known !== 0) return known
+  }
+  const kind = classOf(point)
+  const block = blocks[index]!
   const char = String.fromCodePoint(point)
   let detail = DETAIL_NONE
   // The general categories are disjoint: only a letter has a case, and only the class other holds punctuation.

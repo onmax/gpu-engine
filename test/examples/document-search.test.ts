@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vite-plus/test'
+import { rankRows, scoreRows } from '../../src/heads/retrieve.ts'
+import { retrieveTrain, scoreBackward } from '../../src/heads/retrieve.train.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { decode, dequantize } from '../../src/kit/weights.ts'
 import { encodeTable } from '../../src/runtime/encode-table.ts'
 import { createRandom } from '../../src/kit/rng.ts'
+import { adamStep, createAdam } from '../../src/train/adam.ts'
 import { sharedData } from '../../examples/document-search/shared.ts'
 import { createIndex, frozen, subwords, terms } from '../../examples/document-search/search.ts'
 
@@ -162,5 +165,149 @@ describe('document search experiment', () => {
   it('writes a word out with its trigrams and keeps short words whole', () => {
     expect(subwords('Is login')).toBe('is login \u00f8lo log ogi gin in\u00f8')
     expect(subwords('the')).toBe('the \u00f8th the he\u00f8')
+    expect(subwords('')).toBe('')
+    expect(subwords('a to! be?')).toBe('a to be')
+  })
+
+  it('matches exact edit-distance-1 rules, rejects transpositions and short fuzzy terms, and cleans removed delete buckets', () => {
+    const texts = [
+      'from form abcd book settings',
+      'cat dog the is',
+      'bare dare fare export',
+      'bookkeeper coffee mississippi',
+    ]
+    const index = createIndex(texts, frozen)
+
+    // Pre-build mutations (before deletes map is lazily materialized)
+    index.append('temporary unique word')
+    texts.push('temporary unique word')
+    index.replace(4, 'stable alpha beta')
+    texts[4] = 'stable alpha beta'
+
+    const probeQueries = [
+      '',
+      'zzzzzz',
+      'xx',
+      // Exact short terms work; 1-edit neighbors of short terms must not match.
+      'cat',
+      'bat',
+      'cats',
+      'at',
+      // Substitutions, insertions, deletions, and duplicate-letter edits.
+      'setings',
+      'seettings',
+      'setting',
+      'settinxs',
+      'baok',
+      'boook',
+      'bok',
+      'ware',
+      'exports',
+      'exprt',
+      'bokkeeper',
+      'cofee',
+      // Transpositions are edit distance 2 under near() and must not match.
+      'acbd',
+      'boko',
+      'frmo',
+      'exprot',
+    ]
+    for (const query of probeQueries) {
+      expect(index.search(query)).toEqual(direct(texts, query))
+    }
+    // Specifically verify transposition does not match 'abcd' or 'book'.
+    expect(index.lexical('acbd')).toEqual([])
+    expect(index.lexical('boko')).toEqual([])
+    // Specifically verify short word 1-edit does not match 'cat'.
+    expect(index.lexical('bat')).toEqual([])
+    expect(index.lexical('cats')).toEqual([])
+
+    // Post-build mutations that remove words completely and empty their delete buckets.
+    index.replace(0, 'replacement only')
+    texts[0] = 'replacement only'
+    index.replace(3, 'fresh terms here')
+    texts[3] = 'fresh terms here'
+    index.append('abcd settings bookkeeper')
+    texts.push('abcd settings bookkeeper')
+
+    for (const query of [...probeQueries, 'replacement', 'replacements', 'fresh', 'fres', 'only']) {
+      const actual = index.search(query)
+      expect(actual).toEqual(direct(texts, query))
+      expect(index.lexical(query)).toEqual(actual.lexical)
+      expect(index.neural(query)).toEqual(actual.neural)
+      expect(index.hybrid(query)).toEqual(actual.hybrid)
+    }
+  })
+
+  it('preserves neural radix-sort tie-breaking with -0/+0 scores and hybrid matched/unmatched RRF ties on n >= 64', () => {
+    // 80 docs crosses the radix-sort threshold (64) and creates exact ties (including 0/-0 and RRF 1/22 + 1/22 === 1/11).
+    const texts = Array.from({ length: 80 }, (_, i) => {
+      if (i === 11) return 'signal unique'
+      if (i % 7 === 0) return ''
+      return i % 2 === 0 ? 'export document' : 'open settings'
+    })
+    const index = createIndex(texts, frozen)
+    const size = model.outWidth
+    const tableVectors = new Float32Array(texts.length * size)
+    for (const [i, text] of texts.entries()) tableVectors.set(vectorOf(text), i * size)
+    const names = texts.map((_, i) => String(i))
+
+    // Zero matrix and negated identity matrix exercise +0, -0, negative, and positive float32 scores.
+    const zeroMatrix = new Float32Array(size * size)
+    const negIdentity = Float32Array.from({ length: size * size }, (_, i) => (i % (size + 1) === 0 ? -1 : 0))
+    for (const matrix of [undefined, zeroMatrix, negIdentity]) {
+      for (const query of ['export', 'signal', 'open settings', 'unmatched']) {
+        const raw = vectorOf(query)
+        const projected = matrix ? scoreRows(raw, matrix, size, size) : raw
+        const expected = rankRows(names, scoreRows(projected, tableVectors, texts.length, size)).map((row) =>
+          Number(row.id),
+        )
+        expect(index.neural(query, matrix)).toEqual(expected)
+      }
+    }
+
+    // Verify full search (lexical, neural, hybrid, filled, best) matches direct() on 80 docs.
+    for (const query of ['export', 'signal', 'export settings', 'zzzzzz']) {
+      expect(index.search(query)).toEqual(direct(texts, query))
+    }
+  })
+
+  it('matches reference scoreBackward output in adapt()', () => {
+    const texts = [
+      'export document report',
+      'open settings preferences',
+      'switch color theme',
+      'save local backup',
+      'clear browsing history',
+    ]
+    const index = createIndex(texts, frozen)
+    const examples = [
+      { input: 'download pdf', gold: ['0'] },
+      { input: 'dark mode', gold: ['2', '1'] },
+      { input: 'wipe cache', gold: ['4'] },
+    ]
+    const actual = index.adapt(examples)
+
+    const size = model.outWidth
+    const vectors = new Float32Array(texts.length * size)
+    for (const [i, text] of texts.entries()) vectors.set(vectorOf(text), i * size)
+    const expected = Float32Array.from({ length: size * size }, (_, i) => Number(i % (size + 1) === 0))
+    const optimizer = createAdam(expected.length)
+    const pairs = examples.map(({ input, gold }) => ({
+      query: encodeTable(model, weights, [{ id: 'row', text: input }]).vectors,
+      ids: Int32Array.from(gold.map(Number)),
+    }))
+    let step = 0
+    for (let epoch = 0; epoch < 10; epoch++) {
+      for (const { query, ids } of pairs) {
+        const projected = scoreRows(query, expected, size, size)
+        const scores = scoreRows(projected, vectors, texts.length, size)
+        const { dLogits } = retrieveTrain.loss({ kind: 'retrieve', size }, scores, ids, 1)
+        const { dQuery } = scoreBackward(projected, vectors, texts.length, size, dLogits)
+        const { dTable } = scoreBackward(query, expected, size, size, dQuery)
+        adamStep(optimizer, expected, dTable, ++step, 0.001)
+      }
+    }
+    expect(actual).toEqual(expected)
   })
 })

@@ -2,7 +2,7 @@
 // the promoted weights into one ES module that imports nothing; `dist/index.d.mts` declares its exports with every type
 // they use. SPEC.md section 6 (Build).
 
-import { spawnSync } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { constants, existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { chmod, mkdir, open as openFile, readFile, readlink, realpath, rename, rm, writeFile } from 'node:fs/promises'
@@ -11,7 +11,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { engineError, GpuEngineError } from '../errors.ts'
 import type { CommandContext, Project, TableRow } from '../types.ts'
 import { parseTable } from './dataset.ts'
-import { brotliSize } from './gate.ts'
+import { brotliSizeAsync } from './gate.ts'
 import { readDataBytes } from './io.ts'
 import { moduleImports, tokenize } from './module-imports.ts'
 import type { Token } from './module-imports.ts'
@@ -626,7 +626,7 @@ export interface Bundle {
  * A module of a `"sideEffects": false` package is left out when nothing uses its exports.
  * Throws `BUILD_SOURCE_UNSUPPORTED` or `BUILD_IMPORT_UNRESOLVED`.
  */
-export function bundle(entry: string, root: string): Bundle {
+function assembleBundle(entry: string, root: string): Bundle {
   const bundler = new Bundler(root)
   const order: ParsedModule[] = []
   const targets = new Map<ParsedModule, string[]>()
@@ -763,7 +763,10 @@ export function bundle(entry: string, root: string): Bundle {
   if (exported.includes('default')) tail.push(`export default ${moduleName(entryIndex)}.default;`)
   const lazy = [...used.keys()].some((index) => index >= eager) ? [LAZY_HELPER] : []
   const text = [...lazy, ...chunks, ...tail, ''].join('\n')
-  checkSyntax(text)
+  return { text, packages: [...bundler.packages] }
+}
+
+function checkNoImports(text: string): void {
   const left = moduleImports(text)[0]
   if (left !== undefined) {
     throw engineError(
@@ -771,19 +774,25 @@ export function bundle(entry: string, root: string): Bundle {
       `the bundle still loads \`${left.specifier}\` (a \`require\` call or an import the build cannot read)`,
     )
   }
-  return { text, packages: [...bundler.packages] }
 }
 
 /**
- * Parses the bundle as an ES module with Node, without running it. A module that is valid on its own can fail inside
- * the function the bundle wraps it in: a top-level `await` is the one case, since `await` is reserved in a module.
- * Either is `BUILD_SOURCE_UNSUPPORTED`, naming the module.
+ * Bundles `entry` and everything it imports into the text of one ES module with no imports. Each module is wrapped in
+ * a function, in import order, and its imports become reads of the modules wrapped before it. Comments name each
+ * module relative to `root`, the package folder. A module only a dynamic `import()` reaches runs on its first call.
+ * A module of a `"sideEffects": false` package is left out when nothing uses its exports.
+ * Throws `BUILD_SOURCE_UNSUPPORTED` or `BUILD_IMPORT_UNRESOLVED`.
  */
-function checkSyntax(text: string): void {
-  const result = spawnSync(process.execPath, ['--input-type=module', '--check'], { input: text, encoding: 'utf8' })
-  if (result.status === 0) return
+export function bundle(entry: string, root: string): Bundle {
+  const bundled = assembleBundle(entry, root)
+  checkSyntaxSync(bundled.text)
+  checkNoImports(bundled.text)
+  return bundled
+}
+
+function syntaxError(text: string, detail: string): GpuEngineError {
   // Node prints `[stdin]:<line>`, that line, a `^` under the token it stopped at, and then the error.
-  const lines = (result.stderr || String(result.error)).split('\n')
+  const lines = detail.split('\n')
   const at = lines.findIndex((entry) => /^\[stdin\]:\d+$/u.test(entry))
   const line = Number(lines[at]?.slice('[stdin]:'.length) ?? 0)
   const caret = lines[at + 2]?.indexOf('^') ?? -1
@@ -799,7 +808,38 @@ function checkSyntax(text: string): void {
       ? 'uses top-level `await`, which the bundle cannot keep: each module runs inside a function. Move the `await` ' +
         'into an async function, such as the `load` the package exports'
       : `does not parse once bundled (${problem})`
-  throw engineError('BUILD_SOURCE_UNSUPPORTED', `${file} ${message}`, { file })
+  return engineError('BUILD_SOURCE_UNSUPPORTED', `${file} ${message}`, { file })
+}
+
+/**
+ * Parses the bundle as an ES module with Node, without running it. A module that is valid on its own can fail inside
+ * the function the bundle wraps it in: a top-level `await` is the one case, since `await` is reserved in a module.
+ * Either is `BUILD_SOURCE_UNSUPPORTED`, naming the module.
+ */
+function checkSyntaxSync(text: string): void {
+  const result = spawnSync(process.execPath, ['--input-type=module', '--check'], { input: text, encoding: 'utf8' })
+  if (result.status === 0) return
+  throw syntaxError(text, result.stderr || String(result.error))
+}
+
+function checkSyntaxAsync(text: string): Promise<void> {
+  return new Promise((resolvePromise, reject) => {
+    const child = execFile(
+      process.execPath,
+      ['--input-type=module', '--check'],
+      { encoding: 'utf8' },
+      (error, _stdout, stderr) => {
+        if (error === null) {
+          resolvePromise()
+          return
+        }
+        reject(syntaxError(text, stderr || error.message))
+      },
+    )
+    // Ignore EPIPE if Node exits early on a syntax error before draining stdin.
+    child.stdin?.on('error', () => {})
+    child.stdin?.end(text)
+  })
 }
 
 function readOptional(file: string): string | undefined {
@@ -965,30 +1005,58 @@ async function writeIfChanged(file: string, text: string): Promise<void> {
  * `dist/index.d.mts`, each written in full to a temporary file before either replaces its target.
  */
 export async function build(project: Project): Promise<BuiltFile[]> {
-  const written: BuiltFile[] = []
+  let tableEntry: { readonly path: string; readonly bytes: number; readonly brotli: Promise<number> } | undefined
   const table = await readShippedTable(project)
   if (table !== undefined) {
     const text = renderTable(table.file, table.rows)
     await writeIfChanged(join(project.dir, TABLE_MODULE_FILE), text)
-    written.push({
-      path: TABLE_MODULE_FILE,
-      bytes: Buffer.byteLength(text),
-      brotliBytes: brotliSize(Buffer.from(text)),
-    })
+    const brotli = brotliSizeAsync(Buffer.from(text))
+    brotli.catch(() => {})
+    tableEntry = { path: TABLE_MODULE_FILE, bytes: Buffer.byteLength(text), brotli }
   }
   const entry = join(project.dir, ENTRY_FILE)
-  const bundled = bundle(entry, project.dir)
+  const bundled = assembleBundle(entry, project.dir)
   const moduleText = licenceHeader(bundled.packages) + bundled.text
-  const declarationText = declarations(entry, project.dir)
+  const syntaxCheck = checkSyntaxAsync(bundled.text)
+  const moduleBrotli = brotliSizeAsync(Buffer.from(moduleText))
+  syntaxCheck.catch(() => {})
+  moduleBrotli.catch(() => {})
+
+  let declarationText = ''
+  let declarationError: unknown
+  let hasDeclarationError = false
+  try {
+    declarationText = declarations(entry, project.dir)
+  } catch (error) {
+    declarationError = error
+    hasDeclarationError = true
+  }
+  await syntaxCheck
+  checkNoImports(bundled.text)
+  if (hasDeclarationError) throw declarationError
+
+  const declarationBrotli = brotliSizeAsync(Buffer.from(declarationText))
+  declarationBrotli.catch(() => {})
   const files = [
     [BUILD_MODULE, moduleText],
     [BUILD_DECLARATIONS, declarationText],
   ] as const
   await mkdir(join(project.dir, 'dist'), { recursive: true })
   await replaceFiles(files.map(([path, text]) => [join(project.dir, path), text]))
-  for (const [path, text] of files) {
-    written.push({ path, bytes: Buffer.byteLength(text), brotliBytes: brotliSize(Buffer.from(text)) })
+
+  const written: BuiltFile[] = []
+  const [tableBytes, moduleBytes, declarationBytes] = await Promise.all([
+    tableEntry?.brotli,
+    moduleBrotli,
+    declarationBrotli,
+  ])
+  if (tableEntry !== undefined && tableBytes !== undefined) {
+    written.push({ path: tableEntry.path, bytes: tableEntry.bytes, brotliBytes: tableBytes })
   }
+  written.push(
+    { path: BUILD_MODULE, bytes: Buffer.byteLength(moduleText), brotliBytes: moduleBytes },
+    { path: BUILD_DECLARATIONS, bytes: Buffer.byteLength(declarationText), brotliBytes: declarationBytes },
+  )
   return written
 }
 

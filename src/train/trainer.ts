@@ -7,7 +7,7 @@
 // so a step runs the walk for the input and for each candidate, joined by the score step (`retrieveLoss`).
 
 import { scoreRows } from '../heads/retrieve.ts'
-import { sampleCandidates, scoreBackward } from '../heads/retrieve.train.ts'
+import { retrieveLossOnly, sampleCandidates, scoreBackward } from '../heads/retrieve.train.ts'
 import { headTrainOps } from '../heads/train.ts'
 import { checkTrain } from '../define.ts'
 import { engineError } from '../errors.ts'
@@ -18,6 +18,7 @@ import type { EncodedGold, HeadTrainOp, OpCache, TrainOp } from '../kit/ops.ts'
 import { kindOf, plan } from '../kit/plan.ts'
 import { quantizeInto } from '../kit/quant.ts'
 import { createRandom } from '../kit/rng.ts'
+import { createTouchedRows, setTouchedRows } from '../layers/embed.train.ts'
 import { trainOps } from '../layers/train.ts'
 import type {
   DevScorer,
@@ -121,7 +122,7 @@ export function prepareTable(modelPlan: ModelPlan, table: readonly TableRow[] | 
   }
   const { input } = modelPlan.definition
   return {
-    ids: table.map((row) => row.id),
+    ids: Object.freeze(table.map((row) => row.id)),
     rows: table.map((row) => {
       const { rows, count } = featurize(input, row.text)
       return { rows, n: count }
@@ -183,10 +184,28 @@ export function backwardWalk(
   }
 }
 
+/** Cached forward output and op caches for one candidate table row within a single batch. */
+interface CachedCandidate {
+  readonly vector: Float32Array
+  readonly cache: OpCache[]
+}
+
+let rightScratch = new Int32Array(0)
+
+function rightPositions(count: number): Int32Array {
+  if (rightScratch.length < count) {
+    rightScratch = new Int32Array(count)
+    for (let i = 0; i < count; i++) rightScratch[i] = i
+  }
+  return rightScratch.subarray(0, count)
+}
+
 /**
  * A retrieve head's loss on one example against its candidate rows: the tower on the input and on each candidate,
  * the score step, then the head's `loss` with the gold rows (the first candidates) as right. With `gradients`, the
  * score step's backward pass sends each side its gradient times `scale` and the walk runs once per tower pass.
+ * When `candidateCache` is given (within one batch of fixed weights), reuse up to one query's worth of candidate
+ * activations. Backward still walks every (example, candidate) pair in exact order.
  */
 function retrieveLoss(
   modelPlan: ModelPlan,
@@ -194,6 +213,7 @@ function retrieveLoss(
   example: PreparedExample,
   { table, candidates }: Retrieval,
   gradients?: { readonly grads: Float32Array; readonly scale: number },
+  candidateCache?: Map<number, CachedCandidate>,
 ): number {
   const { head } = modelPlan.definition
   const size = modelPlan.outWidth
@@ -201,25 +221,41 @@ function retrieveLoss(
   const query = forward(modelPlan, weights, example.rows, example.n, caches)
   const rowCaches: OpCache[][] = []
   const vectors = new Float32Array(candidates.length * size)
-  for (const [j, candidate] of candidates.entries()) {
+  for (let j = 0; j < candidates.length; j++) {
+    const candidate = candidates[j]!
     const row = table.rows[candidate]
     if (row === undefined) throw new RangeError(`candidate ${candidate} is not a table row`)
-    const rowCache: OpCache[] | undefined = caches === undefined ? undefined : []
-    vectors.set(forward(modelPlan, weights, row.rows, row.n, rowCache), j * size)
-    if (rowCache !== undefined) rowCaches.push(rowCache)
+    if (caches === undefined) {
+      vectors.set(forward(modelPlan, weights, row.rows, row.n), j * size)
+    } else if (candidateCache !== undefined) {
+      let cached = candidateCache.get(candidate)
+      if (cached === undefined) {
+        const rowCache: OpCache[] = []
+        const vector = forward(modelPlan, weights, row.rows, row.n, rowCache)
+        cached = { vector, cache: rowCache }
+        if (candidateCache.size < candidates.length) candidateCache.set(candidate, cached)
+      }
+      vectors.set(cached.vector, j * size)
+      rowCaches.push(cached.cache)
+    } else {
+      const rowCache: OpCache[] = []
+      vectors.set(forward(modelPlan, weights, row.rows, row.n, rowCache), j * size)
+      rowCaches.push(rowCache)
+    }
   }
   const scores = scoreRows(query, vectors, candidates.length, size)
-  const right = Int32Array.from({ length: example.gold.length }, (_, position) => position)
+  const right = rightPositions(example.gold.length)
   const { loss, dLogits } = headTrainOpFor(head).loss(head, scores, right, example.n)
   if (gradients === undefined || caches === undefined) return loss
   const { grads, scale } = gradients
   const { dQuery, dTable } = scoreBackward(query, vectors, candidates.length, size, scaled(dLogits, scale))
   backwardWalk(modelPlan, weights, caches, dQuery, example.n, grads)
-  for (const [j, candidate] of candidates.entries()) {
+  for (let j = 0; j < candidates.length; j++) {
+    const candidate = candidates[j]!
     const row = table.rows[candidate]
     const rowCache = rowCaches[j]
     if (row === undefined || rowCache === undefined) throw new Error(`candidate ${j} has no forward cache`)
-    backwardWalk(modelPlan, weights, rowCache, dTable.slice(j * size, (j + 1) * size), row.n, grads)
+    backwardWalk(modelPlan, weights, rowCache, dTable.subarray(j * size, (j + 1) * size), row.n, grads)
   }
   return loss
 }
@@ -249,9 +285,12 @@ export function meanLoss(
   const scratch = createForwardScratch(modelPlan)
   const outWidth = modelPlan.outWidth
   let vectors: Float32Array | undefined
+  let scoreBuf: Float32Array | undefined
+  const rowCount = table?.rows.length ?? 0
   if (table !== undefined) {
-    vectors = new Float32Array(table.rows.length * outWidth)
-    for (let r = 0; r < table.rows.length; r++) {
+    vectors = new Float32Array(rowCount * outWidth)
+    scoreBuf = new Float32Array(rowCount)
+    for (let r = 0; r < rowCount; r++) {
       const row = table.rows[r]!
       const encoded = forward(modelPlan, weights, row.rows, row.n, undefined, undefined, scratch)
       vectors.set(encoded.subarray(0, outWidth), r * outWidth)
@@ -260,11 +299,16 @@ export function meanLoss(
   let total = 0
   for (let i = 0; i < examples.length; i++) {
     const example = examples[i]!
-    let logits = forward(modelPlan, weights, example.rows, example.n, undefined, undefined, scratch)
-    if (table !== undefined && vectors !== undefined) {
-      logits = scoreRows(logits, vectors, table.rows.length, outWidth)
+    const logits = forward(modelPlan, weights, example.rows, example.n, undefined, undefined, scratch)
+    if (vectors !== undefined && scoreBuf !== undefined) {
+      const scores = scoreRows(logits, vectors, rowCount, outWidth, scoreBuf)
+      total +=
+        head.kind === 'retrieve'
+          ? retrieveLossOnly(scores, rowCount, example.gold)
+          : headOp.loss(head, scores, example.gold, example.n).loss
+    } else {
+      total += headOp.loss(head, logits, example.gold, example.n).loss
     }
-    total += headOp.loss(head, logits, example.gold, example.n).loss
   }
   return total / examples.length
 }
@@ -326,6 +370,14 @@ async function runSeed(context: RunContext, seed: number, deadline: number): Pro
   const quant = modelPlan.definition.quant
   const qatFrom = quant === undefined ? Number.POSITIVE_INFINITY : Math.round(quant.qatFrom * total)
   const order = examples.map((_, index) => index)
+  const firstOp = modelPlan.ops[0]
+  const embedTable = firstOp?.spec.kind === 'embed' ? firstOp.tensors[0] : undefined
+  const touched = embedTable !== undefined ? createTouchedRows(embedTable.shape[0] ?? 0) : undefined
+  const tableOffset = embedTable?.offset ?? 0
+  const tableEnd = embedTable !== undefined ? tableOffset + embedTable.length : 0
+  const embedSize = firstOp?.outWidth ?? 0
+  const candidateCache = context.table !== undefined ? new Map<number, CachedCandidate>() : undefined
+  let gradsDirty = false
 
   let step = 0
   let epoch = 0
@@ -357,21 +409,50 @@ async function runSeed(context: RunContext, seed: number, deadline: number): Pro
   training: while (epoch < options.epochs) {
     shuffle(order, random)
     for (let from = 0; from < order.length; from += options.batch) {
-      const batch = order.slice(from, from + options.batch)
+      const batchEnd = Math.min(from + options.batch, order.length)
+      const batchSize = batchEnd - from
+      const invBatch = 1 / batchSize
       // Straight-through QAT: forward and backward on the int6 weights, the step applied to the float weights.
       const current = step >= qatFrom ? quantized : master
       if (current === quantized) quantizeInto(modelPlan, master, quantized, live)
-      for (let k = 0; k < live.length; k += 2) grads.fill(0, live[k], live[k + 1])
+      if (gradsDirty) {
+        if (touched !== undefined) {
+          const { list, seen } = touched
+          const touchedCount = touched.count
+          for (let i = 0; i < touchedCount; i++) {
+            const row = list[i]!
+            seen[row] = 0
+            const at = tableOffset + row * embedSize
+            for (let o = 0; o < embedSize; o++) grads[at + o] = 0
+          }
+          touched.count = 0
+          grads.fill(0, tableEnd, modelPlan.size)
+        } else {
+          for (let k = 0; k < live.length; k += 2) grads.fill(0, live[k], live[k + 1])
+        }
+      }
+      gradsDirty = true
+      candidateCache?.clear()
       let loss = 0
-      for (const index of batch) {
-        const example = examples[index]
-        if (example === undefined) continue
+      const previousTouched = touched !== undefined ? setTouchedRows(touched) : undefined
+      try {
         const { table } = context
-        const retrieval =
-          table === undefined
-            ? undefined
-            : { table, candidates: sampleCandidates(example.gold, table.rows.length, options.negatives ?? 0, random) }
-        loss += lossAndGradients(modelPlan, current, example, grads, 1 / batch.length, retrieval)
+        const gradients = { grads, scale: invBatch }
+        for (let b = from; b < batchEnd; b++) {
+          const example = examples[order[b]!]
+          if (example === undefined) continue
+          if (table !== undefined) {
+            const retrieval = {
+              table,
+              candidates: sampleCandidates(example.gold, table.rows.length, options.negatives ?? 0, random),
+            }
+            loss += retrieveLoss(modelPlan, current, example, retrieval, gradients, candidateCache)
+          } else {
+            loss += lossAndGradients(modelPlan, current, example, grads, invBatch)
+          }
+        }
+      } finally {
+        if (touched !== undefined) setTouchedRows(previousTouched)
       }
       if (!Number.isFinite(loss)) divergedAt ??= step
       step++

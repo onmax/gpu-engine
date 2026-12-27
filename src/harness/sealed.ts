@@ -60,20 +60,66 @@ const stringLiteral = /"(?:[^"\\\n]|\\.)*"/uy
  */
 function decodedTexts(text: string): string[] {
   const found = [text]
-  for (let quote = text.indexOf('"'); quote !== -1; quote = text.indexOf('"', quote + 1)) {
-    stringLiteral.lastIndex = quote
-    const literal = stringLiteral.exec(text)?.[0]
-    if (literal === undefined || !literal.includes('\\')) continue
-    let value: unknown
-    try {
-      value = JSON.parse(literal)
-    } catch {
-      // Not a JSON escape (`\x`, say): the raw text is scanned already.
-      continue
+  const firstBackslash = text.indexOf('\\')
+  if (firstBackslash === -1) return found
+  const firstQuote = text.indexOf('"')
+  if (firstQuote === -1) return found
+  let backslash = firstBackslash > firstQuote ? firstBackslash : text.indexOf('\\', firstQuote + 1)
+  let lastQuote = -1
+  let scanBackFloor = firstQuote
+  while (backslash !== -1) {
+    let quote = -1
+    for (let i = backslash - 1; i >= scanBackFloor; i--) {
+      if (text.charCodeAt(i) === 34) {
+        quote = i
+        break
+      }
     }
-    if (typeof value === 'string') found.push(...decodedTexts(value))
+    scanBackFloor = backslash + 1
+    if (quote !== -1 && quote > lastQuote) {
+      lastQuote = quote
+      stringLiteral.lastIndex = quote
+      const literal = stringLiteral.exec(text)?.[0]
+      if (literal !== undefined && literal.includes('\\')) {
+        let value: unknown
+        try {
+          value = JSON.parse(literal)
+        } catch {
+          // Not a JSON escape (`\x`, say): the raw text is scanned already.
+          value = undefined
+        }
+        if (typeof value === 'string') found.push(...decodedTexts(value))
+      }
+    }
+    backslash = text.indexOf('\\', backslash + 1)
   }
   return found
+}
+
+const HASH_BASE = 65_599
+const HASH_BASE_POW7 = (() => {
+  let pow = 1
+  for (let i = 0; i < SCAN_MIN_LENGTH - 1; i++) pow = Math.imul(pow, HASH_BASE)
+  return pow
+})()
+const BITSET_SHIFT = 14
+const BITSET_WORDS = 1 << (32 - BITSET_SHIFT - 5)
+
+interface IndexedInput {
+  readonly id: number
+  readonly text: string
+}
+
+function hashPrefix(text: string): number {
+  let hash = 0
+  for (let i = 0; i < SCAN_MIN_LENGTH; i++) {
+    hash = (Math.imul(hash, HASH_BASE) + text.charCodeAt(i)) | 0
+  }
+  return hash
+}
+
+function bitSlot(hash: number): number {
+  return Math.imul(hash, 0x9e3779b1) >>> BITSET_SHIFT
 }
 
 /**
@@ -83,17 +129,75 @@ function decodedTexts(text: string): string[] {
  * than `SCAN_MIN_LENGTH` are not scanned.
  */
 export function testInputScanner(sets: Readonly<Record<string, readonly Example[]>>): TestInputScan {
-  const inputs = new Set<string>()
+  const unique = new Set<string>()
   for (const examples of Object.values(sets)) {
     for (const example of examples) {
       const text = normalize(inputText(example.input))
-      if (text.length >= SCAN_MIN_LENGTH) inputs.add(text)
+      if (text.length >= SCAN_MIN_LENGTH) unique.add(text)
     }
   }
+  const total = unique.size
+  if (total === 0) return () => 0
+
+  const bitset = new Uint32Array(BITSET_WORDS)
+  const buckets = new Map<number, IndexedInput[]>()
+  let minLength = Number.POSITIVE_INFINITY
+  let id = 0
+  for (const text of unique) {
+    if (text.length < minLength) minLength = text.length
+    const hash = hashPrefix(text)
+    const slot = bitSlot(hash)
+    const word = slot >>> 5
+    bitset[word] = (bitset[word] ?? 0) | (1 << (slot & 31))
+    const entry: IndexedInput = { id, text }
+    const bucket = buckets.get(hash)
+    if (bucket === undefined) buckets.set(hash, [entry])
+    else bucket.push(entry)
+    id++
+  }
+
+  const seen = new Uint32Array(total)
+  let stamp = 0
+
   return (texts) => {
-    const haystacks = texts.flatMap(decodedTexts).map(normalize)
+    if (texts.length === 0) return 0
+    if (stamp === 0xffffffff) {
+      seen.fill(0)
+      stamp = 1
+    } else {
+      stamp++
+    }
+    const mark = stamp
     let found = 0
-    for (const input of inputs) if (haystacks.some((haystack) => haystack.includes(input))) found++
+    for (const raw of texts) {
+      for (const candidate of decodedTexts(raw)) {
+        const haystack = normalize(candidate)
+        if (haystack.length < minLength) continue
+        const limit = haystack.length - minLength
+        let hash = hashPrefix(haystack)
+        for (let pos = 0; pos <= limit; pos++) {
+          const slot = bitSlot(hash)
+          if (((bitset[slot >>> 5] ?? 0) & (1 << (slot & 31))) !== 0) {
+            const bucket = buckets.get(hash)
+            if (bucket !== undefined) {
+              for (const entry of bucket) {
+                if (seen[entry.id] !== mark && haystack.startsWith(entry.text, pos)) {
+                  seen[entry.id] = mark
+                  found++
+                  if (found === total) return found
+                }
+              }
+            }
+          }
+          if (pos < limit) {
+            hash =
+              (Math.imul((hash - Math.imul(haystack.charCodeAt(pos), HASH_BASE_POW7)) | 0, HASH_BASE) +
+                haystack.charCodeAt(pos + SCAN_MIN_LENGTH)) |
+              0
+          }
+        }
+      }
+    }
     return found
   }
 }

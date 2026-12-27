@@ -1,6 +1,13 @@
 import { join } from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
-import { evaluate, meanScore, modelScores, scoreExamples, scoreSets } from '../../src/harness/evaluate.ts'
+import {
+  createModelScorer,
+  evaluate,
+  meanScore,
+  modelScores,
+  scoreExamples,
+  scoreSets,
+} from '../../src/harness/evaluate.ts'
 import { loadProject } from '../../src/harness/project.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { initWeights } from '../../src/train/trainer.ts'
@@ -94,6 +101,9 @@ describe('evaluate', () => {
     const table = evaluate(project, weights, sets)
     expect(scores).toEqual({ main: table.main?.model, other: table.other?.model })
     expect(meanScore(scores)).toBe((5 / 8 + 1) / 2)
+    const reusable = createModelScorer(project, modelPlan, sets)
+    expect(reusable(weights)).toEqual(scores)
+    expect(reusable(weights)).toEqual(scores)
   })
 
   it('names the place, never the example, when the metric returns no number', async () => {
@@ -186,15 +196,18 @@ describe('scoring a retrieve head on several sets', () => {
     const { project, modelPlan, weights } = await retrieveModel()
     const { table, reads } = countedTable()
     const scored = { ...project, table }
+    const reusable = createModelScorer(scored, modelPlan, queries)
     for (const seed of [1, 2]) {
-      const together = Object.fromEntries(scoreSets(scored, modelPlan, weights(seed), queries))
+      const w = weights(seed)
+      const together = Object.fromEntries(scoreSets(scored, modelPlan, w, queries))
       const apart = Object.fromEntries(
-        Object.entries(queries).map(([set, rows]) => [set, scoreExamples(scored, modelPlan, weights(seed), set, rows)]),
+        Object.entries(queries).map(([set, rows]) => [set, scoreExamples(scored, modelPlan, w, set, rows)]),
       )
       expect(together).toEqual(apart)
+      expect(reusable(w)).toEqual(modelScores(scored, modelPlan, w, queries))
     }
-    // Per seed: one encode for the sets together, then one per set apart.
-    expect(reads()).toBe(2 * (1 + 3) * table.length)
+    // Per seed: one encode for the sets together, one per set apart, one for modelScores; reusable reads the table once.
+    expect(reads()).toBe((2 * (1 + 3 + 1) + 1) * table.length)
   })
 
   it('reads no table and needs none when there are no sets', async () => {

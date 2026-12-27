@@ -6,39 +6,39 @@ Every code gpu-engine reports, with why it happens and how to fix it. Generated 
 
 ### DEFINE_NET_ORDER
 
-Why: Only the first layer can embed tokens.
+Why: Only the first layer may embed tokens.
 
 Fix: Put one `layers.embed({ size })` first in `net`.
 
 ### DEFINE_LAYER_SHAPE
 
-Why: Invalid size, taps or activation.
+Why: Invalid layer size, taps or activation.
 
 Fix: Use positive integer sizes, an odd `taps` of at least 1 and `relu`, `tanh` or `none`.
 
 ### DEFINE_FEATURE_ROW
 
-Why: Invalid token features.
+Why: Invalid token limits or feature rows.
 
-Fix: Give `features.tokens` positive integer `max` and `buckets`, 1 to `buckets` for `k` and nonempty rows with distinct flag names and at most one shape.
+Fix: Give `features.tokens` a positive integer `max`, at least one row, 1 ≤ k ≤ buckets, at most one shape row and unique nonempty flag names.
 
 ### DEFINE_HEAD_LABELS
 
 Why: Invalid head labels or outputs.
 
-Fix: Use two or more distinct `labels` or, for pooled values, only `outputs`.
+Fix: Supply two or more distinct `labels` or, for pooled values, only `outputs`.
 
 ### DEFINE_QUANT_INVALID
 
-Why: Invalid quantization.
+Why: Invalid int6 schedule.
 
-Fix: Use `int6({ qatFrom })` with `qatFrom` from 0 to 1 or omit `quant`.
+Fix: Use `int6({ qatFrom })` with 0 ≤ qatFrom ≤ 1 or omit `quant` for float32.
 
 ### DEFINE_NAME_INVALID
 
-Why: Invalid weights file name.
+Why: The name must be safe for weights paths.
 
-Fix: Use 1 to 64 lowercase letters, digits and `-`, starting with a letter.
+Fix: Use up to 64 lowercase letters, digits and `-`, starting with a letter.
 
 ### DEFINE_BUDGET_EXCEEDED
 
@@ -104,65 +104,65 @@ Fix: Import the model file's default export in the eval file and write `export d
 
 ### WEIGHTS_FORMAT_INVALID
 
-Why: Invalid weights file.
+Why: Invalid weights header, length or tensor record.
 
-Fix: Load `weights/<name>.bin` from `gpu-engine promote`.
+Fix: Load `weights/<name>.bin` from `gpu-engine promote` or check SPEC.md section 5.
 
 ### WEIGHTS_VERSION_UNSUPPORTED
 
 Why: Unsupported weights version.
 
-Fix: Upgrade gpu-engine or export compatible weights.
+Fix: Upgrade gpu-engine or export a supported version.
 
 ### WEIGHTS_DEFINITION_MISMATCH
 
-Why: Weights and definition disagree.
+Why: The definition hash or tensor shapes disagree.
 
-Fix: Load matching weights or retrain with `gpu-engine loop`.
+Fix: Load matching weights. Model changes are expected while tuning. Run `gpu-engine loop` and promote once when done.
 
 ## Runtime, returned by `run`
 
 ### RUN_BACKEND_UNAVAILABLE
 
-Why: WebGPU unavailable.
+Why: No WebGPU adapter is available.
 
-Fix: Use `cpu` or `auto`, or pass `gpu`.
+Fix: Use `auto` or `cpu`, or supply `gpu` from the Node `webgpu` package.
 
 ### RUN_GPU_FAILED
 
-Why: GPU lost or validation failed.
+Why: GPU device loss or validation failure.
 
-Fix: Retry on CPU and check `gpu-engine parity`.
+Fix: Retry on CPU and check WGSL with `gpu-engine parity`.
 
 ### RUN_INPUT_INVALID
 
-Why: Invalid input or limit.
+Why: Invalid input, flags or retrieval limit.
 
 Fix: Pass text or `{ text, flags }` with one boolean per token per flag. Only retrieve accepts a positive integer `limit`.
 
 ### RUN_OUTPUT_NONFINITE
 
-Why: Nonfinite logit or score.
+Why: A logit or score overflowed or became NaN.
 
-Fix: Check `gpu-engine parity` and lower `train.learningRate` if weights overflow.
+Fix: Check `gpu-engine parity` and retrain with a lower `train.learningRate`.
 
 ### RUN_FAILED
 
-Why: Model execution failed.
+Why: Unexpected inference failure.
 
-Fix: Run `gpu-engine inspect "<text>"` on the same input.
+Fix: Run `gpu-engine inspect "<text>"` and report the failure with the weights.
 
 ### RUN_MODEL_DESTROYED
 
-Why: Model destroyed.
+Why: `destroy()` released the model.
 
-Fix: Reload with `loadModel`.
+Fix: Reload with `loadModel` before running again.
 
 ### RUN_TABLE_MISSING
 
-Why: Missing retrieve table.
+Why: Retrieval needs a table.
 
-Fix: Pass `table` with `{ id, text }` rows to `loadModel`.
+Fix: Pass `table` rows with `{ id, text }` to `loadModel`.
 
 ## Loading a model package
 

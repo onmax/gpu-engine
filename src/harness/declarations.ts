@@ -441,6 +441,29 @@ class Printer {
 }
 
 /**
+ * Pre-emit diagnostics for the package's own files only, avoiding semantic and declaration checks on default libraries
+ * and installed packages (`node_modules`) that would be discarded immediately.
+ */
+function ownDiagnostics(ts: Ts, program: TypeScript.Program, dir: string): readonly TypeScript.Diagnostic[] {
+  const options = program.getCompilerOptions()
+  const emitDeclarations = options.declaration === true || options.composite === true
+  const ownFiles = program.getSourceFiles().filter((source) => isOwnFile(dir, source.fileName))
+  const diagnostics: TypeScript.Diagnostic[] = [
+    ...program.getConfigFileParsingDiagnostics(),
+    ...program.getOptionsDiagnostics(),
+    ...program.getGlobalDiagnostics(),
+  ]
+  for (const source of ownFiles) {
+    diagnostics.push(...program.getSyntacticDiagnostics(source))
+    diagnostics.push(...program.getSemanticDiagnostics(source))
+    if (emitDeclarations) diagnostics.push(...program.getDeclarationDiagnostics(source))
+  }
+  return ts.sortAndDeduplicateDiagnostics(
+    diagnostics.filter((diagnostic) => diagnostic.file === undefined || isOwnFile(dir, diagnostic.file.fileName)),
+  )
+}
+
+/**
  * The declarations of `entry` as one file that imports nothing. Throws `BUILD_TYPES_FAILED` without TypeScript, on a
  * type error in the package's own files, or for a class, an enum or a namespace, and `BUILD_SOURCE_UNSUPPORTED` when
  * the file it wrote does not typecheck.
@@ -449,9 +472,7 @@ export function declarations(entry: string, dir: string): string {
   const ts = loadTypeScript(dir)
   if (ts === undefined) failed('no `typescript` is installed in the package or next to gpu-engine')
   const program = ts.createProgram([entry], compilerOptions(ts, dir))
-  const problems = ts
-    .getPreEmitDiagnostics(program)
-    .filter((diagnostic) => diagnostic.file === undefined || isOwnFile(dir, diagnostic.file.fileName))
+  const problems = ownDiagnostics(ts, program, dir)
   const [first] = problems
   if (first !== undefined) {
     failed(`${problems.length} type error(s) in the package; the first: ${describe(ts, dir, first)}`)
@@ -459,11 +480,15 @@ export function declarations(entry: string, dir: string): string {
   const file = program.getSourceFile(entry)
   if (file === undefined) failed(`TypeScript did not load ${entry}`)
   const text = new Printer(ts, program, file).render(relative(dir, entry).split(sep).join('/'))
-  checkDeclarations(ts, dir, text)
+  checkDeclarations(ts, dir, text, program)
   return text
 }
 
-/** How an app checks the declarations: `strict`, `skipLibCheck: false`, and no types but the standard library's. */
+/**
+ * How an app checks the declarations: `strict`, `skipLibCheck: false`, and no types but the standard library's.
+ * `skipDefaultLibCheck: true` avoids re-checking TypeScript's own built-in `lib.*.d.ts` files while still checking
+ * `dist/index.d.mts` itself under `skipLibCheck: false`.
+ */
 const APP_OPTIONS = {
   target: 'es2023',
   lib: ['es2023', 'dom'],
@@ -471,6 +496,7 @@ const APP_OPTIONS = {
   moduleResolution: 'nodenext',
   strict: true,
   exactOptionalPropertyTypes: true,
+  skipDefaultLibCheck: true,
   skipLibCheck: false,
   noEmit: true,
   types: [],
@@ -481,14 +507,24 @@ const APP_OPTIONS = {
  * not declare, such as `typeof` a value the package does not export, is `BUILD_SOURCE_UNSUPPORTED`: the file must
  * always typecheck, so a form it cannot declare stops the build.
  */
-function checkDeclarations(ts: Ts, dir: string, text: string): void {
+export function checkDeclarations(ts: Ts, dir: string, text: string, sourceProgram?: TypeScript.Program): void {
   const name = join(dir, 'dist', 'index.d.mts')
   const { options } = ts.convertCompilerOptionsFromJson(APP_OPTIONS, dir)
   const base = ts.createCompilerHost(options)
+  const libs = new Map<string, TypeScript.SourceFile>()
+  if (sourceProgram !== undefined) {
+    for (const source of sourceProgram.getSourceFiles()) {
+      if (sourceProgram.isSourceFileDefaultLibrary(source)) {
+        libs.set(base.getCanonicalFileName(source.fileName), source)
+      }
+    }
+  }
   const host: TypeScript.CompilerHost = {
     ...base,
     getSourceFile: (file, language, ...rest) =>
-      file === name ? ts.createSourceFile(file, text, language) : base.getSourceFile(file, language, ...rest),
+      file === name
+        ? ts.createSourceFile(file, text, language)
+        : (libs.get(base.getCanonicalFileName(file)) ?? base.getSourceFile(file, language, ...rest)),
     fileExists: (file) => file === name || base.fileExists(file),
     readFile: (file) => (file === name ? text : base.readFile(file)),
   }

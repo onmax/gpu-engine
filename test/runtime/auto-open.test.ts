@@ -212,4 +212,50 @@ describe('auto opens WebGPU at the first run that needs it', () => {
     expect(await model.run(textOf(software))).toEqual(tags('b', software))
     expect(model.inspect().backend).toBe('webgpu')
   })
+
+  it('does not corrupt feature rows of a waiting long run when short CPU runs overlap', async () => {
+    const { model } = await autoModel()
+    const seen: Int32Array[] = []
+    const backend = {
+      adapter: 'apple metal-3',
+      run: vi.fn((rows: FeatureRows): Promise<RunResult<Float32Array>> => {
+        seen.push(rows.rows.slice(0, rows.count * rows.slots))
+        return Promise.resolve([undefined, Float32Array.from({ length: rows.count * 2 }, (_, index) => index % 2)])
+      }),
+      destroy: vi.fn(() => Promise.resolve()),
+    }
+    const letters = 'abcdefghijklmnopqrstuvwxyz'
+    const wordAt = (i: number) => `${letters[Math.floor(i / 26) % 26]}${letters[i % 26]}`
+    const longText = Array.from({ length: from }, (_, i) => `alpha${wordAt(i)}`).join(' ')
+    const waiting = model.run(longText)
+    await settled()
+    // Interleave several short CPU runs with distinct words that write to the reusable rows buffer.
+    const cpu = await loadModel(bytes, { backend: 'cpu' })
+    for (const short of ['beta gamma delta', 'zeta eta theta iota', 'omega']) {
+      expect(await model.run(short)).toEqual(await cpu.run(short))
+    }
+    settle([undefined, { backend, where: 'apple metal-3' }])
+    expect(await waiting).toEqual(tags('b', from))
+    expect(seen).toHaveLength(1)
+    // Verify the GPU received the exact feature rows of `longText`, untouched by the short runs.
+    const { featurize } = await import('../../src/kit/featurize.ts')
+    const expected = featurize(wideModel.input, longText)
+    expect(seen[0]).toEqual(expected.rows.slice(0, expected.count * expected.slots))
+    await model.destroy()
+    await cpu.destroy()
+  })
+
+  it('keeps distinct feature rows when a waiting long run falls back to CPU after overlapping short runs', async () => {
+    const { model } = await autoModel()
+    const longText = Array.from({ length: from }, (_, i) => `longword${i}`).join(' ')
+    const waiting = model.run(longText)
+    await settled()
+    const cpu = await loadModel(bytes, { backend: 'cpu' })
+    expect(await model.run('short one two three')).toEqual(await cpu.run('short one two three'))
+    settle([diagnostic('RUN_GPU_FAILED', 'refused'), undefined])
+    const expectedLong = await (await loadModel(bytes, { backend: 'cpu' })).run(longText)
+    expect(await waiting).toEqual(expectedLong)
+    await model.destroy()
+    await cpu.destroy()
+  })
 })

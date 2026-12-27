@@ -2,7 +2,8 @@
 
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { brotliCompressSync, constants } from 'node:zlib'
+import { promisify } from 'node:util'
+import { brotliCompress, brotliCompressSync, constants } from 'node:zlib'
 import * as v from 'valibot'
 import { engineError } from '../errors.ts'
 import type { Budgets, GateFile, GateLine, Project, ScoreTable } from '../types.ts'
@@ -36,9 +37,17 @@ export interface GateInput {
   readonly data: { readonly files: number; readonly changed: readonly string[] }
 }
 
+const brotliCompressAsync = promisify(brotliCompress)
+const BROTLI_OPTIONS = { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }
+
 /** Brotli bytes at quality 11, the size every budget and report uses. */
 export function brotliSize(bytes: Uint8Array): number {
-  return brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }).length
+  return brotliCompressSync(bytes, BROTLI_OPTIONS).length
+}
+
+/** Asynchronous {@link brotliSize}, running on libuv's threadpool so multiple files compress in parallel. */
+export async function brotliSizeAsync(bytes: Uint8Array): Promise<number> {
+  return (await brotliCompressAsync(bytes, BROTLI_OPTIONS)).length
 }
 
 const score = (value: number) => value.toFixed(3)

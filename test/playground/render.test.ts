@@ -192,6 +192,76 @@ describe('render, retrieve head', () => {
     const result = await render({ ...files, [MANIFEST]: JSON.stringify(manifest) })
     expect(result.issues).toEqual([{ file: MANIFEST, message: expect.stringMatching(/^RUN_TABLE_MISSING:/) }])
   })
+
+  it('reuses the cached model across repeated renders without leaking issues or stale state', async () => {
+    const files = filesOf('command-search')
+    const longLine = await render({ ...files, 'input.txt': 'word '.repeat(13) })
+    expect(longLine.issues).toHaveLength(1)
+
+    const cleanA = await render({ ...files, 'input.txt': 'search for a word' })
+    expect(cleanA.issues).toBeUndefined()
+    expect(cleanA.html).toMatch(/<ol data-ranking><li><code>find-text<\/code>/)
+
+    const cleanB = await render({ ...files, 'input.txt': 'search for a word' })
+    expect(cleanB).toEqual(cleanA)
+  })
+
+  it('invalidates the cache when weights are mutated in place', async () => {
+    const files = filesOf('command-search')
+    const weights = files['weights.bin']
+    if (!(weights instanceof Uint8Array)) throw new Error('weights.bin is not bytes')
+    const first = await render({ ...files, 'weights.bin': weights, 'input.txt': 'search for a word' })
+    expect(first.issues).toBeUndefined()
+
+    // Mutate the same Uint8Array instance in place so reference equality would have returned the stale model.
+    weights[0] = (weights[0]! ^ 0xff) & 0xff
+    const mutated = await render({ ...files, 'weights.bin': weights, 'input.txt': 'search for a word' })
+    expect(mutated.issues?.[0]).toMatchObject({ file: 'weights.bin', message: expect.stringMatching(/^WEIGHTS_/) })
+  })
+
+  it('invalidates the cache when the table changes and renders only the top three matches', async () => {
+    const files = filesOf('command-search')
+    const first = await render({ ...files, 'input.txt': 'search for a word' })
+    expect(first.issues).toBeUndefined()
+    expect(first.html).toContain('<code>find-text</code>')
+
+    const updatedTable = [
+      ...String(files['table.jsonl'])
+        .trim()
+        .split('\n')
+        .map((line) =>
+          line.includes('"find-text"') ? JSON.stringify({ id: 'find-text', text: 'updated search label' }) : line,
+        ),
+      ...Array.from({ length: 80 }, (_, index) =>
+        JSON.stringify({ id: `extra-${index}`, text: `extra command ${index}` }),
+      ),
+    ].join('\n')
+    const second = await render({
+      ...files,
+      'table.jsonl': `${updatedTable}\n`,
+      'input.txt': 'search for a word',
+    })
+    expect(second.issues).toBeUndefined()
+    expect(second.html).toContain('updated search label')
+    expect(second.html.match(/<li>/g)).toHaveLength(3)
+  })
+
+  it('keeps reporting broken table lines on repeated cached renders', async () => {
+    const files = filesOf('command-search')
+    const table = `${String(files['table.jsonl'])}{"id": "broken"\n`
+    const first = await render({ ...files, 'table.jsonl': table, 'input.txt': 'search for a word' })
+    const second = await render({ ...files, 'table.jsonl': table, 'input.txt': 'make the font bigger' })
+    const expectedIssue = [
+      {
+        file: 'table.jsonl',
+        line: 17,
+        message: 'This line is not valid JSON. Write one { "id", "text" } object per line.',
+      },
+    ]
+    expect(first.issues).toEqual(expectedIssue)
+    expect(second.issues).toEqual(expectedIssue)
+    expect(second.html).toMatch(/<ol data-ranking><li><code>zoom-in<\/code>/)
+  })
 })
 
 describe('render, pooled head', () => {
