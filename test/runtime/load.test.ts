@@ -7,7 +7,7 @@ import { availability, loadModel } from '../../src/index.ts'
 import { featurize } from '../../src/kit/featurize.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { decode, dequantize, encode, toWeightsFile } from '../../src/kit/weights.ts'
-import { runLogits } from '../../src/runtime/load.ts'
+import { runLogits } from '../../src/runtime/logits.ts'
 import { AUTO_WEBGPU_HARDWARE_MIN_MACS, AUTO_WEBGPU_MIN_MACS } from '../../src/runtime/auto.ts'
 import { seededWeights, tagModel, wideModel } from './model.ts'
 

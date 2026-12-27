@@ -1,7 +1,7 @@
 // Row vectors shared between live retrieve models with the same definition and weights (SPEC.md section 9, Rows shared
 // between models). Holds only weak references, so a table lives as long as a model that uses it. Browser-safe.
 
-import { definitionJson } from '../kit/plan.ts'
+import { definitionJson } from '../kit/plan-core.ts'
 import type { ModelPlan, TableRow } from '../types.ts'
 import { driveJob, encodeRows, type EncodedTable, type SlicedJob } from './table.ts'
 

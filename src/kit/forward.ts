@@ -3,7 +3,7 @@
 
 import { poolLinear, tagForward } from '../heads/cpu.ts'
 import { biScanForward, convForward, denseForward, embedForward } from '../layers/cpu.ts'
-import { kindOf } from './plan.ts'
+import { kindOf } from './plan-core.ts'
 import type { ForwardOp, ForwardRegistry, HeadForwardRegistry, OpCache, OpInput, TokenSpan } from './ops.ts'
 import type { BiScanLayer, ConvLayer, DenseLayer, EmbedLayer, ModelPlan, OpPlan, OpSpec, TagHead } from '../types.ts'
 

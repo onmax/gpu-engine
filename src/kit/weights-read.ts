@@ -3,7 +3,7 @@
 // and nothing here imports `quant.ts`.
 
 import { engineError, GpuEngineError } from '../load-errors.ts'
-import { definitionJson, plan, planTensors } from './plan.ts'
+import { definitionJson, plan, planTensors } from './plan-core.ts'
 import type { CanonicalDefinition, ModelPlan } from '../types.ts'
 
 /**

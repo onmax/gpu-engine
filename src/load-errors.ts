@@ -10,30 +10,6 @@ export interface DiagnosticText {
 }
 
 export const loadDiagnostics = {
-  DEFINE_NET_ORDER: {
-    why: 'Only the first layer may embed tokens.',
-    fix: 'Put one `layers.embed({ size })` first in `net`.',
-  },
-  DEFINE_LAYER_SHAPE: {
-    why: 'Invalid layer size, taps or activation.',
-    fix: 'Use positive integer sizes, an odd `taps` of at least 1 and `relu`, `tanh` or `none`.',
-  },
-  DEFINE_FEATURE_ROW: {
-    why: 'Invalid token limits or feature rows.',
-    fix: 'Give `features.tokens` a positive integer `max`, at least one row, 1 ≤ k ≤ buckets, at most one shape row and unique nonempty flag names.',
-  },
-  DEFINE_HEAD_LABELS: {
-    why: 'Invalid head labels or outputs.',
-    fix: 'Supply two or more distinct `labels` or, for pooled values, only `outputs`.',
-  },
-  DEFINE_QUANT_INVALID: {
-    why: 'Invalid int6 schedule.',
-    fix: 'Use `int6({ qatFrom })` with 0 ≤ qatFrom ≤ 1 or omit `quant` for float32.',
-  },
-  DEFINE_NAME_INVALID: {
-    why: 'The name must be safe for weights paths.',
-    fix: 'Use up to 64 lowercase letters, digits and `-`, starting with a letter.',
-  },
   WEIGHTS_FORMAT_INVALID: {
     why: 'Invalid weights header, length or tensor record.',
     fix: 'Load `weights/<name>.bin` from `gpu-engine promote` or check SPEC.md section 5.',
@@ -76,28 +52,30 @@ export const loadDiagnostics = {
   },
 } as const satisfies Record<string, DiagnosticText>
 
-/** A code reachable from `loadModel` and `run`. */
-export type LoadCode = keyof typeof loadDiagnostics
+/** Definition codes thrown by `plan` and `rowLayout`. Their why/fix prose lives in `src/runtime-errors.ts`. */
+export type PlanCode =
+  | 'DEFINE_NET_ORDER'
+  | 'DEFINE_LAYER_SHAPE'
+  | 'DEFINE_FEATURE_ROW'
+  | 'DEFINE_HEAD_LABELS'
+  | 'DEFINE_QUANT_INVALID'
+  | 'DEFINE_NAME_INVALID'
 
-/** The codes a load or a run returns (SPEC.md section 9): the weights file codes and every `RUN_*` code. */
-export const runCodes = [
-  'WEIGHTS_FORMAT_INVALID',
-  'WEIGHTS_VERSION_UNSUPPORTED',
-  'WEIGHTS_DEFINITION_MISMATCH',
-  'RUN_BACKEND_UNAVAILABLE',
-  'RUN_GPU_FAILED',
-  'RUN_INPUT_INVALID',
-  'RUN_OUTPUT_NONFINITE',
-  'RUN_FAILED',
-  'RUN_MODEL_DESTROYED',
-  'RUN_TABLE_MISSING',
-] as const satisfies readonly LoadCode[]
+/** A code `loadModel` and `run` return (SPEC.md section 9): the weights file codes and every `RUN_*` code. */
+export type RunCode = keyof typeof loadDiagnostics
 
-/** A code `loadModel` and `run` return. */
-export type RunCode = (typeof runCodes)[number]
+/** A code reachable from `loadModel`, `run`, `plan` and `rowLayout`. */
+export type LoadCode = RunCode | PlanCode
 
 export function isRunCode(code: string): code is RunCode {
-  return runCodes.some((run) => run === code)
+  return Object.hasOwn(loadDiagnostics, code)
+}
+
+let planDiagnostics: Readonly<Record<PlanCode, DiagnosticText>> | undefined
+
+/** Registers the why/fix prose for `PlanCode` entries when `src/runtime-errors.ts` loads. */
+export function registerPlanDiagnostics(entries: Readonly<Record<PlanCode, DiagnosticText>>): void {
+  planDiagnostics = entries
 }
 
 /** Where a diagnostic points, when it points at a file. */
@@ -113,8 +91,8 @@ export function diagnostic<C extends LoadCode>(
   location: DiagnosticLocation = {},
 ): Diagnostic & { readonly code: C } {
   const registered: LoadCode = code
-  const { why, fix } = loadDiagnostics[registered]
-  return { code, message, why, fix, ...location }
+  const text = isRunCode(registered) ? loadDiagnostics[registered] : planDiagnostics?.[registered]
+  return { code, message, why: text?.why ?? '', fix: text?.fix ?? '', ...location }
 }
 
 /** Thrown at define time and by harness commands. Run-time code returns `[error, data]` instead. */

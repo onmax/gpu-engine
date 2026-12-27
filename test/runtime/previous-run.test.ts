@@ -6,7 +6,7 @@ import { plan } from '../../src/kit/plan.ts'
 import { createRandom } from '../../src/kit/rng.ts'
 import { encode, toWeightsFile } from '../../src/kit/weights.ts'
 import { createPreviousRun, REUSE_MAX_BYTES, REUSE_MIN_MACS, runCpu, type PreviousRun } from '../../src/runtime/cpu.ts'
-import { runLogits } from '../../src/runtime/load.ts'
+import { runLogits } from '../../src/runtime/logits.ts'
 import type { Head, Layer, ModelDefinition, ModelInput, ModelPlan, TensorSpec } from '../../src/types.ts'
 import { seededWeights } from './model.ts'
 

@@ -12,7 +12,8 @@ import { featurize } from '../kit/featurize.ts'
 import { createForwardScratch, forward } from '../kit/forward.ts'
 import { plan as planOf } from '../kit/plan.ts'
 import { decode, dequantize } from '../kit/weights.ts'
-import { loadModel, runLogits, type RawLogits } from '../runtime/load.ts'
+import { loadModel } from '../runtime/load.ts'
+import { runLogits, type RawLogits } from '../runtime/logits.ts'
 import { adapterName, softwareAdapter } from '../runtime/adapter.ts'
 import type {
   CommandContext,

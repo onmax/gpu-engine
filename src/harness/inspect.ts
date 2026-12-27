@@ -8,7 +8,8 @@ import { featurize, rowLayout } from '../kit/featurize.ts'
 import { definitionHash } from '../kit/plan.ts'
 import { tokenize } from '../kit/tokenize.ts'
 import { decode as decodeWeights } from '../kit/weights.ts'
-import { loadModel, runLogits } from '../runtime/load.ts'
+import { loadModel } from '../runtime/load.ts'
+import { runLogits } from '../runtime/logits.ts'
 import type {
   CommandContext,
   FeatureBlock,

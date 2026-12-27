@@ -11,7 +11,8 @@ import { plan } from '../../src/kit/plan.ts'
 import { createProgram, type Program, type ProgramOptions } from '../../src/runtime/program.ts'
 import type { EncodedTable } from '../../src/runtime/table.ts'
 import { openWebGpuTarget } from '../../src/runtime/webgpu.ts'
-import { loadModel, runLogits } from '../../src/runtime/load.ts'
+import { loadModel } from '../../src/runtime/load.ts'
+import { runLogits } from '../../src/runtime/logits.ts'
 import { seededWeights, wideModel } from './model.ts'
 
 interface FakeBuffer {
