@@ -2,67 +2,14 @@
 // WebGPU shaders from CPU-only initial bundles. The head modules (`tag.ts`, `pooled.ts`, `retrieve.ts`) re-export
 // these alongside their WGSL templates.
 
+import { denseForward, matmulBias, outputFor } from '../layers/cpu.ts'
 import { engineError } from '../load-errors.ts'
 import type { HeadForwardOp, OpCache, OpInput } from '../kit/ops.ts'
 import type { OpPlan, PooledClassHead, PooledValuesHead, RetrieveHead, RetrieveMatch, TagHead } from '../types.ts'
 
 export type PooledHead = PooledClassHead | PooledValuesHead
 
-export const tagForward: HeadForwardOp<TagHead>['forward'] = (
-  op,
-  w,
-  x,
-  n,
-  cache,
-  out,
-  changed = { from: 0, to: n },
-) => {
-  const { inWidth, outWidth } = op
-  const weightTensor = op.tensors[0]
-  const biasTensor = op.tensors[1]
-  if (!weightTensor || !biasTensor) throw new Error(`tag op ${op.index} has ${op.tensors.length} tensors, expected 2`)
-  const weight = weightTensor.offset
-  const bias = biasTensor.offset
-  const needed = n * outWidth
-  const logits = cache === undefined && out !== undefined && out.length >= needed ? out : new Float32Array(needed)
-  const outLimit = outWidth - 3
-  const stride2 = inWidth * 2
-  const stride3 = inWidth * 3
-  for (let t = changed.from; t < changed.to; t++) {
-    const xRow = t * inWidth
-    const lRow = t * outWidth
-    let l = 0
-    for (; l < outLimit; l += 4) {
-      const wRow0 = weight + l * inWidth
-      const wRow1 = wRow0 + inWidth
-      const wRow2 = wRow0 + stride2
-      const wRow3 = wRow0 + stride3
-      let z0 = w[bias + l]!
-      let z1 = w[bias + l + 1]!
-      let z2 = w[bias + l + 2]!
-      let z3 = w[bias + l + 3]!
-      for (let i = 0; i < inWidth; i++) {
-        const xv = x[xRow + i]!
-        z0 += w[wRow0 + i]! * xv
-        z1 += w[wRow1 + i]! * xv
-        z2 += w[wRow2 + i]! * xv
-        z3 += w[wRow3 + i]! * xv
-      }
-      logits[lRow + l] = z0
-      logits[lRow + l + 1] = z1
-      logits[lRow + l + 2] = z2
-      logits[lRow + l + 3] = z3
-    }
-    for (; l < outWidth; l++) {
-      const wRow = weight + l * inWidth
-      let z = w[bias + l]!
-      for (let i = 0; i < inWidth; i++) z += w[wRow + i]! * x[xRow + i]!
-      logits[lRow + l] = z
-    }
-  }
-  if (cache) cache.set('x', x)
-  return logits
-}
+export const tagForward: HeadForwardOp<TagHead>['forward'] = denseForward
 
 export const tagDecode: HeadForwardOp<TagHead>['decode'] = (head, logits, n) => {
   const labels = head.labels
@@ -85,6 +32,83 @@ export const tagDecode: HeadForwardOp<TagHead>['decode'] = (head, logits, n) => 
   return tags
 }
 
+function fillPool(x: ArrayLike<number>, n: number, inWidth: number, out: Float32Array, argmax?: Int32Array): void {
+  const limit = inWidth - 3
+  let i = 0
+  if (x instanceof Float32Array && x.length >= n * inWidth) {
+    for (; i < limit; i += 4) {
+      let s0 = 0
+      let s1 = 0
+      let s2 = 0
+      let s3 = 0
+      let b0 = 0
+      let b1 = 0
+      let b2 = 0
+      let b3 = 0
+      let m0 = Number.NEGATIVE_INFINITY
+      let m1 = Number.NEGATIVE_INFINITY
+      let m2 = Number.NEGATIVE_INFINITY
+      let m3 = Number.NEGATIVE_INFINITY
+      for (let t = 0, base = i; t < n; t++, base += inWidth) {
+        const v0 = x[base]!
+        const v1 = x[base + 1]!
+        const v2 = x[base + 2]!
+        const v3 = x[base + 3]!
+        s0 += v0
+        if (v0 > m0) {
+          m0 = v0
+          b0 = t
+        }
+        s1 += v1
+        if (v1 > m1) {
+          m1 = v1
+          b1 = t
+        }
+        s2 += v2
+        if (v2 > m2) {
+          m2 = v2
+          b2 = t
+        }
+        s3 += v3
+        if (v3 > m3) {
+          m3 = v3
+          b3 = t
+        }
+      }
+      out[i] = s0 / n
+      out[i + 1] = s1 / n
+      out[i + 2] = s2 / n
+      out[i + 3] = s3 / n
+      out[inWidth + i] = m0
+      out[inWidth + i + 1] = m1
+      out[inWidth + i + 2] = m2
+      out[inWidth + i + 3] = m3
+      if (argmax !== undefined) {
+        argmax[i] = b0
+        argmax[i + 1] = b1
+        argmax[i + 2] = b2
+        argmax[i + 3] = b3
+      }
+    }
+  }
+  for (; i < inWidth; i++) {
+    let sum = 0
+    let best = 0
+    let max = Number.NEGATIVE_INFINITY
+    for (let t = 0, base = i; t < n; t++, base += inWidth) {
+      const value = x[base] ?? 0
+      sum += value
+      if (value > max) {
+        max = value
+        best = t
+      }
+    }
+    out[i] = sum / n
+    out[inWidth + i] = max
+    if (argmax !== undefined) argmax[i] = best
+  }
+}
+
 /**
  * Mean then max over `n` tokens of `x` [n, inWidth]: `2 * inWidth` values, and for each channel the token that holds
  * the max (the first such token on a tie, -1 when `n` is 0). Means accumulate in doubles and are stored as float32.
@@ -95,24 +119,12 @@ export function pool(
   inWidth: number,
 ): { readonly pooled: Float32Array; readonly argmax: Int32Array } {
   const pooled = new Float32Array(2 * inWidth)
-  const argmax = new Int32Array(inWidth).fill(-1)
-  if (n === 0) return { pooled, argmax }
-  for (let i = 0; i < inWidth; i++) {
-    let sum = 0
-    let best = 0
-    let max = Number.NEGATIVE_INFINITY
-    for (let t = 0; t < n; t++) {
-      const value = x[t * inWidth + i] ?? 0
-      sum += value
-      if (value > max) {
-        max = value
-        best = t
-      }
-    }
-    pooled[i] = sum / n
-    pooled[inWidth + i] = max
-    argmax[i] = best
+  const argmax = new Int32Array(inWidth)
+  if (n === 0) {
+    argmax.fill(-1)
+    return { pooled, argmax }
   }
+  fillPool(x, n, inWidth, pooled, argmax)
   return { pooled, argmax }
 }
 
@@ -124,17 +136,7 @@ function fillPooledOnly(x: OpInput, n: number, inWidth: number, out: Float32Arra
     out.fill(0, 0, 2 * inWidth)
     return
   }
-  for (let i = 0; i < inWidth; i++) {
-    let sum = 0
-    let max = Number.NEGATIVE_INFINITY
-    for (let t = 0; t < n; t++) {
-      const value = x[t * inWidth + i]!
-      sum += value
-      if (value > max) max = value
-    }
-    out[i] = sum / n
-    out[inWidth + i] = max
-  }
+  fillPool(x, n, inWidth, out)
 }
 
 /** Mean and max pool over the tokens, then `logits = W pooled + b`: `op.outWidth` values. */
@@ -166,38 +168,8 @@ export function poolLinear(
     vector = poolScratch
     fillPooledOnly(x, n, inWidth, vector)
   }
-  const logits = cache === undefined && out !== undefined && out.length >= outWidth ? out : new Float32Array(outWidth)
-  const outLimit = outWidth - 3
-  const stride2 = width * 2
-  const stride3 = width * 3
-  let o = 0
-  for (; o < outLimit; o += 4) {
-    const wRow0 = weight + o * width
-    const wRow1 = wRow0 + width
-    const wRow2 = wRow0 + stride2
-    const wRow3 = wRow0 + stride3
-    let z0 = w[bias + o]!
-    let z1 = w[bias + o + 1]!
-    let z2 = w[bias + o + 2]!
-    let z3 = w[bias + o + 3]!
-    for (let j = 0; j < width; j++) {
-      const vj = vector[j]!
-      z0 += w[wRow0 + j]! * vj
-      z1 += w[wRow1 + j]! * vj
-      z2 += w[wRow2 + j]! * vj
-      z3 += w[wRow3 + j]! * vj
-    }
-    logits[o] = z0
-    logits[o + 1] = z1
-    logits[o + 2] = z2
-    logits[o + 3] = z3
-  }
-  for (; o < outWidth; o++) {
-    const wRow = weight + o * width
-    let z = w[bias + o]!
-    for (let j = 0; j < width; j++) z += w[wRow + j]! * vector[j]!
-    logits[o] = z
-  }
+  const logits = outputFor(outWidth, cache, out)
+  matmulBias(w, weight, bias, vector, logits, 0, 1, width, outWidth, 0)
   return logits
 }
 
