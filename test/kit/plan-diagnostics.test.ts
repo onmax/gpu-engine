@@ -14,7 +14,7 @@ it('includes diagnostic guidance when imported on its own', () => {
     expect.objectContaining({
       diagnostic: expect.objectContaining({
         code: 'DEFINE_NAME_INVALID',
-        why: expect.stringContaining('weights/'),
+        why: expect.stringContaining('weights paths'),
         fix: expect.stringContaining('lowercase'),
       }),
     }),

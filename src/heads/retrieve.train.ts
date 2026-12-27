@@ -104,6 +104,65 @@ function logSumExp(values: ArrayLike<number>, pick: (index: number) => boolean):
   return { max, log: Math.log(sum) }
 }
 
+/**
+ * Loss-only softmax cross-entropy over `length` candidate scores for `meanLoss`: skips `dLogits`, `Set` allocation
+ * and the second `Math.exp` pass while preserving exact ascending-index summation order.
+ */
+export function retrieveLossOnly(scores: Float32Array, length: number, gold: ArrayLike<number>): number {
+  const goldCount = gold.length
+  if (goldCount < 1) throw new RangeError('expected at least one gold candidate')
+  let allMax = Number.NEGATIVE_INFINITY
+  for (let k = 0; k < length; k++) allMax = Math.max(allMax, scores[k]!)
+  let allSum = 0
+  for (let k = 0; k < length; k++) allSum += Math.exp(scores[k]! - allMax)
+  const allLog = Math.log(allSum)
+
+  if (goldCount === 1) {
+    const g = gold[0]!
+    if (g >= 0 && g < length) {
+      const goldMax = scores[g]!
+      const goldLog = Number.isFinite(goldMax) ? 0 : Math.log(Math.exp(goldMax - goldMax))
+      return allMax - goldMax + (allLog - goldLog)
+    }
+    return allMax - Number.NEGATIVE_INFINITY + (allLog - Number.NEGATIVE_INFINITY)
+  }
+
+  let goldMax = Number.NEGATIVE_INFINITY
+  let goldSum = 0
+  if (goldCount === 2) {
+    const g0 = gold[0]!
+    const g1 = gold[1]!
+    const ok0 = g0 >= 0 && g0 < length
+    const ok1 = g1 >= 0 && g1 < length && g1 !== g0
+    if (ok0) goldMax = Math.max(goldMax, scores[g0]!)
+    if (ok1) goldMax = Math.max(goldMax, scores[g1]!)
+    if (ok0) goldSum += Math.exp(scores[g0]! - goldMax)
+    if (ok1) goldSum += Math.exp(scores[g1]! - goldMax)
+  } else {
+    const sorted: number[] = []
+    for (let i = 0; i < goldCount; i++) {
+      const g = gold[i]!
+      if (g >= 0 && g < length) sorted.push(g)
+    }
+    sorted.sort((a, b) => a - b)
+    let prev = -1
+    for (let i = 0; i < sorted.length; i++) {
+      const g = sorted[i]!
+      if (g === prev) continue
+      prev = g
+      goldMax = Math.max(goldMax, scores[g]!)
+    }
+    prev = -1
+    for (let i = 0; i < sorted.length; i++) {
+      const g = sorted[i]!
+      if (g === prev) continue
+      prev = g
+      goldSum += Math.exp(scores[g]! - goldMax)
+    }
+  }
+  return allMax - goldMax + (allLog - Math.log(goldSum))
+}
+
 export const retrieveTrain: HeadTrainOp<RetrieveHead> = {
   init: poolLinearInit,
   backward: poolLinearBackward,

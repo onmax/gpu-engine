@@ -46,28 +46,28 @@ export const runCodes = [
 /** Definition codes thrown by `plan` and `rowLayout`; `loadModel` wraps them into `WEIGHTS_FORMAT_INVALID`. */
 const planDiagnostics = {
   DEFINE_NET_ORDER: {
-    why: '`net` must start with exactly one `embed` layer, and `embed` may not appear anywhere else.',
-    fix: 'Put one `layers.embed({ size })` first in `net` and remove any other `embed` layer.',
+    why: 'Only the first layer may embed tokens.',
+    fix: 'Put one `layers.embed({ size })` first in `net`.',
   },
   DEFINE_LAYER_SHAPE: {
-    why: 'A layer has a size, tap count or activation it cannot run with.',
-    fix: 'Use positive integer sizes, an odd `taps` of at least 1, and an activation from `relu`, `tanh` or `none`.',
+    why: 'Invalid layer size, taps or activation.',
+    fix: 'Use positive integer sizes, an odd `taps` of at least 1 and `relu`, `tanh` or `none`.',
   },
   DEFINE_FEATURE_ROW: {
-    why: 'The token input cannot be featurized: it is not `features.tokens(...)`, `max` or `buckets` is not a positive integer, `k` is outside 1 to `buckets`, `rows` is empty or has an unknown kind, a flag name is empty, or a shape row or a flag name repeats.',
-    fix: 'Give `features.tokens` a positive integer `max` and at least one row, keep `k` between 1 and `buckets`, use one `features.shape()` and distinct non-empty flag names.',
+    why: 'Invalid token limits or feature rows.',
+    fix: 'Give `features.tokens` a positive integer `max`, at least one row, 1 ≤ k ≤ buckets, at most one shape row and unique nonempty flag names.',
   },
   DEFINE_HEAD_LABELS: {
-    why: 'The head cannot be built from its labels: fewer than two labels, a duplicate label, or both or neither of `labels` and `outputs`.',
-    fix: 'Give the head two or more distinct `labels`, or for a pooled values head only `outputs`.',
+    why: 'Invalid head labels or outputs.',
+    fix: 'Supply two or more distinct `labels` or, for pooled values, only `outputs`.',
   },
   DEFINE_QUANT_INVALID: {
-    why: '`quant` is not int6 quantization with `qatFrom` a finite share of the run from 0 to 1.',
-    fix: 'Write `quant: int6({ qatFrom })` with `qatFrom` from 0 to 1, such as 0.7, or leave `quant` out for float32 weights.',
+    why: 'Invalid int6 schedule.',
+    fix: 'Use `int6({ qatFrom })` with 0 ≤ qatFrom ≤ 1 or omit `quant` for float32.',
   },
   DEFINE_NAME_INVALID: {
-    why: 'The model name names the weights file, `weights/<name>.bin`, and the package, so it must be a lowercase name that cannot leave the `weights/` folder.',
-    fix: 'Use lowercase letters, digits and `-`, starting with a letter, at most 64 characters, such as `unit-phrases`.',
+    why: 'The name must be safe for weights paths.',
+    fix: 'Use up to 64 lowercase letters, digits and `-`, starting with a letter.',
   },
 } as const satisfies Record<PlanCode, DiagnosticText>
 

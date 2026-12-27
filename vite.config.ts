@@ -40,7 +40,8 @@ export default defineConfig({
       codeSplitting: {
         includeDependenciesRecursively: false,
         groups: [
-          { name: 'define', test: /src[\\/](?:define|runtime-errors)\.ts$/ },
+          // Keep the planner wrapper with its diagnostic registry so the load chunk never imports define.
+          { name: 'define', test: /src[\\/](?:define|runtime-errors|kit[\\/]plan)\.ts$/ },
           { name: 'availability', test: /src[\\/]runtime[\\/]availability\.ts$/ },
         ],
       },
