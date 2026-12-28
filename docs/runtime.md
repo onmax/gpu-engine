@@ -105,7 +105,9 @@ The threshold is a number of multiply-adds per run, and the adapter picks which 
 
 `scripts/bench-threshold.ts` measured both. It runs tag models of widths 8 to 256 on inputs of 1 to 256 tokens through `loadModel` on both backends and takes the smallest count from which WebGPU won every measured cell. On the M4 that was 847,872, and the hardware threshold is 15.1 times that, because one GPU stands for all of them: at the threshold WebGPU was 4.9 to 16.6 times faster than the CPU, so a GPU up to 4.9 times slower next to the same CPU would still break even (modelled, not measured). Real browser: not run.
 
-**For a one-off lookup, use `backend: 'cpu'`.** On Apple M4 Metal with Node 24, a one-token query for the top 10 results from 8,192 rows of 4,096 values took 24 ms on CPU and 79 ms with `auto` opening WebGPU. Warm queries took 15.50 ms on CPU and 2.31 ms on WebGPU. At those rates, five more queries on the same loaded model recover the extra 55 ms, so `auto` pulls ahead on the sixth query. This estimate depends on the device and workload. Real browser: not run.
+**For a one-off lookup, use `backend: 'cpu'`.** In the original routing benchmark on Apple M4 Metal with Node 24, a one-token query for the top 10 results from 8,192 rows of 4,096 values took 24 ms on CPU and 79 ms with `auto` opening WebGPU. Warm queries took 15.50 ms on CPU and 2.31 ms on WebGPU. At those rates, five more queries on the same loaded model recover the extra 55 ms, so `auto` pulls ahead on the sixth query. This estimate predates the CPU cache for identical limited queries and the smaller table uploads.
+
+The runtime now uploads the table in 4 MiB chunks. In a separate comparison on the same M4 within one process, the median first query across 16 model openings per version fell from 29.6 to 22.2 ms. Warm queries still took about 2 ms. Startup varies with device and load. Real browser: not run.
 
 What `auto` does not weigh:
 
