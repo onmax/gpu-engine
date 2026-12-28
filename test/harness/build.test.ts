@@ -179,7 +179,7 @@ describe('parseModule', () => {
       'default',
     ])
     expect(parsed.body).toContain('const [x, y] = pair, { p: q, ...rest } = obj')
-    expect(parsed.body).toContain('import("nothing")')
+    expect(parsed.body).not.toContain('import("nothing")')
     expect(parsed.body).toContain("`import { a } from 'b'")
     expect(parsed.body).not.toMatch(/^export\b/mu)
   })
@@ -192,6 +192,14 @@ describe('parseModule', () => {
       ['d', 'd'],
     ])
     expect(parsed.body).toBe('const c=b/2/1;function d(){}')
+  })
+
+  it('omits model line comments while keeping notices, directives and dependency comments', () => {
+    const source = '// explanation\n//! keep\nconst s = "// literal"'
+    const notice = '// Copyright 2026\n// All rights reserved\n'
+    expect(parseModule('/m.ts', source).body).toBe(source.replace('// explanation', ''))
+    expect(parseModule('/m.ts', notice + source).body).toBe(notice + source)
+    expect(parseModule('/dep.js', source, '/', true).body).toBe(source)
   })
 
   it('drops a leading hashbang and source map comments, and keeps the same text in strings and templates', async () => {

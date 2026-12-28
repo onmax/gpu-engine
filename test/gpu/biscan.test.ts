@@ -52,6 +52,25 @@ const shapes = [
 const wideCases = shapes.flatMap(([inWidth, size]) => [1, 2, 256].map((n) => [inWidth, size, n] as const))
 
 describe.skipIf(!rig)(`biScan WGSL on ${rig?.adapter ?? 'no adapter'}`, () => {
+  it.each([0, 1, 2, 127, 128, 129, 192, 257, 511, 512, 4095])('handles chunk boundaries at n = %i', async (n) => {
+    for (const size of [1, 3, 7, 8, 9, 32, 64]) {
+      expect(await maxDifference({ inWidth: 8, size, n, maxTokens: 4096, scale: 0.5 })).toBeLessThanOrEqual(1e-5)
+    }
+  })
+
+  it('keeps the incoming state across chunks for gates close to one', async () => {
+    const n = 65_537
+    const { op } = planOp({ kind: 'biScan', size: 1 }, 1)
+    const w = new Float32Array([0, 8, 0, 1, 0, 8, 0, 1])
+    const x = new Float32Array(n)
+    const cpu = biScan.forward(op, w, x, n)
+    const gpu = await rig!.run(biScan, op, w, x, n, n)
+    let largest = 0
+    for (const [k, value] of cpu.entries()) largest = Math.max(largest, Math.abs(gpu[k]! - value))
+    // Separate float32 multiplies and adds drift by 4.83e-5 here. Resetting at the first chunk loses over 0.3.
+    expect(largest).toBeLessThanOrEqual(1e-4)
+  })
+
   it.each(cases)('n = %i with weights in ±%d equals the CPU forward within 1e-5', async (n, scale) => {
     expect(await maxDifference({ inWidth: 12, size: 10, n, maxTokens, scale })).toBeLessThanOrEqual(1e-5)
   })
