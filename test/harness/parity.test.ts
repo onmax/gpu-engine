@@ -25,7 +25,7 @@ import { plan } from '../../src/kit/plan.ts'
 import { MAX_INT6_SCALE, quantizeInto } from '../../src/kit/quant.ts'
 import { createRandom } from '../../src/kit/rng.ts'
 import { tokenize } from '../../src/kit/tokenize.ts'
-import { adapterName } from '../../src/runtime/adapter.ts'
+import { adapterName, softwareAdapter } from '../../src/runtime/adapter.ts'
 import { decode, encode, toWeightsFile } from '../../src/kit/weights.ts'
 import type { EvalDefinition, Head, ModelDefinition } from '../../src/types.ts'
 import tagModel from '../fixtures/project-tag/tag.model.ts'
@@ -196,9 +196,6 @@ describe.skipIf(webgpu === undefined)('parity on the WebGPU adapter', () => {
     const run = await cli(promoted, 'parity')
     expect(run.code, run.err).toBe(0)
     expect(run.out).toContain('trainer and CPU: identical')
-    expect(run.out).toContain(
-      `real GPU: not run (${gpu().adapter} is a software adapter (llvmpipe)), real browser: not run`,
-    )
     const parity = parseParity(await readFile(join(promoted, 'parity.json'), 'utf8'))
     expect(parity).not.toBeNull()
     if (parity === null) return
@@ -209,8 +206,16 @@ describe.skipIf(webgpu === undefined)('parity on the WebGPU adapter', () => {
       tolerance: 1e-3,
       trainerCpu: 'identical',
       decodeDiffers: 0,
-      realGpu: 'not run',
     })
+    const software = softwareAdapter(gpu().adapter)
+    if (software === undefined) {
+      expect(parity.realGpu).toMatch(/^.+: largest logit difference .+, decoded results differ on 0 of \d+ fixtures$/u)
+      expect(parity.realGpu.startsWith(`${gpu().adapter}: `)).toBe(true)
+      expect(run.out).toContain(`real GPU: ${parity.realGpu}, real browser: not run`)
+    } else {
+      expect(parity.realGpu).toBe('not run')
+      expect(run.out).toContain(`real GPU: not run (${gpu().adapter} is a ${software}), real browser: not run`)
+    }
     expect(parity).not.toHaveProperty('realBrowser')
     expect(parity.fixtures).toBeGreaterThan(4)
     expect(parity.maxDifference).toBeLessThanOrEqual(1e-3)
