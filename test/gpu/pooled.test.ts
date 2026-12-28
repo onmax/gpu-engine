@@ -86,6 +86,19 @@ const extremes: readonly (readonly [string, readonly number[]])[] = [
 describe.skipIf(!rig)(
   `the pooled WGSL pool on finite values near the float32 limit, ${rig?.adapter ?? 'no adapter'}`,
   () => {
+    it.each([31, 32, 33, 4097, 65536])('keeps negative maxima and the last token at length %i', async (n) => {
+      const { op, size } = planOp({ kind: 'pooled', outputs: 2 }, 1)
+      const weights = new Float32Array(size)
+      const { weight } = pooledTensors(op)
+      weights[weight] = 1
+      weights[weight + 3] = 1
+      const input = new Float32Array(n).fill(-2)
+      input[n - 1] = -1
+      const result = await rig!.run(pooled, op, weights, input, n, n)
+      expect(result[0]).toBeCloseTo(-2 + 1 / n, 5)
+      expect(result[1]).toBe(-1)
+    })
+
     it.each([1, -1])('keeps the residual after opposite extrema cancel (sign %i)', async (sign) => {
       const { op, size } = planOp({ kind: 'pooled', outputs: 1 }, 1, { offset: 3 })
       const weights = new Float32Array(size)

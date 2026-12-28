@@ -1,7 +1,11 @@
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { main } from '../../src/cli/main.ts'
+import { plan } from '../../src/kit/plan.ts'
+import { encode, toWeightsFile } from '../../src/kit/weights.ts'
+import { loadProject } from '../../src/harness/project.ts'
 import { cli } from './cli.ts'
 
 /** Every open of a file inside a `data/test` folder. */
@@ -207,6 +211,41 @@ describe('gpu-engine inspect', () => {
     expect(out).toContain(
       'note: running the candidate of the last `gpu-engine loop`, not the promoted weights/project-tag.bin',
     )
+  })
+
+  it('handles 135,000 tokens without overflowing the call stack in token, feature or raw output formatting', async () => {
+    const dir = await copyOf(fixture)
+    const modelPath = join(dir, 'tag.model.ts')
+    await writeFile(modelPath, (await readFile(modelPath, 'utf8')).replace('max: 16,', 'max: 135_000,'))
+    const project = await loadProject(dir)
+    const modelPlan = plan(project.model)
+    const weights = new Float32Array(modelPlan.size)
+    await mkdir(join(dir, 'weights'), { recursive: true })
+    await writeFile(join(dir, 'weights/project-tag.bin'), encode(toWeightsFile(modelPlan, weights)))
+
+    const bigText = Array.from({ length: 135_000 }, () => 'w').join(' ')
+    let lines = 0
+    let sawTokensHeader = false
+    let sawRawHeader = false
+    let sawHeadOutput = false
+    const err: string[] = []
+    const code = await main(['inspect', bigText], {
+      cwd: dir,
+      print: (line) => {
+        lines++
+        if (line === 'tokens: 135000 (input.max 135000)') sawTokensHeader = true
+        else if (line === 'raw output: 405000 logits, one per label (number, name, other) for each of 135000 tokens') {
+          sawRawHeader = true
+        } else if (line.startsWith('head output: [')) sawHeadOutput = true
+      },
+      printError: (line) => err.push(line),
+    })
+    expect(err).toEqual([])
+    expect(code).toBe(0)
+    expect(sawTokensHeader).toBe(true)
+    expect(sawRawHeader).toBe(true)
+    expect(sawHeadOutput).toBe(true)
+    expect(lines).toBeGreaterThan(405_000)
   })
 })
 

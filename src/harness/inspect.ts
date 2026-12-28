@@ -93,9 +93,15 @@ function featureName(block: FeatureBlock): string {
   return 'shape'
 }
 
+function tokenWidth(tokens: readonly Token[], count: number): number {
+  let width = 0
+  for (let i = 0; i < count; i++) width = Math.max(width, quote(tokens[i]!.text).length)
+  return width
+}
+
 function tokenLines(tokens: readonly Token[], max: number): string[] {
   const kept = tokens.slice(0, max)
-  const width = Math.max(0, ...kept.map((token) => quote(token.text).length))
+  const width = tokenWidth(kept, kept.length)
   const lines = [`tokens: ${tokens.length} (input.max ${max})`]
   for (const [index, token] of kept.entries()) {
     lines.push(
@@ -111,7 +117,7 @@ function featureLines(definition: ModelDefinition, tokens: readonly Token[], row
   const { blocks } = rowLayout(definition.input)
   const summary = blocks.map((block) => `${featureName(block)} ${block.slots}`).join(', ')
   const lines = [`feature rows: ${rows.slots} slots per token (${summary}), embedding row per slot, - when empty`]
-  const width = Math.max(0, ...tokens.slice(0, rows.count).map((token) => quote(token.text).length))
+  const width = tokenWidth(tokens, rows.count)
   for (let index = 0; index < rows.count; index++) {
     const parts = blocks.map((block) => {
       const slots: string[] = []
@@ -149,7 +155,7 @@ function rawLines(
     const lines = [
       `raw output: ${logits.length} logits, one per label (${names.join(', ')}) for each of ${count} tokens`,
     ]
-    const width = Math.max(0, ...tokens.slice(0, count).map((token) => quote(token.text).length))
+    const width = tokenWidth(tokens, count)
     for (let index = 0; index < count; index++) {
       const row = names.map((name, label) => `${name} ${value(logits[index * names.length + label] ?? Number.NaN)}`)
       lines.push(

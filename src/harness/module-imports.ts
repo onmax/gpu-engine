@@ -49,18 +49,52 @@ function sticky(pattern: RegExp, text: string, at: number): string | undefined {
   return pattern.exec(text)?.[0]
 }
 
+interface QuoteCursor {
+  slash: number
+  newline: number
+  interp: number
+}
+
+function advance(text: string, needle: string, current: number, from: number): number {
+  if (current === -1 || current >= from) return current
+  return text.indexOf(needle, from)
+}
+
 /** The end of a quoted string or a template's text part that starts at `at`, after its closing quote. */
-function skipQuoted(text: string, at: number, quote: string): { end: number; closed: boolean } {
+function skipQuoted(text: string, at: number, quote: string, cursor: QuoteCursor): { end: number; closed: boolean } {
+  const length = text.length
   let index = at
-  while (index < text.length) {
-    const char = text[index]
-    if (char === '\\') index += text.startsWith('\r\n', index + 1) ? 3 : 2
-    else if (char === quote) return { end: index + 1, closed: true }
-    else if (quote === '`' && char === '$' && text[index + 1] === '{') return { end: index + 2, closed: false }
-    else if (quote !== '`' && char === '\n') return { end: index, closed: true }
-    else index++
+  let nextQuote = text.indexOf(quote, index)
+  if (quote !== '`') {
+    while (index < length) {
+      if (nextQuote !== -1 && nextQuote < index) nextQuote = text.indexOf(quote, index)
+      cursor.slash = advance(text, '\\', cursor.slash, index)
+      cursor.newline = advance(text, '\n', cursor.newline, index)
+      let next = length
+      if (nextQuote !== -1 && nextQuote < next) next = nextQuote
+      if (cursor.slash !== -1 && cursor.slash < next) next = cursor.slash
+      if (cursor.newline !== -1 && cursor.newline < next) next = cursor.newline
+      if (next === length) return { end: length, closed: true }
+      if (next === cursor.slash) index = next + (text.startsWith('\r\n', next + 1) ? 3 : 2)
+      else if (next === nextQuote) return { end: next + 1, closed: true }
+      else return { end: next, closed: true }
+    }
+    return { end: length, closed: true }
   }
-  return { end: text.length, closed: true }
+  while (index < length) {
+    if (nextQuote !== -1 && nextQuote < index) nextQuote = text.indexOf('`', index)
+    cursor.slash = advance(text, '\\', cursor.slash, index)
+    cursor.interp = advance(text, '${', cursor.interp, index)
+    let next = length
+    if (nextQuote !== -1 && nextQuote < next) next = nextQuote
+    if (cursor.slash !== -1 && cursor.slash < next) next = cursor.slash
+    if (cursor.interp !== -1 && cursor.interp < next) next = cursor.interp
+    if (next === length) return { end: length, closed: true }
+    if (next === cursor.slash) index = next + (text.startsWith('\r\n', next + 1) ? 3 : 2)
+    else if (next === nextQuote) return { end: next + 1, closed: true }
+    else return { end: next + 2, closed: false }
+  }
+  return { end: length, closed: true }
 }
 
 /** The end of a regular expression literal that starts at `at` (its opening `/`), after its flags. */
@@ -119,6 +153,7 @@ export function tokenize(text: string, onLineComment?: (at: number, end: number)
   const tokens: Token[] = []
   // One entry per open template substitution: the depth of `{` inside it.
   const templates: number[] = []
+  const quoteCursor: QuoteCursor = { slash: -2, newline: -2, interp: -2 }
   let index = 0
   while (index < text.length) {
     const char = text[index] ?? ''
@@ -136,18 +171,18 @@ export function tokenize(text: string, onLineComment?: (at: number, end: number)
       tokens.push({ kind: 'punct', text: 'regexp', at: index, end })
       index = end
     } else if (char === '"' || char === "'") {
-      const { end } = skipQuoted(text, index + 1, char)
+      const { end } = skipQuoted(text, index + 1, char, quoteCursor)
       tokens.push({ kind: 'string', text: text.slice(index + 1, end - 1), at: index, end })
       index = end
     } else if (char === '`') {
-      const { end, closed } = skipQuoted(text, index + 1, '`')
+      const { end, closed } = skipQuoted(text, index + 1, '`', quoteCursor)
       if (closed) tokens.push({ kind: 'string', text: text.slice(index + 1, end - 1), at: index, end })
       else templates.push(0)
       index = end
     } else if (char === '}' && templates.at(-1) === 0) {
       templates.pop()
       // The rest of the template after a substitution is text; a template with substitutions is no specifier.
-      const { end, closed } = skipQuoted(text, index + 1, '`')
+      const { end, closed } = skipQuoted(text, index + 1, '`', quoteCursor)
       if (!closed) templates.push(0)
       tokens.push({ kind: 'punct', text: 'template', at: index, end })
       index = end

@@ -5,6 +5,8 @@ import { join, relative } from 'node:path'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 import {
   checkData,
+  checkShared,
+  type DataFacts,
   generateData,
   generatedFile,
   LOCK_FILE,
@@ -13,7 +15,7 @@ import {
   runDataStep,
   setSeed,
 } from '../../src/harness/dataset.ts'
-import { listSetFiles, writeDataFile } from '../../src/harness/io.ts'
+import { listSetFiles, parseRow, writeDataFile } from '../../src/harness/io.ts'
 import { loadProject } from '../../src/harness/project.ts'
 import type { CommandContext, DatasetGenerator, Diagnostic, Project, SetKind } from '../../src/types.ts'
 
@@ -549,5 +551,120 @@ describe('listSetFiles', () => {
       }
     }
     expect(await listSetFiles({ dir }, `${folder}/holdout[?].jsonl`)).toEqual([`${folder}/holdout[1].jsonl`])
+  })
+})
+
+describe('parseRow', () => {
+  it('accepts valid string and object inputs, all gold shapes, and optional fields while dropping unknown keys', () => {
+    expect(parseRow('{"input":"hi","gold":"ok","extra":123}')).toEqual({ input: 'hi', gold: 'ok' })
+    expect(parseRow('{"input":"hi","gold":["a","b"],"group":"g","vocab":["x","y"],"expect":null}')).toEqual({
+      input: 'hi',
+      gold: ['a', 'b'],
+      group: 'g',
+      vocab: ['x', 'y'],
+      expect: null,
+    })
+    expect(parseRow('{"input":"hi","gold":[0.5,1.25],"expect":false}')).toEqual({
+      input: 'hi',
+      gold: [0.5, 1.25],
+      expect: false,
+    })
+    expect(parseRow('{"input":"hi","gold":[]}')).toEqual({ input: 'hi', gold: [] })
+    expect(parseRow('{"input":{"text":"hi","extra":1},"gold":"ok"}')).toEqual({
+      input: { text: 'hi' },
+      gold: 'ok',
+    })
+    expect(parseRow('{"input":{"text":"hi","flags":{"cap":[true,false]}},"gold":"ok"}')).toEqual({
+      input: { text: 'hi', flags: { cap: [true, false] } },
+      gold: 'ok',
+    })
+  })
+
+  it('rejects malformed JSON and invalid field shapes', () => {
+    for (const line of [
+      '{not json',
+      'null',
+      '[]',
+      '"string"',
+      '{"input":"hi"}',
+      '{"gold":"ok"}',
+      '{"input":123,"gold":"ok"}',
+      '{"input":[],"gold":"ok"}',
+      '{"input":{"text":1},"gold":"ok"}',
+      '{"input":{"text":"hi","flags":null},"gold":"ok"}',
+      '{"input":{"text":"hi","flags":[]},"gold":"ok"}',
+      '{"input":{"text":"hi","flags":{"a":[true,1]}},"gold":"ok"}',
+      '{"input":{"text":"hi","flags":{"a":"yes"}},"gold":"ok"}',
+      '{"input":"hi","gold":null}',
+      '{"input":"hi","gold":42}',
+      '{"input":"hi","gold":["a",1]}',
+      '{"input":"hi","gold":[1,"a"]}',
+      '{"input":"hi","gold":[true]}',
+      '{"input":"hi","gold":"ok","group":null}',
+      '{"input":"hi","gold":"ok","group":1}',
+      '{"input":"hi","gold":"ok","vocab":"word"}',
+      '{"input":"hi","gold":"ok","vocab":["word",2]}',
+    ]) {
+      expect(parseRow(line), line).toBeUndefined()
+    }
+  })
+
+  it('handles __proto__ keys safely without polluting prototypes', () => {
+    expect(parseRow('{"__proto__":{"input":"x","gold":"y"}}')).toBeUndefined()
+    const dropped = parseRow('{"input":"a","gold":"b","__proto__":{"polluted":true}}')
+    expect(dropped).toEqual({ input: 'a', gold: 'b' })
+    expect(Object.hasOwn(dropped ?? {}, '__proto__')).toBe(false)
+    expect('polluted' in {}).toBe(false)
+
+    const withProtoFlag = parseRow('{"input":{"text":"a","flags":{"__proto__":[true,false]}},"gold":"b"}')
+    expect(withProtoFlag).toBeDefined()
+    if (withProtoFlag !== undefined && typeof withProtoFlag.input !== 'string') {
+      const flags = withProtoFlag.input.flags
+      expect(flags).toBeDefined()
+      expect(Object.getPrototypeOf(flags)).toBe(Object.prototype)
+      expect(Object.hasOwn(flags ?? {}, '__proto__')).toBe(true)
+      expect(Object.getOwnPropertyDescriptor(flags ?? {}, '__proto__')?.value).toEqual([true, false])
+    }
+    expect('polluted' in {}).toBe(false)
+  })
+})
+
+describe('checkShared', () => {
+  it('reports identical sorted files regardless of which set map is larger', () => {
+    const empty = new Map<string, readonly string[]>()
+    const big = new Map<string, readonly string[]>()
+    for (let index = 0; index < 200; index++) big.set(`only-big-${index}`, ['data/big.jsonl'])
+    big.set('shared-1', ['data/z.jsonl', 'data/a.jsonl'])
+    big.set('shared-2', ['data/a.jsonl'])
+    const small = new Map<string, readonly string[]>([
+      ['shared-1', ['data/dev-b.jsonl']],
+      ['shared-2', ['data/dev-a.jsonl']],
+      ['only-small', ['data/dev-c.jsonl']],
+    ])
+    const facts: DataFacts = {
+      train: {
+        kind: 'train',
+        pattern: 'data/train/*.jsonl',
+        files: {},
+        fingerprints: { inputs: big, groups: empty, vocabulary: empty },
+      },
+      dev: {
+        kind: 'dev',
+        pattern: 'data/dev/*.jsonl',
+        files: {},
+        fingerprints: { inputs: small, groups: empty, vocabulary: empty },
+      },
+      test: {
+        kind: 'test',
+        pattern: 'data/test/*.jsonl',
+        files: {},
+        fingerprints: { inputs: big, groups: empty, vocabulary: empty },
+      },
+    }
+    expect(checkShared(facts, 'inputs').map((entry) => entry.message)).toEqual([
+      '2 examples appear in both train (data/a.jsonl, data/z.jsonl) and dev (data/dev-a.jsonl, data/dev-b.jsonl)',
+      '202 examples appear in both train (data/a.jsonl, data/big.jsonl, data/z.jsonl) and test (data/a.jsonl, data/big.jsonl, data/z.jsonl)',
+      '2 examples appear in both dev (data/dev-a.jsonl, data/dev-b.jsonl) and test (data/a.jsonl, data/z.jsonl)',
+    ])
   })
 })
