@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { loadModel } from '../../src/index.ts'
 import { plan } from '../../src/kit/plan.ts'
-import { encodeTable } from '../../src/runtime/encode-table.ts'
-import { driveJob, encodeRows } from '../../src/runtime/table.ts'
+import { encodeRows, encodeTable } from '../../src/runtime/encode-table.ts'
+import { driveJob } from '../../src/runtime/table.ts'
 import type { TableRow } from '../../src/types.ts'
 import { retrieveModel } from '../helpers/retrieve-task.ts'
 import { seededWeights } from './model.ts'
@@ -109,6 +109,29 @@ describe('the sliced table encode', () => {
     const channels = countChannels()
     steppedClock(SLICE)
     expect(await encodeInSlices(table)).toEqual(whole)
+    expect(channels.opened).toBeGreaterThan(5)
+    expect(channels.closed).toBe(channels.opened)
+  })
+
+  it.each([
+    ['50% duplicates', 50],
+    ['90% duplicates', 10],
+    ['adjacent duplicates', 1],
+  ])('matches synchronous encode bit-for-bit across yields on %s', async (_name, uniqueCount) => {
+    const table: TableRow[] = Array.from({ length: 300 }, (_, i) => ({
+      id: `dup-${i}`,
+      text: uniqueCount === 1 ? `adj group ${Math.floor(i / 10)}` : `dup row text ${i % uniqueCount}`,
+    }))
+    const whole = encodeTable(modelPlan, weights, table)
+    const channels = countChannels()
+    steppedClock(SLICE)
+    const sliced = await encodeInSlices(table)
+    expect(sliced.ids).toEqual(whole.ids)
+    expect(sliced.rows).toBe(whole.rows)
+    expect(sliced.size).toBe(whole.size)
+    for (let i = 0; i < whole.vectors.length; i++) {
+      expect(Object.is(sliced.vectors[i], whole.vectors[i])).toBe(true)
+    }
     expect(channels.opened).toBeGreaterThan(5)
     expect(channels.closed).toBe(channels.opened)
   })
@@ -229,9 +252,11 @@ describe('the sliced table encode', () => {
     ['', ''],
     [' when a message cannot be sent', "MessagePort.prototype.postMessage = () => { throw new Error('refused') }"],
   ])('keeps a Node process alive until the load ends, and no longer%s', (_, setup) => {
-    const src = fileURLToPath(new URL('../../src/runtime/table.ts', import.meta.url))
+    const tableSrc = fileURLToPath(new URL('../../src/runtime/table.ts', import.meta.url))
+    const encodeSrc = fileURLToPath(new URL('../../src/runtime/encode-table.ts', import.meta.url))
     const script = `
-      import { driveJob, encodeRows } from ${JSON.stringify(src)}
+      import { driveJob } from ${JSON.stringify(tableSrc)}
+      import { encodeRows } from ${JSON.stringify(encodeSrc)}
       ${setup}
       let now = 0
       performance.now = () => (now += 5)
