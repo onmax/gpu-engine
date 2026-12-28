@@ -7,7 +7,13 @@ import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vite-plus/test'
 import type { WgslPass } from '../../src/kit/ops.ts'
 import { plan } from '../../src/kit/plan.ts'
-import { createProgram, MAX_RUNS_IN_FLIGHT, type Program, type ProgramOptions } from '../../src/runtime/program.ts'
+import {
+  createProgram,
+  MAX_IN_FLIGHT_MACS,
+  MAX_RUNS_IN_FLIGHT,
+  type Program,
+  type ProgramOptions,
+} from '../../src/runtime/program.ts'
 import type { EncodedTable } from '../../src/runtime/table.ts'
 import { openWebGpuTarget } from '../../src/runtime/webgpu.ts'
 import type { Head } from '../../src/types.ts'
@@ -137,7 +143,7 @@ async function until(done: () => boolean) {
   while (!done()) await new Promise((resolve) => setTimeout(resolve, 0))
 }
 
-async function programOn(fail: Failures, holdMaps = false) {
+async function programOn(fail: Failures, holdMaps = false, extra: Partial<ProgramOptions> = {}) {
   const fake = fakeDevice(fail, holdMaps)
   const pass = { label: 'pass', code: '', dispatch: () => [1, 1, 1] as const }
   const options: ProgramOptions = {
@@ -146,6 +152,7 @@ async function programOn(fail: Failures, holdMaps = false) {
     inputLength: 4,
     scratchLength: 8,
     maxOutputLength: 4,
+    ...extra,
   }
   // The fake has only what the program calls, so it goes in past the GPUDevice type.
   const program: Program = await Reflect.apply(createProgram, undefined, [fake.device, options])
@@ -406,6 +413,179 @@ describe('a program run', () => {
     device.pushErrorScope('out-of-memory')
     expect(await run()).toBe('dispatch failed')
     expect(scopes).toEqual(['out-of-memory'])
+  })
+
+  it('still submits up to MAX_RUNS_IN_FLIGHT short runs concurrently when macs is set', async () => {
+    const { program, maps, writes } = await programOn({}, true, { macs: (n) => n * 1000 })
+    const count = MAX_RUNS_IN_FLIGHT + 4
+    const runs = Array.from({ length: count }, (_, k) => program.run(Float32Array.of(k), 1, 4))
+    expect(maps).toHaveLength(MAX_RUNS_IN_FLIGHT)
+    for (let k = 0; k < count; k++) {
+      await until(() => maps.length > k)
+      maps[k]?.()
+      await runs[k]
+    }
+    expect(writes).toEqual(Array.from({ length: count }, (_, k) => k))
+    await program.destroy()
+  })
+
+  it('caps in-flight concurrency by MAX_IN_FLIGHT_MACS, keeps call order and bounds readback buffers', async () => {
+    // Each run costs half the cap, so two fit in flight at once and the third waits.
+    const { program, buffers, maps, writes } = await programOn({}, true, {
+      macs: (n) => n * (MAX_IN_FLIGHT_MACS / 2),
+    })
+    const count = 6
+    const order: number[] = []
+    const runs = Array.from({ length: count }, async (_, k) => {
+      await program.run(Float32Array.of(k), 1, 4)
+      order.push(k)
+    })
+    expect(maps).toHaveLength(2)
+    for (let k = 0; k < count; k++) {
+      await until(() => maps.length > k)
+      expect(maps.length).toBeLessThanOrEqual(Math.min(count, k + 2))
+      maps[k]?.()
+      await runs[k]
+    }
+    expect(order).toEqual([0, 1, 2, 3, 4, 5])
+    expect(writes).toEqual(order)
+    expect(buffers.filter((buffer) => buffer.label === 'readback')).toHaveLength(2)
+    await program.destroy()
+  })
+
+  it('never deadlocks when a single run exceeds MAX_IN_FLIGHT_MACS and runs them one at a time', async () => {
+    const { program, buffers, maps, writes } = await programOn({}, true, {
+      macs: (n) => n * (MAX_IN_FLIGHT_MACS * 2),
+    })
+    const count = 4
+    const order: number[] = []
+    const runs = Array.from({ length: count }, async (_, k) => {
+      await program.run(Float32Array.of(k), 1, 4)
+      order.push(k)
+    })
+    expect(maps).toHaveLength(1)
+    for (let k = 0; k < count; k++) {
+      await until(() => maps.length > k)
+      expect(maps).toHaveLength(k + 1)
+      maps[k]?.()
+      await runs[k]
+    }
+    expect(order).toEqual([0, 1, 2, 3])
+    expect(writes).toEqual(order)
+    expect(buffers.filter((buffer) => buffer.label === 'readback')).toHaveLength(1)
+    await program.destroy()
+  })
+
+  it('releases in-flight work on failed runs so later runs proceed', async () => {
+    const { program, maps } = await programOn({}, true, {
+      macs: (n) => n * (MAX_IN_FLIGHT_MACS * 2),
+    })
+    const settled = Array.from({ length: 4 }, (_, k) =>
+      program.run(Float32Array.of(k), 1, 4).then(
+        () => 'ok',
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      ),
+    )
+    expect(maps).toHaveLength(1)
+    maps[0]?.(new Error('first failed'))
+    await until(() => maps.length === 2)
+    maps[1]?.()
+    await until(() => maps.length === 3)
+    maps[2]?.(new Error('third failed'))
+    await until(() => maps.length === 4)
+    maps[3]?.()
+    expect(await Promise.all(settled)).toEqual(['first failed', 'ok', 'third failed', 'ok'])
+    await program.destroy()
+  })
+
+  it('releases in-flight work when a batch fails and falls back to solo runs', async () => {
+    const { program, maps } = await programOn({}, true, {
+      batch: { inputWidth: 1, maxWidth: 4 },
+      macs: (n) => n * (MAX_IN_FLIGHT_MACS / 2),
+    })
+    const runs = Array.from({ length: 4 }, (_, k) => program.run(Float32Array.of(k), 1, 1))
+    // Run 0 starts at once (half the cap). Runs 1..3 gather into a batch of 1.5x the cap, which waits for run 0.
+    expect(maps).toHaveLength(1)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(maps).toHaveLength(1)
+    maps[0]?.()
+    await runs[0]
+    // Now the batch of runs 1..3 submits alone.
+    await until(() => maps.length === 2)
+    // Fail the batch map: its work must be released so the solo retries run two at a time under the cap.
+    maps[1]?.(new Error('batch map failed'))
+    await until(() => maps.length === 4)
+    expect(maps).toHaveLength(4)
+    maps[2]?.()
+    await until(() => maps.length === 5)
+    maps[3]?.()
+    maps[4]?.()
+    expect((await Promise.all(runs)).map((out) => out.length)).toEqual([1, 1, 1, 1])
+    await program.destroy()
+  })
+
+  it('caps in-flight runs of a heavy model opened through openWebGpuTarget', async () => {
+    const modelPlan = plan({
+      name: 'heavy',
+      input: { kind: 'tokens', max: 256, rows: [{ kind: 'shape' }] },
+      net: [
+        { kind: 'embed', size: 512 },
+        { kind: 'dense', size: 512, activation: 'relu' },
+        { kind: 'dense', size: 512, activation: 'relu' },
+        { kind: 'dense', size: 512, activation: 'relu' },
+      ],
+      head: { kind: 'tag', labels: ['a', 'b'] },
+    })
+    // 256 tokens * macsPerToken exceeds MAX_IN_FLIGHT_MACS (~202M > 150M).
+    expect(modelPlan.macsPerToken * 256).toBeGreaterThan(MAX_IN_FLIGHT_MACS)
+    const { device, maps, buffers } = fakeDevice({}, true)
+    const opened: Awaited<ReturnType<typeof openWebGpuTarget>> = await Reflect.apply(openWebGpuTarget, undefined, [
+      { kind: 'device', device },
+      modelPlan,
+      new Float32Array(modelPlan.size),
+      undefined,
+    ])
+    if (opened[0]) throw new Error(opened[0].message)
+    const { backend } = opened[1]
+    const { slots } = modelPlan
+    const rows = new Int32Array(256 * slots)
+    const runs = Array.from({ length: 4 }, () => backend.run({ rows, count: 256, slots }))
+    expect(maps).toHaveLength(1)
+    for (let k = 0; k < 4; k++) {
+      await until(() => maps.length > k)
+      expect(maps).toHaveLength(k + 1)
+      maps[k]?.()
+      const outcome = await runs[k]
+      expect(outcome?.[0]).toBeUndefined()
+    }
+    expect(buffers.filter((buffer) => buffer.label === 'readback')).toHaveLength(1)
+    await backend.destroy()
+  })
+
+  it('releases in-flight work when a readback allocation fails and retries the run', async () => {
+    const fail: Failures = {}
+    const { program, maps } = await programOn(fail, true, {
+      macs: (n) => n * (MAX_IN_FLIGHT_MACS / 2),
+    })
+    // Run 0 takes the first readback buffer; run 1 triggers a second readback allocation that fails and retries.
+    const first = program.run(Float32Array.of(0), 1, 4)
+    expect(maps).toHaveLength(1)
+    fail.readback = true
+    const second = program.run(Float32Array.of(1), 1, 4)
+    const third = program.run(Float32Array.of(2), 1, 4)
+    // Wait a tick for run 1's failed readback allocation to re-queue it and drop places to 1.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(maps).toHaveLength(1)
+    maps[0]?.()
+    await first
+    // Run 1 now reuses the first readback buffer and runs alone, followed by run 2.
+    await until(() => maps.length === 2)
+    maps[1]?.()
+    await second
+    await until(() => maps.length === 3)
+    maps[2]?.()
+    await third
+    await program.destroy()
   })
 })
 

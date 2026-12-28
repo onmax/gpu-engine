@@ -9,7 +9,7 @@ import type { WgslIo, WgslPass } from '../../src/kit/ops.ts'
 import { forwardOps } from '../../src/layers/index.ts'
 import { planOp } from '../helpers/gradcheck.ts'
 
-// WebGPU's default `maxComputeWorkgroupsPerDimension`, and the workgroup size of every pass.
+// WebGPU's default `maxComputeWorkgroupsPerDimension`, and the default workgroup size.
 const MAX_WORKGROUPS = 65535
 const WORKGROUP = 64
 /** The most invocations one row of workgroups holds. */
@@ -75,14 +75,20 @@ const perRun: readonly (readonly [string, (width: number) => WgslPass | undefine
 ]
 
 /** The dispatch covers the invocations of each of `count` runs, with every dimension within the limit. */
-function expectCovers(pass: WgslPass | undefined, n: number, invocations: number, runs: number): void {
+function expectCovers(
+  pass: WgslPass | undefined,
+  n: number,
+  invocations: number,
+  runs: number,
+  width = WORKGROUP,
+): void {
   const [x, y, z] = pass!.dispatch(n, runs)
   for (const size of [x, y, z]) expect(size).toBeLessThanOrEqual(MAX_WORKGROUPS)
-  expect(x * y * WORKGROUP).toBeGreaterThanOrEqual(invocations)
+  expect(x * y * width).toBeGreaterThanOrEqual(invocations)
   // A second row starts where a full first row ends, so a row before the last must be full, and no row is spare.
-  expect(y).toBe(Math.ceil(invocations / ROW))
+  expect(y).toBe(Math.ceil(invocations / (MAX_WORKGROUPS * width)))
   if (y > 1) expect(x).toBe(MAX_WORKGROUPS)
-  else expect(x).toBe(Math.ceil(invocations / WORKGROUP))
+  else expect(x).toBe(Math.ceil(invocations / width))
 }
 
 describe('WGSL dispatch', () => {
@@ -111,7 +117,7 @@ describe('WGSL dispatch', () => {
     for (const width of [2, 64, 130, ROW, ROW + 2, 2 * ROW + 2]) {
       for (const runs of [1, 3, 16_384]) {
         const pass = passOf(width)
-        expectCovers(pass, runs * 4, width, runs)
+        expectCovers(pass, runs * 4, width, runs, _name === 'pooled pool' ? 8 : WORKGROUP)
         expect(pass!.dispatch(runs * 4, runs)[2]).toBe(runs)
       }
     }
