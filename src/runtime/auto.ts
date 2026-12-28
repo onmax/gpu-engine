@@ -24,8 +24,8 @@ export interface Threshold {
   readonly macs: number
 }
 
-export function workText(macsPerToken: number, tokens: string, scoreMacs = 0): string {
-  return `${macsPerToken} multiply-adds per token * ${tokens}${scoreMacs ? ` + ${scoreMacs} for scoring` : ''}`
+export function scoringText(scoreMacs = 0): string {
+  return scoreMacs ? ` + ${scoreMacs} for scoring` : ''
 }
 
 /**
@@ -34,7 +34,7 @@ export function workText(macsPerToken: number, tokens: string, scoreMacs = 0): s
  */
 export function chooseBackend(macsPerToken: number, tokens: number, threshold: Threshold, scoreMacs = 0): Availability {
   const work = macsPerToken * tokens + scoreMacs
-  const numbers = `${workText(macsPerToken, `${tokens} tokens`, scoreMacs)} = ${work}`
+  const numbers = `${macsPerToken} multiply-adds per token * ${tokens} tokens${scoringText(scoreMacs)} = ${work}`
   if (work < threshold.macs) {
     return {
       backend: 'cpu',

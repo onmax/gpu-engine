@@ -10,7 +10,7 @@ import { createForwardScratch, type ForwardScratch } from '../kit/forward.ts'
 import { definitionHash, kindOf } from '../kit/plan-core.ts'
 import { decodeWithPlan } from '../kit/weights-read.ts'
 import { infoName, thresholdFor } from './adapter.ts'
-import { AUTO_WEBGPU_HARDWARE_MIN_MACS, chooseBackend, workText, type Threshold } from './auto.ts'
+import { AUTO_WEBGPU_HARDWARE_MIN_MACS, chooseBackend, scoringText, type Threshold } from './auto.ts'
 import { createPreviousRun, nextCapacity, REUSE_MIN_MACS, runCpu, type PreviousRun } from './cpu.ts'
 import { shareTable, type SharedRows } from './shared-rows.ts'
 import { checkTable, type EncodedTable } from './table.ts'
@@ -310,7 +310,7 @@ async function openAuto(
     auto: threshold,
     chosen: {
       backend: 'webgpu',
-      reason: `auto opened WebGPU on ${opened.where} and picks per run: webgpu when ${workText(modelPlan.macsPerToken, 'tokens', table?.vectors.length)} >= ${threshold.name} = ${threshold.macs}, else cpu; no run yet`,
+      reason: `auto opened WebGPU on ${opened.where} and picks per run: webgpu when ${modelPlan.macsPerToken} multiply-adds per token * tokens${scoringText(table?.vectors.length)} >= ${threshold.name} = ${threshold.macs}, else cpu; no run yet`,
     },
   }
 }
@@ -345,7 +345,7 @@ function lateAuto(
     open: () => (runner.opening ??= Promise.resolve().then(start)),
     chosen: {
       backend: 'cpu',
-      reason: `auto picks per run and WebGPU is not open yet: the first run where ${workText(modelPlan.macsPerToken, 'tokens', table?.vectors.length)} >= ${LOWEST.name} = ${LOWEST.macs} requests an adapter, cpu below`,
+      reason: `auto picks per run and WebGPU is not open yet: the first run where ${modelPlan.macsPerToken} multiply-adds per token * tokens${scoringText(table?.vectors.length)} >= ${LOWEST.name} = ${LOWEST.macs} requests an adapter, cpu below`,
     },
   }
   return runner
