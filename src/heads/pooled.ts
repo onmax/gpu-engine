@@ -7,7 +7,7 @@
 // `n * out`. Decode is the argmax label (first on a tie) or the logits as numbers.
 // The `retrieve` head runs the same pool and linear step (`poolLinear`, `poolLinearWgsl`) with `out = size`.
 
-import { INVOCATION, WORKGROUP, workgroups } from '../kit/dispatch.ts'
+import { INVOCATION, WORKGROUP, MAX_WORKGROUPS, workgroups } from '../kit/dispatch.ts'
 import type { HeadForwardOp, WgslIo, WgslPass } from '../kit/ops.ts'
 import type { OpPlan } from '../types.ts'
 import { pool, pooledDecode, poolLinear, type PooledHead } from './cpu.ts'
@@ -21,9 +21,9 @@ export function pooledTensors(op: OpPlan): { readonly weight: number; readonly b
   return { weight: weight.offset, bias: bias.offset }
 }
 
-// Two passes: pool (one invocation per channel, into `temp`), then the linear step (one invocation per output).
+// Two passes: pool (32 lanes per channel, into `temp`), then the linear step (one invocation per output).
 // The pool never overflows on finite inputs (SPEC.md section 5, `pooled` head): a channel whose largest magnitude is
-// above `2^120 / n` averages relative to its max instead of trusting its float32 sum.
+// above `2^120 / n` is summed again at a smaller scale.
 // A model whose buffers hold fewer than `2 * in` floats has `maxTokens` 1, where mean and max both equal the one
 // token, so it gets a single linear pass that reads the input directly.
 export function poolLinearWgsl(op: OpPlan, io: WgslIo): readonly WgslPass[] {
@@ -97,40 +97,49 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 @group(0) @binding(1) var<uniform> params: Params;
 @group(0) @binding(2) var<storage, read> input: array<f32>;
 @group(0) @binding(4) var<storage, read_write> temp: array<f32>;
-
-@compute @workgroup_size(${WORKGROUP})
-fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  let i = ${INVOCATION};
-  if (i >= IN_WIDTH) {
-    return;
-  }
+var<workgroup> sh: array<vec3<f32>, 256>;
+@compute @workgroup_size(8, 32)
+fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+  let base = (wid.y * ${MAX_WORKGROUPS}u + wid.x) * 8u;
   let n = params.length;
-  let first = id.z * n * IN_WIDTH + i;
-  let mean = id.z * 2u * IN_WIDTH + i;
-  let most = mean + IN_WIDTH;
-  if (n == 0u) {
-    temp[mean] = 0.0;
-    temp[most] = 0.0;
-    return;
-  }
-  let limit = 0x1p120f / f32(n);
+  let slot = lid.y * 8u + lid.x;
+  if (base >= IN_WIDTH) { return; }
+  let i = base + lid.x;
+  let ok = i < IN_WIDTH;
+  let mean = wid.z * 2u * IN_WIDTH + i;
+  let count = f32(max(n, 1u));
+  let first = wid.z * n * IN_WIDTH + i;
+  let limit = 0x1p120f / count;
   var sum = 0.0;
-  var best = input[first];
-  var t = 0u;
-  for (; t < n; t++) {
-    let value = input[first + t * IN_WIDTH];
-    if (abs(value) > limit) { break; }
-    sum += value;
-    best = max(best, value);
+  var best = 0.0;
+  var huge = 0.0;
+  if (ok && n > 0u) {
+    best = input[first];
+    for (var t = lid.y; t < n; t += 32u) {
+      let value = input[first + t * IN_WIDTH];
+      if (abs(value) > limit) { huge = 1.0; }
+      else { sum += value; }
+      best = max(best, value);
+    }
   }
-  if (t == n) {
-    temp[mean] = sum / f32(n);
-    temp[most] = best;
+  sh[slot] = vec3(sum, best, huge);
+  workgroupBarrier();
+  for (var d = 16u; d > 0u; d >>= 1u) {
+    if (lid.y < d) {
+      let o = sh[slot + d * 8u];
+      sum += o.x;
+      best = max(best, o.y);
+      huge = max(huge, o.z);
+      sh[slot] = vec3(sum, best, huge);
+    }
+    workgroupBarrier();
+  }
+  if (!ok || lid.y > 0u) { return; }
+  temp[mean + IN_WIDTH] = best;
+  if (huge == 0.0) {
+    temp[mean] = sum / count;
     return;
   }
-
-  // Scale by a power of two larger than n, leaving room for rounding in the sum. ldexp is exact, where WGSL lets a
-  // division be off by 2.5 ulp, which could push the clamp bound past the largest float32 once the scale is restored.
   let shift = i32(firstLeadingBit(n)) + 3;
   var scaledSum = 0.0;
   var least = input[first];
@@ -138,13 +147,11 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let value = input[first + k * IN_WIDTH];
     scaledSum += ldexp(value, -shift);
     least = min(least, value);
-    best = max(best, value);
   }
   temp[mean] = ldexp(clamp(scaledSum / f32(n), ldexp(least, -shift), ldexp(best, -shift)), shift);
-  temp[most] = best;
 }
 `,
-    dispatch: (_n, count) => workgroups(inWidth, count),
+    dispatch: (_n, count) => workgroups(inWidth, count, 8),
   }
   return [poolPass, linear]
 }
