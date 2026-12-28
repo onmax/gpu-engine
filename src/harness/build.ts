@@ -93,13 +93,16 @@ export function parseModule(
   file: string,
   source: string,
   root: string = dirname(file),
-  allowDynamicRelative = false,
+  installed = false,
 ): ParsedModule {
   const imports: ImportRecord[] = []
   const exports = new Map<string, string>()
   const edits: Edit[] = []
+  // Keep the entire file's comments when a notice may span several lines.
+  const stripProse = !installed && !/copyright|licen[cs]e|spdx|@preserve|©/iu.test(source)
   const tokens = tokenize(source, (from, to) => {
-    if (source.startsWith('#!', from) || source.startsWith('//# sourceMappingURL=', from))
+    const prose = stripProse && source.startsWith('// ', from)
+    if (prose || source.startsWith('#!', from) || source.startsWith('//# sourceMappingURL=', from))
       edits.push({ from, to, text: '' })
   })
   let held = 0
@@ -260,7 +263,7 @@ export function parseModule(
     if (text(index - 1) === '.') continue
     const next = at(index + 1)
     if (token.text === 'import' && next?.text === '(') {
-      if (allowDynamicRelative) {
+      if (installed) {
         const arg = at(index + 2)
         const close = at(index + 3)
         if (

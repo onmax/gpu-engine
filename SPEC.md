@@ -497,7 +497,7 @@ Verify cannot re-measure the test scores without a read, so it checks that the r
 
 ### Build
 
-`gpu-engine build` (a package's `npm run build`) writes what the package ships. It drops a module's hashbang (`#!` at the start of the file) and its `//# sourceMappingURL=` comments, which point at files the bundle does not ship; the same text inside a string or a template stays.
+`gpu-engine build` (a package's `npm run build`) writes what the package ships. It drops a module's hashbang (`#!` at the start of the file) and its `//# sourceMappingURL=` comments, which point at files the bundle does not ship; the same text inside a string or a template stays. To keep shipped models small, it also drops ordinary `// ` line comments from the model’s own modules, preserving copyright and licence notices and leaving dependency comments alone.
 
 It loads the package like every other command, then:
 
