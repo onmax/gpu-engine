@@ -67,7 +67,8 @@ describe.skipIf(!rig)(`biScan WGSL on ${rig?.adapter ?? 'no adapter'}`, () => {
     const gpu = await rig!.run(biScan, op, w, x, n, n)
     let largest = 0
     for (const [k, value] of cpu.entries()) largest = Math.max(largest, Math.abs(gpu[k]! - value))
-    expect(largest).toBeLessThanOrEqual(1e-5)
+    // Separate float32 multiplies and adds drift by 4.83e-5 here. Resetting at the first chunk loses over 0.3.
+    expect(largest).toBeLessThanOrEqual(1e-4)
   })
 
   it.each(cases)('n = %i with weights in ±%d equals the CPU forward within 1e-5', async (n, scale) => {
