@@ -1,8 +1,31 @@
 // `biScan` layer: initialisation and hand-written backward pass through time.
 
 import type { OpCache, TrainOp } from '../kit/ops.ts'
-import type { BiScanLayer } from '../types.ts'
-import { biScanTensors } from './biscan.ts'
+import type { BiScanLayer, OpPlan } from '../types.ts'
+import { scanOffsets } from './biscan.ts'
+
+/** Offsets of one direction's four tensors in the parameter array. */
+interface ScanDirection {
+  readonly gateWeight: number
+  readonly gateBias: number
+  readonly candidateWeight: number
+  readonly candidateBias: number
+}
+
+/** The forward direction's tensors, then the backward direction's (SPEC.md section 5, Tensors). */
+function biScanTensors(op: OpPlan<BiScanLayer>): readonly [ScanDirection, ScanDirection] {
+  const offsets = scanOffsets(op)
+  const direction = (first: number): ScanDirection => {
+    const [gateWeight, gateBias, candidateWeight, candidateBias] = offsets.slice(first, first + 4)
+    return {
+      gateWeight: gateWeight ?? 0,
+      gateBias: gateBias ?? 0,
+      candidateWeight: candidateWeight ?? 0,
+      candidateBias: candidateBias ?? 0,
+    }
+  }
+  return [direction(0), direction(4)]
+}
 
 function cached(cache: OpCache, name: string): Float32Array | Int32Array {
   const value = cache.get(name)

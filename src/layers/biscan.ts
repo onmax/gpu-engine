@@ -14,37 +14,9 @@ import { biScanForward } from './cpu.ts'
 
 export { biScanForward }
 
-/** Offsets of one direction's four tensors in the parameter array. */
-export interface ScanDirection {
-  readonly gateWeight: number
-  readonly gateBias: number
-  readonly candidateWeight: number
-  readonly candidateBias: number
-}
-
-function scanOffsets(op: OpPlan<BiScanLayer>): number[] {
+export function scanOffsets(op: OpPlan<BiScanLayer>): number[] {
   if (op.tensors.length !== 8) throw new Error(`biScan op ${op.index} has ${op.tensors.length} tensors, expected 8`)
   return op.tensors.map((tensor) => tensor.offset)
-}
-
-/** The forward direction's tensors, then the backward direction's (SPEC.md section 5, Tensors). */
-export function biScanTensors(op: OpPlan<BiScanLayer>): readonly [ScanDirection, ScanDirection] {
-  const offsets = scanOffsets(op)
-  const direction = (first: number): ScanDirection => {
-    const [gateWeight, gateBias, candidateWeight, candidateBias] = offsets.slice(first, first + 4)
-    return {
-      gateWeight: gateWeight ?? 0,
-      gateBias: gateBias ?? 0,
-      candidateWeight: candidateWeight ?? 0,
-      candidateBias: candidateBias ?? 0,
-    }
-  }
-  return [direction(0), direction(4)]
-}
-
-/** Token visited at `step` of a scan over `n` tokens: left to right for direction 0, right to left for 1. */
-export function scanToken(direction: number, step: number, n: number): number {
-  return direction === 0 ? step : n - 1 - step
 }
 
 export const biScan: ForwardOp<BiScanLayer> = {
