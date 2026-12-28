@@ -23,6 +23,12 @@ const SHADER_STAGE_COMPUTE = 0x4
  */
 export const MAX_RUNS_IN_FLIGHT = 16
 
+/**
+ * Multiply-adds in flight across queued submits of a program. Bounds how much compute a burst of long runs can stack
+ * on a shared GPU queue (avoiding render-frame stalls and excess readback buffers) while always allowing one submit.
+ */
+export const MAX_IN_FLIGHT_MACS = 150_000_000
+
 /** What one set of buffers holds, for runs of up to `maxTokens` tokens. */
 export interface BufferSizes {
   /** Elements the input buffer holds: `maxTokens * slots` rows or `maxTokens * inWidth` floats. */
@@ -51,6 +57,8 @@ export interface ProgramOptions extends BufferSizes {
   readonly short?: readonly BufferSizes[]
   /** Lets overlapping runs share a submit. Absent, each run has its own. */
   readonly batch?: BatchOptions
+  /** Multiply-adds of one run of `n` tokens, capped across submits in flight by `MAX_IN_FLIGHT_MACS`. */
+  readonly macs?: (n: number) => number
 }
 
 export interface Program {
@@ -58,8 +66,9 @@ export interface Program {
    * Uploads the input and the token count, runs every pass in one command encoder and reads back the first
    * `outputLength` floats of the last op's output. Rejects on a validation error, and after `destroy`. Runs may
    * overlap: those of one set share its input and scratch buffers, are submitted in call order, and each gets the result
-   * it gets alone. At most `MAX_RUNS_IN_FLIGHT` are on the queue; later ones wait for a free place. With `batch`, short
-   * runs of one tick share a submit.
+   * it gets alone. At most `MAX_RUNS_IN_FLIGHT` submits (and at most `MAX_IN_FLIGHT_MACS` multiply-adds when `macs` is
+   * given, always allowing one submit) are on the queue; later ones wait in call order. With `batch`, short runs of one
+   * tick share a submit.
    */
   run(input: Int32Array | Float32Array, n: number, outputLength: number): Promise<Float32Array>
   /** Frees the buffers once the runs already called have finished. The device stays usable. */
@@ -144,7 +153,7 @@ export async function createProgram(
   options: ProgramOptions,
   stopped?: Promise<never>,
 ): Promise<Program> {
-  const { weights, tailWeights, ops, inputLength, scratchLength, maxOutputLength, short = [] } = options
+  const { weights, tailWeights, ops, inputLength, scratchLength, maxOutputLength, short = [], macs } = options
   if (ops.length === 0) throw new Error('a program needs at least one op')
   if (maxOutputLength > scratchLength) {
     throw new Error(`output of ${maxOutputLength} floats exceeds the scratch buffer of ${scratchLength}`)
@@ -371,13 +380,15 @@ export async function createProgram(
   }
 
   let inFlight = 0
+  let inFlightWork = 0
   let places = MAX_RUNS_IN_FLIGHT
   // Runs without a place on the queue, in call order.
   const waiting: Run[] = []
 
   /** Takes a place on the queue for the runs, which share a submit when there is more than one. */
-  async function start(runs: readonly Run[]): Promise<void> {
+  async function start(runs: readonly Run[], cost: number): Promise<void> {
     inFlight += 1
+    inFlightWork += cost
     if (batcher !== undefined && runs.length > 1) {
       // No batch starts after one that failed, so each of its runs goes alone and reports what it reports alone.
       await batcher.submit(runs).catch(() => waiting.unshift(...runs))
@@ -386,6 +397,7 @@ export async function createProgram(
         await runOnce(run).then((output) => (output ? run.resolve(output) : waiting.unshift(run)), run.reject)
     }
     inFlight -= 1
+    inFlightWork -= cost
     startWaiting()
   }
 
@@ -395,7 +407,18 @@ export async function createProgram(
   /** Fills the free places from the runs that wait, each with as many runs as fit in a batch. */
   function startWaiting(): void {
     while (waiting.length > 0 && inFlight < places) {
-      void start(waiting.splice(0, Math.max(1, batcher?.fit(waiting, isReady) ?? 1)))
+      const count = Math.max(1, batcher?.fit(waiting, isReady) ?? 1)
+      let cost = 0
+      if (macs !== undefined) {
+        for (let k = 0; k < count; k++) {
+          const run = waiting[k]
+          if (run === undefined) continue
+          const fit = sizesFor(run)
+          if (!tried.has(fit) || sets.has(fit)) cost += macs(run.n)
+        }
+      }
+      if (inFlight > 0 && cost > 0 && inFlightWork + cost > MAX_IN_FLIGHT_MACS) break
+      void start(waiting.splice(0, count), cost)
     }
   }
 
