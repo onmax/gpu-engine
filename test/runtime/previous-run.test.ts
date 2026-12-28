@@ -20,6 +20,7 @@ const dense = (size: number, activation: 'relu' | 'tanh' | 'none'): Layer => ({ 
 
 const nets: readonly (readonly [name: string, net: readonly Layer[]])[] = [
   ['embed', [embed(64)]],
+  ['pointwise', [embed(32), dense(32, 'relu')]],
   ['one conv', [embed(48), conv(3)]],
   ['stacked convs of two radii', [embed(40), conv(7), dense(41, 'tanh'), conv(3)]],
   ['one scan', [embed(24), biScan(12)]],
@@ -187,6 +188,27 @@ describe('a run that repeats most of the previous one', () => {
     // Back, and one token removed from the middle: the 4 and then 6 windows that cross the gap.
     expect(await tanhCalls(() => loaded.run(text))).toBe((5 + 5 + 7) * 40)
     expect(await tanhCalls(() => loaded.run(doc.toSpliced(100, 1).join(' ')))).toBe((4 + 4 + 6) * 40)
+  })
+
+  it('shifts a clipped suffix after an insertion and stops at a changed flag', async () => {
+    const definition = model([embed(32), dense(32, 'tanh')], tag, 128)
+    const { bytes } = seededWeights(definition)
+    const loaded = await loadModel(bytes, { backend: 'cpu' })
+    const doc = words(128)
+    const on = doc.map((_, i) => i % 3 === 0)
+    for (const word of ['東京', 'cafe\u0301', '🙂', 'ไทย']) {
+      doc.splice(20, 0, word)
+      on.splice(20, 0, true)
+      if (word === 'ไทย') on[50] = !on[50]
+      const input = { text: doc.join(' '), flags: { on } }
+      const fresh = await loadModel(bytes, { backend: 'cpu' })
+      const expected = await fresh.run(input)
+      const calls = await tanhCalls(async () => {
+        expect(await loaded.run(input)).toEqual(expected)
+      })
+      if (word === '🙂') expect(calls).toBe(32)
+      if (word === 'ไทย') expect(calls).toBe(31 * 32)
+    }
   })
 
   it('stops a scan where its state is the kept one', async () => {
