@@ -218,6 +218,7 @@ async function compileModel(
         ops: passes,
         ...bufferSizes(plan, maxWidth, tail),
         batch: { inputWidth: plan.slots, maxWidth },
+        macs: (n) => plan.macsPerToken * n + (tail?.weights.length ?? 0),
       },
       lost,
     ),
