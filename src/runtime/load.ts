@@ -701,6 +701,7 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
         if (isOutput(output)) {
           if (
             state.table &&
+            !destroyed.has(model) &&
             !state.runner.open &&
             !state.runner.gpu &&
             typeof input === 'string' &&

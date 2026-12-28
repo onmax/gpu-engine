@@ -5,11 +5,12 @@ import { featurize } from '../../src/kit/featurize.ts'
 import { forward } from '../../src/kit/forward.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { encode, toWeightsFile } from '../../src/kit/weights.ts'
+import { states } from '../../src/runtime/load.ts'
 import { runLogits } from '../../src/runtime/logits.ts'
 import { encodeTable } from '../../src/runtime/encode-table.ts'
 import type { Model, ModelDefinition, RunResult, TableRow } from '../../src/types.ts'
 import { retrieveModel } from '../helpers/retrieve-task.ts'
-import { seededWeights, tagModel } from './model.ts'
+import { seededWeights, tagModel, wideModel } from './model.ts'
 
 const table: TableRow[] = [
   { id: 'open', text: 'open a file' },
@@ -47,18 +48,32 @@ describe('run with a limit', () => {
     text: `${words[row % 8]} ${words[(row >> 3) % 8]} ${words[(row >> 6) % 8]}`,
   }))
 
+  it('does not retain an in-flight ranking when auto falls back to CPU after destroy', async () => {
+    const definition = { ...wideModel, head: retrieveModel.head }
+    const gpu = { requestAdapter: () => Promise.resolve(null) }
+    const model = await loadUnchecked(seededWeights(definition).bytes, { backend: 'auto', definition, table, gpu })
+    const state = states.get(model)
+    if (!state?.ok || !state.runner.open) throw new Error('expected a deferred adapter request')
+    const pending = runUnchecked(model, 'a '.repeat(256), { limit: 1 })
+    expect(state.runner.opening).toBeDefined()
+    await model.destroy()
+    expect((await pending)[0]).toBeUndefined()
+    expect(state.ranking).toBeUndefined()
+  })
+
   it('isolates repeated CPU results and respects a changed limit, input or destroyed model', async () => {
     const model = await loadModel(bytes, { backend: 'cpu', definition: retrieveModel, table: many })
     const [, full] = await model.run('open')
+    const [, other] = await model.run('file')
     const [, first] = await model.run('open', { limit: 3 })
-    if (!first || !full) throw new Error('expected a ranking')
+    if (!first || !full || !other) throw new Error('expected a ranking')
+    expect(other[0]).not.toEqual(full[0])
     Object.assign(first[0]!, { id: 'changed', score: -42 })
     first.length = 0
     const [, next] = await model.run('open', { limit: 3 })
     expect(next).toEqual(full.slice(0, 3))
     expect(await model.run('open', { limit: 1 })).toEqual([undefined, full.slice(0, 1)])
-    const [, other] = await model.run('file')
-    expect(await model.run('file', { limit: 1 })).toEqual([undefined, other?.slice(0, 1)])
+    expect(await model.run('file', { limit: 1 })).toEqual([undefined, other.slice(0, 1)])
     await model.destroy()
     expect((await model.run('file', { limit: 1 }))[0]).toBeDefined()
   })
