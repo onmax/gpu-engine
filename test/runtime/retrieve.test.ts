@@ -320,4 +320,78 @@ describe('loadModel with a retrieve head', () => {
     const [error] = await model.run('3 kg')
     expect(error).toBeUndefined()
   })
+
+  it.each<[string, () => TableRow[]]>([
+    ['0% duplicates', () => Array.from({ length: 200 }, (_, i) => ({ id: `u-${i}`, text: `unique item ${i}` }))],
+    ['50% duplicates', () => Array.from({ length: 200 }, (_, i) => ({ id: `d50-${i}`, text: `half item ${i % 100}` }))],
+    ['90% duplicates', () => Array.from({ length: 200 }, (_, i) => ({ id: `d90-${i}`, text: `dense item ${i % 20}` }))],
+    [
+      'adjacent duplicates under probe threshold',
+      () =>
+        Array.from({ length: 30 }, (_, i) => ({
+          id: `adj-${i}`,
+          text: i < 10 ? '' : `group ${Math.floor(i / 5)}`,
+        })),
+    ],
+  ])('matches fresh per-row encoding bit-for-bit (Object.is) on %s', async (_name, makeRows) => {
+    const rows = makeRows()
+    const size = modelPlan.outWidth
+    const encoded = encodeTable(modelPlan, weights, rows)
+    const fresh = new Float32Array(rows.length * size)
+    for (let i = 0; i < rows.length; i++) {
+      const features = featurize(modelPlan.definition.input, rows[i]!.text)
+      const vec = forward(modelPlan, weights, features.rows, features.count)
+      fresh.set(vec.subarray(0, size), i * size)
+    }
+    for (let i = 0; i < fresh.length; i++) {
+      expect(Object.is(encoded.vectors[i], fresh[i])).toBe(true)
+    }
+    const model = await loadModel(bytes, { backend: 'cpu', definition: retrieveModel, table: rows })
+    for (const input of ['half item 7', 'dense item 3', 'group 4', '']) {
+      const [logitsError, raw] = await runLogits(model, input)
+      if (logitsError) throw new Error(logitsError.code)
+      const qFeatures = featurize(modelPlan.definition.input, input)
+      const query = forward(modelPlan, weights, qFeatures.rows, qFeatures.count)
+      const expectedScores = scoreRows(query, fresh, rows.length, size)
+      for (let i = 0; i < expectedScores.length; i++) {
+        expect(Object.is(raw.logits[i], expectedScores[i])).toBe(true)
+      }
+      const [runError, ranking] = await model.run(input)
+      if (runError) throw new Error(runError.code)
+      const expectedRanking = rows
+        .map((row, index) => ({ id: row.id, score: expectedScores[index]! }))
+        .toSorted((a, b) => b.score - a.score)
+      expect(ranking).toEqual(expectedRanking)
+    }
+  })
+
+  it('rejects sparse, null and throwing-getter rows in checkTable with exact errors', async () => {
+    const sparse: unknown[] = []
+    sparse.length = 2
+    sparse[0] = { id: 'ok', text: 'a' }
+    const mSparse = await loadUnchecked(bytes, { backend: 'cpu', table: sparse })
+    const [sparseErr] = await mSparse.run('a')
+    expect(sparseErr?.code).toBe('RUN_TABLE_MISSING')
+    expect(sparseErr?.message).toContain('table[1]')
+
+    const mNull = await loadUnchecked(bytes, { backend: 'cpu', table: [null] })
+    const [nullErr] = await mNull.run('a')
+    expect(nullErr?.code).toBe('RUN_TABLE_MISSING')
+    expect(nullErr?.message).toContain('table[0]')
+
+    const mThrow = await loadUnchecked(bytes, {
+      backend: 'cpu',
+      table: [
+        {
+          get id() {
+            throw new Error('boom')
+          },
+          text: 'a',
+        },
+      ],
+    })
+    const [throwErr] = await mThrow.run('a')
+    expect(throwErr?.code).toBe('RUN_FAILED')
+    expect(throwErr?.message).toContain('boom')
+  })
 })
