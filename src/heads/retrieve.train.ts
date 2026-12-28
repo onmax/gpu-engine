@@ -51,7 +51,8 @@ export function sampleCandidates(gold: ArrayLike<number>, rows: number, negative
 /** The first `negatives` places of a Fisher-Yates shuffle over the list of every row that is not in `right`. */
 function drawListed(right: readonly number[], rows: number, negatives: number, random: Random): number[] {
   const others: number[] = []
-  for (let r = 0; r < rows; r++) if (!right.includes(r)) others.push(r)
+  const excluded = right.length > 32 ? new Set(right) : undefined
+  for (let r = 0; r < rows; r++) if (!(excluded ? excluded.has(r) : right.includes(r))) others.push(r)
   const take = Math.min(negatives, others.length)
   for (let j = 0; j < take; j++) {
     const k = j + Math.floor(random() * (others.length - j))
@@ -72,13 +73,16 @@ function drawUnlisted(right: readonly number[], rows: number, negatives: number,
   const at = (place: number): number => {
     const moved = swapped.get(place)
     if (moved !== undefined) return moved
-    // The row at a place no swap changed: step over every gold row at or below it.
-    let row = place
-    for (const goldRow of skipped) {
-      if (goldRow > row) break
-      row++
+    if (skipped.length === 1) return place < skipped[0]! ? place : place + 1
+    // Before skipped[i] there are skipped[i] - i eligible rows. Count the exclusions before this place.
+    let low = 0
+    let high = skipped.length
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2)
+      if (skipped[mid]! - mid <= place) low = mid + 1
+      else high = mid
     }
-    return row
+    return place + low
   }
   const count = rows - skipped.length
   const take = Math.min(negatives, count)
