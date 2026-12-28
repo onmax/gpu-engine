@@ -240,14 +240,19 @@ export async function createProgram(
   const tried = new Map<BufferSizes, Promise<NoBuffersError | undefined>>()
   if (weights.length > 0)
     device.queue.writeBuffer(weightBuffer, 0, weights.buffer, weights.byteOffset, weights.byteLength)
-  if (tailWeights !== undefined && tailWeights.length > 0)
-    device.queue.writeBuffer(
-      weightBuffer,
-      weights.byteLength,
-      tailWeights.buffer,
-      tailWeights.byteOffset,
-      tailWeights.byteLength,
-    )
+  if (tailWeights) {
+    // Smaller writes reduce first-run latency for large tables on Apple Metal.
+    const chunk = 4 * 1024 * 1024
+    for (let offset = 0; offset < tailWeights.byteLength; offset += chunk) {
+      device.queue.writeBuffer(
+        weightBuffer,
+        weights.byteLength + offset,
+        tailWeights.buffer,
+        tailWeights.byteOffset + offset,
+        Math.min(chunk, tailWeights.byteLength - offset),
+      )
+    }
+  }
 
   // Every compile starts before the first await, so every scope is pushed and popped in this synchronous part.
   const compiles: Promise<{

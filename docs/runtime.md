@@ -78,17 +78,19 @@ An error is a diagnostic: `{ code, message, why, fix }`. Its type is `RunError`,
 | `webgpu` | WebGPU, or `RUN_BACKEND_UNAVAILABLE` without a device, an entry point or an adapter |
 | `auto`   | The first rule below that applies                                                   |
 
+For `auto`, `scoreMacs` is the number of retrieve table rows times the vector size, counted once per run even with a ranking limit. It is zero for other heads. `availability` has only the definition and uses zero, so a loaded retrieve model can choose WebGPU even when the definition alone predicts CPU. The per-token count in `inspect()` excludes scoring.
+
 `auto` rules, in order:
 
 1. No WebGPU device and no entry point (no valid `device`, no `gpu` option and no `navigator.gpu`): CPU.
-2. `macsPerToken * input.max < AUTO_WEBGPU_HARDWARE_MIN_MACS`: CPU, without requesting an adapter, since no run of this model can reach either [threshold](#the-threshold).
+2. `macsPerToken * input.max + scoreMacs < AUTO_WEBGPU_HARDWARE_MIN_MACS`: CPU, without requesting an adapter, since no run of this model can reach either [threshold](#the-threshold).
 3. The entry point finds no adapter: CPU. A `device` skips this rule.
-4. `macsPerToken * input.max` is below the threshold of the adapter found (or the one the `device` came from): CPU, without opening a device.
+4. `macsPerToken * input.max + scoreMacs` is below the threshold of the adapter found (or the one the `device` came from): CPU, without opening a device.
 5. The WebGPU code does not load, or the device or a pipeline fails to start: CPU.
-6. Otherwise the model opens WebGPU and picks per run: the CPU when `macsPerToken * tokens` is below that threshold, WebGPU from there.
+6. Otherwise the model opens WebGPU and picks per run: the CPU when `macsPerToken * tokens + scoreMacs` is below that threshold, WebGPU from there.
 7. The device has no memory for the buffers of a run of that length, or refuses them: CPU for that run and for later runs of a length that needs those buffers, whether they overlap or not. Shorter runs still use WebGPU.
 
-With `gpu` or `navigator.gpu`, rules 3 to 6 wait for the first run of `AUTO_WEBGPU_HARDWARE_MIN_MACS` multiply-adds (`macsPerToken * tokens`) or more, so an app that only runs short inputs never requests an adapter or opens a device. That first long run waits for WebGPU to open, as do the long runs that start in the meantime; shorter runs never wait. It is tried once: if there is no adapter or WebGPU fails to start, the model stays on the CPU. With a `device`, every rule applies at load. To pay for the opening before the first real input, run a text of `input.max` tokens once.
+With `gpu` or `navigator.gpu`, rules 3 to 6 wait for the first run of `AUTO_WEBGPU_HARDWARE_MIN_MACS` multiply-adds (`macsPerToken * tokens + scoreMacs`) or more, so an app that only makes runs below the threshold never requests an adapter or opens a device. That first long run waits for WebGPU to open, as do the long runs that start in the meantime; shorter runs never wait. It is tried once: if there is no adapter or WebGPU fails to start, the model stays on the CPU. With a `device`, every rule applies at load. To pay for the opening before the first real input, run a text of `input.max` tokens once.
 
 `inspect()` returns the backend of the latest run (before any run, of the load, which is `cpu` with "WebGPU is not open yet" for a model that may open it later), the rule that chose it with its numbers, the byte length of the weights file, the multiply-adds per token, `inputMax`, the loaded definition's token limit (`input.max`), and `head`, its head kind (`tag`, `pooled` or `retrieve`); both are absent when loading failed. `availability({ definition, gpu?, device? })` answers what `auto` would choose for a model of that definition before its weights load: it applies rules 1 to 4, without opening a device. For every model trained here rule 2 applies, so it answers `cpu`, as `auto` runs it. When it answers `webgpu`, its reason names the token count from which a run reaches the threshold; shorter runs still use the CPU.
 
@@ -103,10 +105,14 @@ The threshold is a number of multiply-adds per run, and the adapter picks which 
 
 `scripts/bench-threshold.ts` measured both. It runs tag models of widths 8 to 256 on inputs of 1 to 256 tokens through `loadModel` on both backends and takes the smallest count from which WebGPU won every measured cell. On the M4 that was 847,872, and the hardware threshold is 15.1 times that, because one GPU stands for all of them: at the threshold WebGPU was 4.9 to 16.6 times faster than the CPU, so a GPU up to 4.9 times slower next to the same CPU would still break even (modelled, not measured). Real browser: not run.
 
+**For a one-off lookup, use `backend: 'cpu'`.** In the original routing benchmark on Apple M4 Metal with Node 24, a one-token query for the top 10 results from 8,192 rows of 4,096 values took 24 ms on CPU and 79 ms with `auto` opening WebGPU. Warm queries took 15.50 ms on CPU and 2.31 ms on WebGPU. At those rates, five more queries on the same loaded model recover the extra 55 ms, so `auto` pulls ahead on the sixth query. This estimate predates the CPU cache for identical limited queries and the smaller table uploads.
+
+The runtime now uploads the table in 4 MiB chunks. In a separate comparison on the same M4 within one process, the median first query across 16 model openings per version fell from 29.6 to 22.2 ms. Warm queries still took about 2 ms. Startup varies with device and load. Real browser: not run.
+
 What `auto` does not weigh:
 
 - **Load time.** The threshold compares warm runs. The first run at or above the hardware threshold waits for WebGPU to open (the load does, with a `device`). Opening the device and compiling the pipelines took 7 to 10 ms with cached shaders and 94 to 659 ms with new ones, and 3.2 s in the worst load seen on a busy machine. A model at the threshold earns that back after up to about 120 full-length runs (about 570 for the worst load). For a model you run once, ask for `'cpu'`.
-- **How fast this GPU is.** `auto` times nothing: its choice depends only on the adapter, the model and the token count. On a GPU that is weak next to its CPU, WebGPU can be the slower one (modelled: up to 1.6 times the CPU's time on a GPU 8 times slower than the M4's). To find out on a device, load the model with `'cpu'` and with `'webgpu'`, time a few runs of each on different inputs, and ask for the faster one.
+- **How fast this GPU is.** `auto` times nothing: its choice depends only on the adapter, the model, its table and the token count. On a GPU that is weak next to its CPU, WebGPU can be the slower one (modelled: up to 1.6 times the CPU's time on a GPU 8 times slower than the M4's). To find out on a device, load the model with `'cpu'` and with `'webgpu'`, time a few runs of each on different inputs, and ask for the faster one.
 - **One long input among short ones.** The first long run opens a device, which stays open until `destroy()` even when every later run is short.
 - **A lost device.** From then on every run at or above the threshold returns `RUN_GPU_FAILED`, while shorter ones still run on the CPU. Load the model again to recover.
 
