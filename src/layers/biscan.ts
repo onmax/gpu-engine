@@ -22,13 +22,16 @@ export interface ScanDirection {
   readonly candidateBias: number
 }
 
+function scanOffsets(op: OpPlan<BiScanLayer>): number[] {
+  if (op.tensors.length !== 8) throw new Error(`biScan op ${op.index} has ${op.tensors.length} tensors, expected 8`)
+  return op.tensors.map((tensor) => tensor.offset)
+}
+
 /** The forward direction's tensors, then the backward direction's (SPEC.md section 5, Tensors). */
 export function biScanTensors(op: OpPlan<BiScanLayer>): readonly [ScanDirection, ScanDirection] {
-  if (op.tensors.length !== 8) throw new Error(`biScan op ${op.index} has ${op.tensors.length} tensors, expected 8`)
+  const offsets = scanOffsets(op)
   const direction = (first: number): ScanDirection => {
-    const [gateWeight, gateBias, candidateWeight, candidateBias] = op.tensors
-      .slice(first, first + 4)
-      .map((tensor) => tensor.offset)
+    const [gateWeight, gateBias, candidateWeight, candidateBias] = offsets.slice(first, first + 4)
     return {
       gateWeight: gateWeight ?? 0,
       gateBias: gateBias ?? 0,
@@ -44,10 +47,6 @@ export function scanToken(direction: number, step: number, n: number): number {
   return direction === 0 ? step : n - 1 - step
 }
 
-/** One direction's tensor offsets as a WGSL constant: gate weight, gate bias, candidate weight, candidate bias. */
-const wgslOffsets = (tensors: ScanDirection): string =>
-  `array<u32, 4>(${tensors.gateWeight}u, ${tensors.gateBias}u, ${tensors.candidateWeight}u, ${tensors.candidateBias}u)`
-
 export const biScan: ForwardOp<BiScanLayer> = {
   forward: biScanForward,
 
@@ -57,16 +56,15 @@ export const biScan: ForwardOp<BiScanLayer> = {
   wgsl(op) {
     const { inWidth, outWidth } = op
     const size = op.spec.size
-    const [forwardTensors, backwardTensors] = biScanTensors(op)
+    // Each direction stores the gate weight, gate bias, candidate weight and candidate bias in order.
+    const offsets = scanOffsets(op)
     const project: WgslPass = {
       label: `biScan ${op.index} project`,
       code: /* wgsl */ `
 const IN_WIDTH: u32 = ${inWidth}u;
 const OUT_WIDTH: u32 = ${outWidth}u;
 const SIZE: u32 = ${size}u;
-// Per direction: gate weight, gate bias, candidate weight, candidate bias.
-const FORWARD: array<u32, 4> = ${wgslOffsets(forwardTensors)};
-const BACKWARD: array<u32, 4> = ${wgslOffsets(backwardTensors)};
+const OFFSETS = array<u32, 8>(${offsets.join(', ')});
 
 struct Params { n: u32 }
 
@@ -85,14 +83,11 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let t = index / OUT_WIDTH;
   let channel = index % OUT_WIDTH;
   let d = channel % SIZE;
-  var tensors = FORWARD;
-  if (channel >= SIZE) {
-    tensors = BACKWARD;
-  }
-  let gateRow = tensors[0] + d * IN_WIDTH;
-  let candidateRow = tensors[2] + d * IN_WIDTH;
-  var zGate = weights[tensors[1] + d];
-  var zCandidate = weights[tensors[3] + d];
+  let dir = select(0u, 4u, channel >= SIZE);
+  let gateRow = OFFSETS[dir] + d * IN_WIDTH;
+  let candidateRow = OFFSETS[dir + 2u] + d * IN_WIDTH;
+  var zGate = weights[OFFSETS[dir + 1u] + d];
+  var zCandidate = weights[OFFSETS[dir + 3u] + d];
   for (var i = 0u; i < IN_WIDTH; i++) {
     let value = input[t * IN_WIDTH + i];
     zGate += weights[gateRow + i] * value;
@@ -125,13 +120,11 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
 
   if (base >= OUT_WIDTH || n == 0u) { return; }
   let channel = base + lid.x;
-  let ok = channel < OUT_WIDTH;
-  let backward = channel >= SIZE;
   let first = wid.z * n;
-  var bounds = vec2(-2.0, 2.0);
-  if (ok && start > 0u && start < end) {
+  var bounds = select(vec2(-2.0, 2.0), vec2(0.0), start <= 128u);
+  if (channel < OUT_WIDTH && start < end) {
     for (var step = max(start, 128u) - 128u; step < start; step++) {
-      let at = (first + select(step, n - 1u - step, backward)) * OUT_WIDTH + channel;
+      let at = (first + select(step, n - 1u - step, channel >= SIZE)) * OUT_WIDTH + channel;
       let gate = output[at];
       bounds = gate * bounds + (1.0 - gate) * temp[at];
     }
@@ -139,14 +132,14 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
   }
   storageBarrier();
   workgroupBarrier();
-  if (!ok) { return; }
+  if (channel >= OUT_WIDTH) { return; }
   if (atomicLoad(&serial[lid.x]) != 0u) {
     if (lid.y != 0u) { return; }
     end = n;
   }
-  var state = select(bounds.x, 0.0, start == 0u);
+  var state = bounds.x;
   for (var step = start; step < end; step++) {
-    let at = (first + select(step, n - 1u - step, backward)) * OUT_WIDTH + channel;
+    let at = (first + select(step, n - 1u - step, channel >= SIZE)) * OUT_WIDTH + channel;
     let gate = output[at];
     state = gate * state + (1.0 - gate) * temp[at];
     output[at] = state;

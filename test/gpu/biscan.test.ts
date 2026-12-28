@@ -52,7 +52,7 @@ const shapes = [
 const wideCases = shapes.flatMap(([inWidth, size]) => [1, 2, 256].map((n) => [inWidth, size, n] as const))
 
 describe.skipIf(!rig)(`biScan WGSL on ${rig?.adapter ?? 'no adapter'}`, () => {
-  it.each([0, 1, 2, 127, 128, 129, 511, 512, 4095])('handles chunk boundaries at n = %i', async (n) => {
+  it.each([0, 1, 2, 127, 128, 129, 192, 257, 511, 512, 4095])('handles chunk boundaries at n = %i', async (n) => {
     for (const size of [1, 3, 7, 8, 9, 32, 64]) {
       expect(await maxDifference({ inWidth: 8, size, n, maxTokens: 4096, scale: 0.5 })).toBeLessThanOrEqual(1e-5)
     }
