@@ -105,6 +105,8 @@ The threshold is a number of multiply-adds per run, and the adapter picks which 
 
 `scripts/bench-threshold.ts` measured both. It runs tag models of widths 8 to 256 on inputs of 1 to 256 tokens through `loadModel` on both backends and takes the smallest count from which WebGPU won every measured cell. On the M4 that was 847,872, and the hardware threshold is 15.1 times that, because one GPU stands for all of them: at the threshold WebGPU was 4.9 to 16.6 times faster than the CPU, so a GPU up to 4.9 times slower next to the same CPU would still break even (modelled, not measured). Real browser: not run.
 
+**For a one-off lookup, use `backend: 'cpu'`.** On Apple M4 Metal with Node 24, a one-token query for the top 10 results from 8,192 rows of 4,096 values took 24 ms on CPU and 79 ms with `auto` opening WebGPU. Warm queries took 15.50 ms on CPU and 2.31 ms on WebGPU. At those rates, five more queries on the same loaded model recover the extra 55 ms, so `auto` pulls ahead on the sixth query. This estimate depends on the device and workload. Real browser: not run.
+
 What `auto` does not weigh:
 
 - **Load time.** The threshold compares warm runs. The first run at or above the hardware threshold waits for WebGPU to open (the load does, with a `device`). Opening the device and compiling the pipelines took 7 to 10 ms with cached shaders and 94 to 659 ms with new ones, and 3.2 s in the worst load seen on a busy machine. A model at the threshold earns that back after up to about 120 full-length runs (about 570 for the worst load). For a model you run once, ask for `'cpu'`.
