@@ -32,6 +32,7 @@ export function goldRows(gold: Gold, ids: readonly string[]): number[] {
   const index = idIndex(ids)
   const values: readonly unknown[] = gold
   const positions: number[] = []
+  const seen = values.length > 32 ? new Set<number>() : undefined
   for (let i = 0; i < values.length; i++) {
     const id = values[i]
     if (typeof id !== 'string') throw evalError('DATA_ROW_INVALID', `gold[${i}] is not a table row id`)
@@ -39,7 +40,9 @@ export function goldRows(gold: Gold, ids: readonly string[]): number[] {
     if (position < 0) {
       throw evalError('DATA_LABEL_UNKNOWN', `gold[${i}] names none of the ${ids.length} table rows`)
     }
-    if (positions.includes(position)) throw evalError('DATA_ROW_INVALID', `gold[${i}] repeats an earlier id`)
+    if (seen ? seen.has(position) : positions.includes(position))
+      throw evalError('DATA_ROW_INVALID', `gold[${i}] repeats an earlier id`)
+    seen?.add(position)
     positions.push(position)
   }
   return positions

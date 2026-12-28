@@ -82,12 +82,27 @@ describe('retrieve decode', () => {
       'rising, then tied': (row, rows) => Math.min(row, rows >> 1),
       extremes: () => (random() < 0.5 ? -1 : 1) * (random() < 0.5 ? 3.4028234663852886e38 : 1e-45),
     }
-    for (const rows of [1, 2, 3, 20, 63, 64, 65, 200, 1024, 1025, 5000]) {
+    for (const rows of [1, 2, 3, 20, 63, 64, 65, 127, 128, 200, 256, 257, 1024, 1025, 5000]) {
       const many = Array.from({ length: rows }, (_, row) => `row-${row}`)
       for (const [name, score] of Object.entries(orders)) {
         const scores = Float32Array.from({ length: rows }, (_, row) => score(row, rows))
         const full = rankRows(many, scores)
-        const limits = [1, 2, 3, 10, 64, 65, rows >> 6, (rows >> 6) + 1, rows >> 1, (rows >> 1) + 1, rows - 1, rows]
+        const limits = [
+          1,
+          2,
+          3,
+          10,
+          31,
+          32,
+          64,
+          65,
+          rows >> 6,
+          (rows >> 6) + 1,
+          rows >> 1,
+          (rows >> 1) + 1,
+          rows - 1,
+          rows,
+        ]
         for (const limit of new Set([...limits, rows + 1, Number.MAX_SAFE_INTEGER])) {
           if (limit < 1) continue
           const top = topRows(many, scores, limit)
@@ -204,6 +219,14 @@ describe('retrieve gold encoding', () => {
     expect([...retrieveTrain.encodeGold(head, ['quit', 'open'], { count: 2, tokens: 2 }, ids)]).toEqual([2, 0])
   })
 
+  it('reports the first bad id after a long list in gold order', () => {
+    const table = Object.freeze(Array.from({ length: 512 }, (_, i) => String(i)))
+    const gold = table.toReversed()
+    expect(goldRows(gold, table)).toEqual(gold.map(Number))
+    expect(() => goldRows([...gold, '123', 'missing'], table)).toThrow(/gold\[512\] repeats/)
+    expect(() => goldRows([...gold, 'missing', '123'], table)).toThrow(/gold\[512\] names none/)
+  })
+
   it('caches frozen id arrays without serving stale results for mutated unfrozen arrays', () => {
     const frozen = Object.freeze(['a', 'b', 'c', 'b'])
     expect(goldRows(['c', 'b'], frozen)).toEqual([2, 1])
@@ -300,6 +323,18 @@ describe('retrieve negatives', () => {
       const [a, b] = [createRandom(5), createRandom(5)]
       expect(sampleCandidates(gold, 100_000, 50, a)).toEqual(listed(gold, 100_000, 50, b))
       expect(a()).toBe(b())
+    }
+  })
+
+  it('preserves the shuffle across large blocks of excluded rows and the sampling threshold', () => {
+    const rows = 2048
+    const all = Array.from({ length: rows }, (_, i) => i)
+    for (const gold of [all, all.slice(0, 1500), all.slice(500), all.filter((i) => i % 2 === 0).toReversed()]) {
+      for (const negatives of [127, 128, rows]) {
+        const [a, b] = [createRandom(42), createRandom(42)]
+        expect(sampleCandidates(gold, rows, negatives, a)).toEqual(listed(gold, rows, negatives, b))
+        expect(a()).toBe(b())
+      }
     }
   })
 

@@ -55,32 +55,26 @@ function keep(plan: ModelPlan, { rows, count }: FeatureRows, previous: PreviousR
   const prevCount = previous.count
   const prevRows = previous.rows
   // The changed tokens lie between the longest start and the longest end both runs share. That end moved by `moved`.
-  const moved = count - prevCount
-  const minCount = count < prevCount ? count : prevCount
-  let from = 0
-  if (minCount > 0) {
-    let at = 0
-    outerPrefix: while (from < minCount) {
-      for (let s = 0; s < slots; s++) {
-        if (rows[at + s] !== prevRows[at + s]) break outerPrefix
-      }
-      from++
-      at += slots
-    }
+  let moved = count - prevCount
+  let start = 0
+  while (start < Math.min(count, prevCount) * slots && rows[start] === prevRows[start]) start++
+  let from = Math.floor(start / slots)
+  function suffix(shift: number): number {
+    let end = count * slots
+    const offset = shift * slots
+    while (end > from * slots + Math.max(0, offset) && rows[end - 1] === prevRows[end - 1 - offset]) end--
+    return Math.ceil(end / slots)
   }
-  let to = count
-  const minTo = moved > 0 ? from + moved : from
-  if (to > minTo) {
-    let curAt = (to - 1) * slots
-    let prevAt = (to - moved - 1) * slots
-    outerSuffix: while (to > minTo) {
-      for (let s = 0; s < slots; s++) {
-        if (rows[curAt + s] !== prevRows[prevAt + s]) break outerSuffix
-      }
-      to--
-      curAt -= slots
-      prevAt -= slots
-    }
+  let to = suffix(moved)
+  // An insertion in a full window drops the last token. Only pointwise layers can ignore that lost neighbour.
+  if (
+    moved === 0 &&
+    to === count &&
+    from < count &&
+    !ops.some(({ spec }) => spec.kind === 'conv' || spec.kind === 'biScan')
+  ) {
+    moved = 1
+    to = suffix(moved)
   }
   const existing = previous.outputs
   if (existing !== undefined) {
@@ -95,7 +89,7 @@ function keep(plan: ModelPlan, { rows, count }: FeatureRows, previous: PreviousR
         if (to < count) next.set(output.subarray((to - moved) * width, prevCount * width), to * width)
         existing[index] = next
       } else if (moved !== 0 && to < count) {
-        output.copyWithin(to * width, (to - moved) * width, prevCount * width)
+        output.copyWithin(to * width, (to - moved) * width, (count - moved) * width)
       }
     }
   } else if ((to - from) * 2 <= count) {
