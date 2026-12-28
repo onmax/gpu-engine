@@ -9,7 +9,7 @@ import * as v from 'valibot'
 import { diagnostic, GpuEngineError } from '../errors.ts'
 import { featurize } from '../kit/featurize.ts'
 import { createRandom } from '../kit/rng.ts'
-import { tokenize } from '../kit/tokenize.ts'
+import { countTokens } from '../kit/tokenize.ts'
 import type {
   CommandContext,
   DatasetGenerator,
@@ -256,7 +256,7 @@ function goldProblem(
   }
   if (typeof gold === 'string') return 'invalid'
   const labels: readonly unknown[] = gold
-  if (labels.length !== tokenize(inputText(example.input)).length) return 'invalid'
+  if (labels.length !== countTokens(inputText(example.input))) return 'invalid'
   if (!labels.every((label) => typeof label === 'string')) return 'invalid'
   return labels.every((label) => typeof label === 'string' && known.has(label)) ? undefined : 'unknown'
 }
@@ -401,6 +401,9 @@ async function readSet(project: Project, kind: 'train' | 'dev', ids?: ReadonlySe
     const decoded: Example[] = []
     const invalid: number[] = []
     const unknown: number[] = []
+    const rawInputs = new Set<string>()
+    const rawGroups = new Set<string>()
+    const rawVocab = new Set<string>()
     for (const { line, text } of rows) {
       const example = parseRow(text)
       const problem = example === undefined ? 'invalid' : checkGold(example)
@@ -410,10 +413,15 @@ async function readSet(project: Project, kind: 'train' | 'dev', ids?: ReadonlySe
       }
       if (problem === 'unknown') unknown.push(line)
       else decoded.push(example)
-      addFingerprint(found.inputs, inputText(example.input), file)
-      if (example.group !== undefined) addFingerprint(found.groups, example.group, file)
-      for (const word of example.vocab ?? []) addFingerprint(found.vocabulary, word, file)
+      rawInputs.add(inputText(example.input))
+      if (example.group !== undefined) rawGroups.add(example.group)
+      if (example.vocab !== undefined) {
+        for (const word of example.vocab) rawVocab.add(word)
+      }
     }
+    for (const text of rawInputs) addFingerprint(found.inputs, text, file)
+    for (const group of rawGroups) addFingerprint(found.groups, group, file)
+    for (const word of rawVocab) addFingerprint(found.vocabulary, word, file)
     if (invalid.length > 0) diagnostics.push(rowDiagnostic('DATA_ROW_INVALID', file, invalid))
     if (unknown.length > 0) {
       const problem = project.model.head.kind === 'retrieve' ? 'TABLE_ID_UNKNOWN' : 'DATA_LABEL_UNKNOWN'
@@ -519,7 +527,11 @@ export function checkShared(facts: DataFacts, kind: FingerprintKind): Diagnostic
   for (const [a, b] of pairs) {
     const left = facts[a].fingerprints[kind]
     const right = facts[b].fingerprints[kind]
-    const shared = [...left.keys()].filter((key) => right.has(key))
+    const [smaller, larger] = left.size <= right.size ? [left, right] : [right, left]
+    const shared: string[] = []
+    for (const key of smaller.keys()) {
+      if (larger.has(key)) shared.push(key)
+    }
     if (shared.length === 0) continue
     const filesOf = (map: ReadonlyMap<string, readonly string[]>) =>
       [...new Set(shared.flatMap((key) => map.get(key) ?? []))].toSorted().join(', ')
