@@ -502,6 +502,19 @@ describe('shareTable', () => {
     expect(second.table.vectors).not.toBe(first.table.vectors)
   })
 
+  it('reuses an older exact match when a newer table ties on sampled rows', async () => {
+    const modelPlan = plan(retrieveModel)
+    const rows = tableOf('sample tie', 64)
+    const older = await shareTable(modelPlan, file.weights, checkTable(rows))
+    // The first sample is row 0 and the second is at least row 4.
+    const edited = rows.with(1, added('unsampled change'))
+    const newer = await shareTable(modelPlan, file.weights, checkTable(edited))
+    const { result, texts } = await counted(() => shareTable(modelPlan, file.weights, checkTable(rows)))
+    expect(texts).toEqual([])
+    expect(result.table.vectors).not.toBe(newer.table.vectors)
+    expect(result.table.vectors).toBe(older.table.vectors)
+  })
+
   it('gives equal texts one vectors, texts and weights array', async () => {
     const modelPlan = plan(retrieveModel)
     const rows = tableOf('one array')
