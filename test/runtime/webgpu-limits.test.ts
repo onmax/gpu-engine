@@ -273,6 +273,32 @@ describe('WebGPU zero-copy tail weight upload', () => {
     await program.destroy()
   })
 
+  it('uploads large table views in 4 MiB chunks and stops at the last value', async () => {
+    const fake = fakeDevice({ maxBufferSize: DEFAULT_BUFFER, maxStorageBufferBindingSize: DEFAULT_STORAGE })
+    const weights = new Float32Array(3)
+    const raw = new Float32Array(2 * MIB + 5)
+    const tailWeights = raw.subarray(2, -2)
+    const program: Program = await Reflect.apply(createProgram, undefined, [
+      fake.device,
+      {
+        weights,
+        tailWeights,
+        ops: [[{ label: 'pass', code: '', dispatch: () => [1, 1, 1] }]],
+        inputLength: 4,
+        scratchLength: 4,
+        maxOutputLength: 4,
+      },
+    ])
+    const writes = fake.writes.filter((write) => write.label === 'weights').slice(1)
+    expect(writes.map(({ bufferOffset, dataOffset, size }) => [bufferOffset, dataOffset, size])).toEqual([
+      [12, 8, 4 * MIB],
+      [12 + 4 * MIB, 8 + 4 * MIB, 4 * MIB],
+      [12 + 8 * MIB, 8 + 8 * MIB, 4],
+    ])
+    for (const write of writes) expect(write.data).toBe(raw.buffer)
+    await program.destroy()
+  })
+
   it('issues only one writeBuffer call when tailWeights is absent or empty', async () => {
     const pass = { label: 'pass', code: '', dispatch: () => [1, 1, 1] as const }
     for (const tailWeights of [undefined, new Float32Array(0)]) {
