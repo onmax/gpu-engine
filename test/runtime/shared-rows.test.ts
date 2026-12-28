@@ -8,6 +8,7 @@ import { loadModel } from '../../src/index.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { runLogits } from '../../src/runtime/logits.ts'
 import { shareTable } from '../../src/runtime/shared-rows.ts'
+import { checkTable } from '../../src/runtime/table.ts'
 import { encodeTable } from '../../src/runtime/encode-table.ts'
 import type { Model, ModelDefinition, TableRow } from '../../src/types.ts'
 import { retrieveModel } from '../helpers/retrieve-task.ts'
@@ -89,14 +90,14 @@ const file = seededWeights(retrieveModel, 4)
 /** Loads a table and drops the model; keeps only weak references to what the load shared. */
 async function loadAndDrop(table: readonly TableRow[]): Promise<WeakRef<object>[]> {
   await load(table)
-  const { rows } = await shareTable(plan(retrieveModel), file.weights.slice(), table)
+  const { rows } = await shareTable(plan(retrieveModel), file.weights.slice(), checkTable(table))
   return [new WeakRef(rows), new WeakRef(rows.vectors), new WeakRef(rows.texts)]
 }
 
 /** Starts an encode and keeps only a weak reference to its weights. */
 function abandon(table: readonly TableRow[]): WeakRef<object> {
   const weights = file.weights.slice()
-  void shareTable(plan(retrieveModel), weights, table)
+  void shareTable(plan(retrieveModel), weights, checkTable(table))
   return new WeakRef(weights)
 }
 
@@ -167,7 +168,7 @@ describe('rows shared between live models', () => {
     ['the first rows alone', (base) => base.slice(0, 10), []],
     ['the rows reversed', (base) => base.toReversed(), []],
     ['texts repeated', (base) => [...base, ...base.map((row, index) => ({ id: `twin-${index}`, text: row.text }))], []],
-    ['a new text twice', (base) => [...base, added('new'), { id: 'twin', text: 'new' }], ['new', 'new']],
+    ['a new text twice', (base) => [...base, added('new'), { id: 'twin', text: 'new' }], ['new']],
     [
       'reversed rows between new ones',
       (base) => [added('a new head'), ...base.toReversed(), { id: 'tail', text: 'a new tail' }],
@@ -191,6 +192,33 @@ describe('rows shared between live models', () => {
     const { texts } = await counted(() => load(one.with(3, added('one changed'))))
     expect(texts).toEqual(['one changed'])
     expect(keep).toHaveLength(3)
+  })
+
+  it.each([1000, 10_000])('still shares rotated rows when every 10th row is replaced (%i rows)', async (count) => {
+    const base = tableOf(`periodic-${count}`, count)
+    const keep = await load(base)
+    const half = count >> 1
+    const rotated = [...base.slice(half), ...base.slice(0, half)]
+    const edited = rotated.map((row, index) =>
+      index % 10 === 0 ? { id: row.id, text: `periodic-${count}-new-${index}` } : { id: row.id, text: row.text },
+    )
+    const { result, texts } = await counted(() => load(edited))
+    // 90% of rows come from `base`; only the 10% replaced rows are encoded.
+    expect(texts).toHaveLength(count / 10)
+    const expected = edited.filter((_, index) => index % 10 === 0).map((row) => row.text)
+    expect(texts).toEqual(expected)
+    await expectFresh(result, edited)
+    await expectFresh(keep, base)
+  })
+
+  it('deduplicates repeated texts within a cold table and encodes each unique text once', async () => {
+    const table: TableRow[] = Array.from({ length: 200 }, (_, index) => ({
+      id: `dedup-${index}`,
+      text: `cold dedup entry ${index % 20}`,
+    }))
+    const { result, texts } = await counted(() => load(table))
+    expect(texts).toHaveLength(20)
+    await expectFresh(result, table)
   })
 
   it('counts a table loaded again as the newest, so later tables do not push it out of reach', async () => {
@@ -438,9 +466,9 @@ describe('models that share no rows', () => {
     const negativeZero = zero.slice()
     negativeZero[zero.length - 1] = -0
     const rows = tableOf('zero')
-    const first = await shareTable(modelPlan, zero, rows)
-    expect((await counted(() => shareTable(modelPlan, negativeZero, rows))).texts).toHaveLength(rows.length)
-    expect((await counted(() => shareTable(modelPlan, zero.slice(), rows))).texts).toEqual([])
+    const first = await shareTable(modelPlan, zero, checkTable(rows))
+    expect((await counted(() => shareTable(modelPlan, negativeZero, checkTable(rows)))).texts).toHaveLength(rows.length)
+    expect((await counted(() => shareTable(modelPlan, zero.slice(), checkTable(rows)))).texts).toEqual([])
     expect(first.rows.weights).toBe(zero)
   })
 
@@ -448,8 +476,10 @@ describe('models that share no rows', () => {
     const rows = tableOf('hash')
     const modelPlan = plan(retrieveModel)
     const shorter = plan({ ...retrieveModel, input: { ...retrieveModel.input, max: 2 } })
-    const first = await shareTable(modelPlan, file.weights, rows)
-    const { result, texts } = await counted(() => shareTable({ ...shorter, hash: modelPlan.hash }, file.weights, rows))
+    const first = await shareTable(modelPlan, file.weights, checkTable(rows))
+    const { result, texts } = await counted(() =>
+      shareTable({ ...shorter, hash: modelPlan.hash }, file.weights, checkTable(rows)),
+    )
     expect(texts).toHaveLength(rows.length)
     expect(result.table.vectors).toEqual(encodeTable(shorter, file.weights, rows).vectors)
     expect(first.table.vectors).not.toEqual(result.table.vectors)
@@ -464,19 +494,32 @@ describe('shareTable', () => {
     weights[weights.length - 1] = Number.NaN
     weights[weights.length - 2] = Number.POSITIVE_INFINITY
     const rows = tableOf('non-finite')
-    const first = await shareTable(modelPlan, weights, rows)
+    const first = await shareTable(modelPlan, weights, checkTable(rows))
     const next = [added('added'), ...rows]
-    const second = await shareTable(modelPlan, weights.slice(), next)
+    const second = await shareTable(modelPlan, weights.slice(), checkTable(next))
     expect(first.table.vectors.some((value) => Number.isNaN(value))).toBe(true)
     expect(bits(second.table.vectors)).toEqual(bits(encodeTable(modelPlan, weights, next).vectors))
     expect(second.table.vectors).not.toBe(first.table.vectors)
   })
 
+  it('reuses an older exact match when a newer table ties on sampled rows', async () => {
+    const modelPlan = plan(retrieveModel)
+    const rows = tableOf('sample tie', 64)
+    const older = await shareTable(modelPlan, file.weights, checkTable(rows))
+    // The first sample is row 0 and the second is at least row 4.
+    const edited = rows.with(1, added('unsampled change'))
+    const newer = await shareTable(modelPlan, file.weights, checkTable(edited))
+    const { result, texts } = await counted(() => shareTable(modelPlan, file.weights, checkTable(rows)))
+    expect(texts).toEqual([])
+    expect(result.table.vectors).not.toBe(newer.table.vectors)
+    expect(result.table.vectors).toBe(older.table.vectors)
+  })
+
   it('gives equal texts one vectors, texts and weights array', async () => {
     const modelPlan = plan(retrieveModel)
     const rows = tableOf('one array')
-    const first = await shareTable(modelPlan, file.weights, rows)
-    const second = await shareTable(modelPlan, file.weights.slice(), rows)
+    const first = await shareTable(modelPlan, file.weights, checkTable(rows))
+    const second = await shareTable(modelPlan, file.weights.slice(), checkTable(rows))
     expect(second.rows).toBe(first.rows)
     expect(second.table.vectors).toBe(first.table.vectors)
     expect(second.table.ids).not.toBe(first.table.ids)
@@ -502,7 +545,7 @@ describe('shareTable', () => {
   it('lets go of the texts at destroy() while the app still holds the model', async () => {
     const table = tableOf('let go')
     const model = await load(table)
-    const refs = [new WeakRef((await shareTable(plan(retrieveModel), file.weights.slice(), table)).rows)]
+    const refs = [new WeakRef((await shareTable(plan(retrieveModel), file.weights.slice(), checkTable(table))).rows)]
     await collectGarbage()
     expect(alive(refs)).toBe(1)
     await model.destroy()

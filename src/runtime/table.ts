@@ -5,7 +5,7 @@
 import { engineError } from '../load-errors.ts'
 import { featurize } from '../kit/featurize.ts'
 import { createForwardScratch, forward } from '../kit/forward.ts'
-import type { ModelPlan, TableRow } from '../types.ts'
+import type { ModelPlan } from '../types.ts'
 
 /** The table's ids in table order and their row vectors, `vectors[r * size + i]`. */
 export interface EncodedTable {
@@ -15,28 +15,47 @@ export interface EncodedTable {
   readonly vectors: Float32Array
 }
 
+/** A checked table's ids and texts in table order. */
+export interface CheckedTable {
+  readonly ids: readonly string[]
+  readonly texts: readonly string[]
+}
+
+/** Stratified quasi-random index in `[0, len)` for sample `j` of `samples`, avoiding phase-locking on periodic edits. */
+export function sampleIndex(j: number, samples: number, len: number): number {
+  return Math.floor((j + ((j * 2654435761) >>> 0) / 4294967296) * (len / samples))
+}
+
+function isRowObject(value: unknown): value is { readonly id?: unknown; readonly text?: unknown } {
+  return typeof value === 'object' && value !== null
+}
+
 /**
- * The table rows, or `RUN_TABLE_MISSING` when there are none or a row is not `{ id, text }` with a non-empty string
- * `id` that no earlier row used and a string `text`. Names the row by position, never its text.
+ * The table's checked ids and texts, or `RUN_TABLE_MISSING` when there are none or a row is not `{ id, text }` with a
+ * non-empty string `id` that no earlier row used and a string `text`. Names the row by position, never its text.
  */
-export function checkTable(table: unknown): readonly TableRow[] {
+export function checkTable(table: unknown): CheckedTable {
   if (!Array.isArray(table) || table.length === 0) {
     throw engineError('RUN_TABLE_MISSING', 'a retrieve model needs `table`, a non-empty array of { id, text } rows')
   }
-  const rows: readonly unknown[] = table
   const seen = new Set<string>()
-  const checked: TableRow[] = []
-  for (const [index, row] of rows.entries()) {
-    const id: unknown = typeof row === 'object' && row !== null && 'id' in row ? row.id : undefined
-    const text: unknown = typeof row === 'object' && row !== null && 'text' in row ? row.text : undefined
+  const ids: string[] = []
+  const texts: string[] = []
+  for (let index = 0; index < table.length; index++) {
+    const row: unknown = table[index]
+    const id = isRowObject(row) ? row.id : undefined
+    const text = isRowObject(row) ? row.text : undefined
     if (typeof id !== 'string' || id === '' || typeof text !== 'string') {
       throw engineError('RUN_TABLE_MISSING', `table[${index}] is not a { id, text } row with a non-empty string id`)
     }
-    if (seen.has(id)) throw engineError('RUN_TABLE_MISSING', `table[${index}] repeats the id of an earlier row`)
     seen.add(id)
-    checked.push({ id, text })
+    if (seen.size !== index + 1) {
+      throw engineError('RUN_TABLE_MISSING', `table[${index}] repeats the id of an earlier row`)
+    }
+    ids.push(id)
+    texts.push(text)
   }
-  return checked
+  return { ids, texts }
 }
 
 /**
@@ -44,39 +63,67 @@ export function checkTable(table: unknown): readonly TableRow[] {
  * browser 6% of the encode.
  */
 const PAUSE_UNITS = 256
+/** Minimum row count for running the duplicate-text probe before building a dedup map. */
+const DEDUP_PROBE_MIN = 64
+/** Maximum stratified samples inspected by the duplicate-text probe. */
+const DEDUP_PROBE_MAX = 2048
 
 /**
- * Encodes every row with the one forward pass: its text featurized, then the tower to `size` values. Pauses after
- * every `PAUSE_UNITS` of text, so one loop serves the synchronous and the sliced encode. Nothing a pause can change is
- * read after it.
+ * Encodes every text with the one forward pass: its text featurized, then the tower to `size` values. Pauses after
+ * every `PAUSE_UNITS` of text, so one loop serves the synchronous and the sliced encode. Reuses already-encoded row
+ * vectors for duplicate texts without changing any vector bit. Nothing a pause can change is read after it.
  */
-export function* encodeRows(
+export function* encodeVectors(
   modelPlan: ModelPlan,
   weights: Float32Array,
-  table: readonly TableRow[],
-): Generator<undefined, EncodedTable, undefined> {
+  texts: readonly string[],
+): Generator<undefined, Float32Array, undefined> {
+  const len = texts.length
   const size = modelPlan.outWidth
-  const vectors = new Float32Array(table.length * size)
+  const vectors = new Float32Array(len * size)
   // Every row reuses one rows buffer and one scratch. A text has at most one token per UTF-16 unit, so short tables
   // stay cheap under a large `input.max`.
-  const texts = table.map((row) => row.text)
   let maxTokens = 0
-  for (const text of texts) maxTokens = Math.max(maxTokens, Math.min(text.length, modelPlan.maxTokens))
+  for (let i = 0; i < len && maxTokens < modelPlan.maxTokens; i++) {
+    maxTokens = Math.max(maxTokens, Math.min(texts[i]!.length, modelPlan.maxTokens))
+  }
   const buffer = new Int32Array(maxTokens * modelPlan.slots)
   const scratch = createForwardScratch(modelPlan, maxTokens)
+  let seen: Map<string, number> | undefined
+  if (len >= DEDUP_PROBE_MIN) {
+    const samples = Math.min(DEDUP_PROBE_MAX, len)
+    const probe = new Set<string>()
+    for (let j = 0; j < samples; j++) {
+      probe.add(texts[sampleIndex(j, samples, len)]!)
+      if (probe.size !== j + 1) {
+        seen = new Map()
+        break
+      }
+    }
+  }
+  let prevText: string | undefined
   let units = 0
-  for (const [index, text] of texts.entries()) {
+  for (let index = 0; index < len; index++) {
     if (units >= PAUSE_UNITS) {
       units = 0
       yield
     }
+    const text = texts[index]!
     units += text.length + 1
+    const dest = index * size
+    const first = text === prevText ? index - 1 : seen?.get(text)
+    prevText = text
+    if (first !== undefined) {
+      vectors.copyWithin(dest, first * size, (first + 1) * size)
+      continue
+    }
+    seen?.set(text, index)
     const { rows, count } = featurize(modelPlan.definition.input, text, buffer)
     const out = forward(modelPlan, weights, rows, count, undefined, undefined, scratch)
     // `out` is a scratch buffer the next row overwrites, and longer than one vector.
-    vectors.set(out.subarray(0, size), index * size)
+    vectors.set(out.subarray(0, size), dest)
   }
-  return { ids: table.map((row) => row.id), rows: table.length, size, vectors }
+  return vectors
 }
 
 /** How long the sliced encode holds the thread before it yields: under a third of a 60 Hz frame. */
