@@ -28,7 +28,7 @@ afterAll(async () => {
 })
 
 async function tempDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'gpu-engine-build-'))
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'gpu-engine-build-')))
   temps.push(dir)
   return dir
 }
