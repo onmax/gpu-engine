@@ -3,7 +3,7 @@
 import type { Availability } from '../types.ts'
 
 /**
- * Multiply-adds per run (`macsPerToken * tokens`) from which `auto` runs on WebGPU instead of the CPU, on a software
+ * Multiply-adds per run including retrieve scoring from which `auto` runs on WebGPU instead of the CPU, on a software
  * adapter and on one without a name. Measured by scripts/bench-threshold.ts (each cell the median of five sweeps) and
  * recorded in docs/measurements/auto-threshold.json, which a test keeps equal to this. Measured on a software adapter
  * (llvmpipe) on a shared VM.
@@ -24,13 +24,17 @@ export interface Threshold {
   readonly macs: number
 }
 
+export function workText(macsPerToken: number, tokens: string, scoreMacs = 0): string {
+  return `${macsPerToken} multiply-adds per token * ${tokens}${scoreMacs ? ` + ${scoreMacs} for scoring` : ''}`
+}
+
 /**
  * The threshold rule for a run of `tokens` tokens when a WebGPU device is ready: the CPU below `threshold.macs`
  * multiply-adds, WebGPU from there. The reason names the rule and the numbers. `thresholdFor` picks the threshold.
  */
-export function chooseBackend(macsPerToken: number, tokens: number, threshold: Threshold): Availability {
-  const work = macsPerToken * tokens
-  const numbers = `${macsPerToken} multiply-adds per token * ${tokens} tokens = ${work}`
+export function chooseBackend(macsPerToken: number, tokens: number, threshold: Threshold, scoreMacs = 0): Availability {
+  const work = macsPerToken * tokens + scoreMacs
+  const numbers = `${workText(macsPerToken, `${tokens} tokens`, scoreMacs)} = ${work}`
   if (work < threshold.macs) {
     return {
       backend: 'cpu',

@@ -12,6 +12,7 @@ import { plan } from '../../src/kit/plan.ts'
 import { tokenize } from '../../src/kit/tokenize.ts'
 import { AUTO_WEBGPU_HARDWARE_MIN_MACS, AUTO_WEBGPU_MIN_MACS, chooseBackend } from '../../src/runtime/auto.ts'
 import { thresholdFor } from '../../src/runtime/adapter.ts'
+import { availability } from '../../src/runtime/availability.ts'
 import { loadModel } from '../../src/runtime/load.ts'
 import { runLogits } from '../../src/runtime/logits.ts'
 import { MAX_RUNS_IN_FLIGHT } from '../../src/runtime/program.ts'
@@ -262,6 +263,39 @@ describe.skipIf(!rig)(`whole tag model on WebGPU, ${rig?.adapter ?? 'no adapter'
       await model.destroy()
       expect((await model.run(''))[0]).toMatchObject({ code: 'RUN_MODEL_DESTROYED' })
     }
+  })
+
+  it('counts retrieve scoring once per run when the table is known', async () => {
+    const retrieve = defineModel({
+      name: 'auto-retrieve',
+      input: { kind: 'tokens', max: 8, rows: [{ kind: 'shape' }] },
+      net: [{ kind: 'embed', size: 4 }],
+      head: { kind: 'retrieve', size: 16 },
+      budgets: definition.budgets,
+    })
+    const file = seededWeights(retrieve).bytes
+    const table = Array.from({ length: 1857 }, (_, i) => ({ id: String(i), text: 'one' }))
+    const requestAdapter = vi.fn(() => gpu.requestAdapter())
+    const entry = { requestAdapter }
+    expect((await availability({ definition: retrieve, gpu: entry })).backend).toBe('cpu')
+    const auto = await loadModel(file, { backend: 'auto', table, gpu: entry })
+    expect(auto.inspect().reason).toContain('29712')
+    expect((await auto.run('one', { limit: 1 }))[0]).toBeUndefined()
+    expect(auto.inspect().backend).toBe('cpu')
+    expect(requestAdapter).not.toHaveBeenCalled()
+    expect((await auto.run('one two', { limit: 1 }))[0]).toBeUndefined()
+    expect(auto.inspect()).toMatchObject({ backend: 'webgpu', macs: plan(retrieve).macsPerToken })
+    expect(auto.inspect().reason).toContain('29712')
+    expect((await runLogits(auto, 'one'))[0]).toBeUndefined()
+    expect(auto.inspect().backend).toBe('cpu')
+    await auto.destroy()
+
+    const missing = vi.fn(async () => null)
+    const fallback = await loadModel(file, { backend: 'auto', table, gpu: { requestAdapter: missing } })
+    expect((await fallback.run('one two'))[0]).toBeUndefined()
+    expect(fallback.inspect().reason).toContain('no WebGPU adapter')
+    expect(missing).toHaveBeenCalledOnce()
+    await fallback.destroy()
   })
 
   it('auto picks per run by the injected threshold and gives the CPU result on both backends', async () => {
