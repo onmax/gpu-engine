@@ -56,6 +56,20 @@ function sameEncoder(rows: EncoderTexts, modelPlan: ModelPlan, weights: Float32A
   )
 }
 
+/** Moving one row shifts its neighbors by one and puts it at the other end of the changed range. */
+function matchMove(held: readonly string[], texts: readonly string[], found: Int32Array): void {
+  const first = found.indexOf(-1)
+  const last = found.lastIndexOf(-1)
+  for (let i = first; i <= last; i++) {
+    if (found[i] !== -1) continue
+    const text = texts[i]
+    if (text === held[i + 1]) found[i] = i + 1
+    else if (text === held[i - 1]) found[i] = i - 1
+    else if (text === held[first]) found[i] = first
+    else if (text === held[last]) found[i] = last
+  }
+}
+
 /** The row of `held` with the text of row `index` of `texts`, at that position from the start or from the end, or -1. */
 function alignedRow(held: readonly string[], texts: readonly string[], index: number): number {
   if (index < held.length && held[index] === texts[index]) return index
@@ -97,7 +111,11 @@ function findRows(held: readonly string[], texts: readonly string[]): Int32Array
     found[index] = alignedRow(held, texts, index)
     if (found[index] === -1) missing.push(text)
   }
-  if (missing.length === 0 || held.length > missing.length * LOOKUP_FACTOR) return found
+  if (missing.length === 0) return found
+  if (held.length > missing.length * LOOKUP_FACTOR) {
+    if (held.length === texts.length) matchMove(held, texts, found)
+    return found
+  }
   // An unrelated table holds none of a few missing texts, and then the map is not worth building.
   const step = Math.ceil(missing.length / SAMPLES)
   const sample = new Set(missing.filter((_, index) => index % step === 0))
