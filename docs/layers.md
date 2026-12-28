@@ -151,9 +151,9 @@ When it does not:
 
 - When only the immediate neighbours matter. A `conv` with 3 or 5 taps costs `taps * in` per token, far less than `4 * size * in`, and trains faster.
 - Its cost grows with `size * in`. A wide input (a large `embed`) makes it expensive; put a narrow `dense` or keep `embed` small before it.
-- The scan is sequential over tokens: on the WGSL path the gates and candidates run in parallel over tokens and channels, but then one invocation per channel walks all `n` tokens, so a long input with few channels gains little from a GPU.
+- Gates close to one can keep the state dependent on distant tokens. The GPU then scans that channel sequentially.
 
-WGSL: two passes. The first computes gate and candidate, one invocation per (token, output channel), `ceil(n * 2 * size / 64)` workgroups of 64, writing the gates to `output` and the candidates, without the `(1 - gate)` factor, to `temp`. The second is the scan, one invocation per output channel, `ceil(2 * size / 64)` workgroups, each looping over the `n` tokens in its direction and replacing each gate with the state. Matches the CPU within 1e-5 on a real GPU (apple metal-3, Apple M4) for `n` = 1, 2 and the maximum token count, at output widths from 2 to 256 (`test/gpu/biscan.test.ts`, which CI runs on the software adapter, llvmpipe). Real browser: not run.
+WGSL: two passes. The first computes gate and candidate, one invocation per (token, output channel), `ceil(n * 2 * size / 64)` workgroups of 64, writing the gates to `output` and the candidates, without the `(1 - gate)` factor, to `temp`. The second scans eight channels per workgroup, with up to 32 chunks per channel. Each chunk checks up to 128 preceding tokens from opposite bounds. If the bounds meet at every boundary, the chunks can replace their gates with states in parallel. Otherwise one lane scans the entire channel. Matches the CPU within 1e-5 on a real GPU (apple metal-3, Apple M4) for `n` = 1, 2 and the maximum token count, at output widths from 2 to 256 (`test/gpu/biscan.test.ts`, which CI runs on the software adapter, llvmpipe). Real browser: not run.
 
 ## tag head
 

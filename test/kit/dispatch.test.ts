@@ -117,7 +117,7 @@ describe('WGSL dispatch', () => {
     for (const width of [2, 64, 130, ROW, ROW + 2, 2 * ROW + 2]) {
       for (const runs of [1, 3, 16_384]) {
         const pass = passOf(width)
-        expectCovers(pass, runs * 4, width, runs, _name === 'pooled pool' ? 8 : WORKGROUP)
+        expectCovers(pass, runs * 4, width, runs, _name === 'pooled pool' || _name === 'biScan scan' ? 8 : WORKGROUP)
         expect(pass!.dispatch(runs * 4, runs)[2]).toBe(runs)
       }
     }
