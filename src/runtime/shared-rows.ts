@@ -2,8 +2,8 @@
 // between models). Holds only weak references, so a table lives as long as a model that uses it. Browser-safe.
 
 import { definitionJson } from '../kit/plan-core.ts'
-import type { ModelPlan, TableRow } from '../types.ts'
-import { driveJob, encodeRows, type EncodedTable, type SlicedJob } from './table.ts'
+import type { ModelPlan } from '../types.ts'
+import { driveJob, encodeVectors, sampleIndex, type CheckedTable, type EncodedTable, type SlicedJob } from './table.ts'
 
 /** A table's texts and what encodes them. */
 interface EncoderTexts {
@@ -56,6 +56,20 @@ function sameEncoder(rows: EncoderTexts, modelPlan: ModelPlan, weights: Float32A
   )
 }
 
+/** Moving one row shifts its neighbors by one and puts it at the other end of the changed range. */
+function matchMove(held: readonly string[], texts: readonly string[], found: Int32Array): void {
+  const first = found.indexOf(-1)
+  const last = found.lastIndexOf(-1)
+  for (let i = first; i <= last; i++) {
+    if (found[i] !== -1) continue
+    const text = texts[i]
+    if (text === held[i + 1]) found[i] = i + 1
+    else if (text === held[i - 1]) found[i] = i - 1
+    else if (text === held[first]) found[i] = first
+    else if (text === held[last]) found[i] = last
+  }
+}
+
 /** The row of `held` with the text of row `index` of `texts`, at that position from the start or from the end, or -1. */
 function alignedRow(held: readonly string[], texts: readonly string[], index: number): number {
   if (index < held.length && held[index] === texts[index]) return index
@@ -65,72 +79,92 @@ function alignedRow(held: readonly string[], texts: readonly string[], index: nu
 
 /** How many of the rows sampled from `texts` have an aligned row in `held`. */
 function agreement(held: readonly string[], texts: readonly string[]): number {
-  const samples = Math.min(SAMPLES, texts.length)
+  const len = texts.length
+  const samples = Math.min(SAMPLES, len)
   let agree = 0
   for (let k = 0; k < samples; k++) {
-    if (alignedRow(held, texts, Math.floor((k * texts.length) / samples)) !== -1) agree++
+    if (alignedRow(held, texts, sampleIndex(k, samples, len)) !== -1) agree++
   }
   return agree
 }
 
-/** The live rows of the same encoder that agree with `texts` on the most sampled rows, the newest on a tie. */
+function sameTexts(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
+/** The live rows of the same encoder that agree with `texts` on the most sampled rows, preferring an exact match, else the newest on a tie. */
 function closestRows(modelPlan: ModelPlan, weights: Float32Array, texts: readonly string[]): SharedRows | undefined {
   let closest: SharedRows | undefined
   let most = -1
-  for (const ref of live.slice(-MAX_TABLES)) {
-    const rows = ref.deref()
+  const samples = Math.min(SAMPLES, texts.length)
+  for (let i = live.length - 1; i >= Math.max(0, live.length - MAX_TABLES); i--) {
+    const rows = live[i]!.deref()
     // Rows taken from other rows share their weights array, so equal weights are compared once.
     if (rows === undefined || !(rows.weights === closest?.weights || sameEncoder(rows, modelPlan, weights))) continue
     const agree = agreement(rows.texts, texts)
-    if (agree < most) continue
+    if (agree === samples && sameTexts(rows.texts, texts)) return rows
+    if (agree <= most) continue
     closest = rows
     most = agree
   }
   return closest
 }
 
-/** For each of `texts`, a row of `held` with the same text, or -1. */
-function findRows(held: readonly string[], texts: readonly string[]): Int32Array {
+/** For each of `texts`, a row of `held` with the same text, or -1. `undefined` when every text matches in order. */
+function findRows(held: readonly string[], texts: readonly string[]): Int32Array | undefined {
+  if (sameTexts(held, texts)) return undefined
   const found = new Int32Array(texts.length)
-  const missing: string[] = []
-  for (const [index, text] of texts.entries()) {
-    found[index] = alignedRow(held, texts, index)
-    if (found[index] === -1) missing.push(text)
+  const missing: number[] = []
+  for (let index = 0; index < texts.length; index++) {
+    const at = alignedRow(held, texts, index)
+    found[index] = at
+    if (at === -1) missing.push(index)
   }
-  if (missing.length === 0 || held.length > missing.length * LOOKUP_FACTOR) return found
+  if (missing.length === 0) return found
+  if (held.length > missing.length * LOOKUP_FACTOR) {
+    if (held.length === texts.length) matchMove(held, texts, found)
+    return found
+  }
   // An unrelated table holds none of a few missing texts, and then the map is not worth building.
-  const step = Math.ceil(missing.length / SAMPLES)
-  const sample = new Set(missing.filter((_, index) => index % step === 0))
+  const samples = Math.min(SAMPLES, missing.length)
+  const sample = new Set<string>()
+  for (let j = 0; j < samples; j++) sample.add(texts[missing[sampleIndex(j, samples, missing.length)]!]!)
   if (!held.some((text) => sample.has(text))) return found
   const rowOf = new Map<string, number>()
-  for (const [row, text] of held.entries()) rowOf.set(text, row)
-  for (const [index, text] of texts.entries()) if (found[index] === -1) found[index] = rowOf.get(text) ?? -1
+  for (let row = 0; row < held.length; row++) rowOf.set(held[row]!, row)
+  for (const index of missing) found[index] = rowOf.get(texts[index]!) ?? -1
   return found
 }
 
 /**
- * The row vectors of `table`: those of `from` for the texts it holds, the others encoded.
- * @yields At the pauses of `encodeRows`.
+ * The row vectors of `texts`: those of `from` for the texts it holds, the others encoded.
+ * @yields At the pauses of `encodeVectors`.
  */
 function* takeRows(
   from: SharedRows,
   found: Int32Array,
   modelPlan: ModelPlan,
   weights: Float32Array,
-  table: readonly TableRow[],
+  texts: readonly string[],
 ): Generator<undefined, Float32Array, undefined> {
-  const missing = table.filter((_, index) => found[index] === -1)
-  if (missing.length === table.length) return (yield* encodeRows(modelPlan, weights, table)).vectors
+  const len = texts.length
+  const missing: string[] = []
+  for (let i = 0; i < len; i++) {
+    if (found[i] === -1) missing.push(texts[i]!)
+  }
+  if (missing.length === len) return yield* encodeVectors(modelPlan, weights, texts)
   const size = modelPlan.outWidth
-  const vectors = new Float32Array(table.length * size)
-  const encoded = missing.length === 0 ? from.vectors : (yield* encodeRows(modelPlan, weights, missing)).vectors
+  const vectors = new Float32Array(len * size)
+  const encoded = missing.length === 0 ? from.vectors : yield* encodeVectors(modelPlan, weights, missing)
   let next = 0
-  for (let start = 0; start < table.length;) {
+  for (let start = 0; start < len;) {
     const taken = found[start] !== -1
     const row = taken ? (found[start] ?? 0) : next
     // One copy per run of rows that follow each other in the source.
     let end = start + 1
-    while (end < table.length && found[end] === (taken ? row + end - start : -1)) end++
+    while (end < len && found[end] === (taken ? row + end - start : -1)) end++
     if (!taken) next += end - start
     const source = taken ? from.vectors : encoded
     vectors.set(source.subarray(row * size, (row + end - start) * size), start * size)
@@ -143,12 +177,11 @@ function* takeRows(
  * The shared rows of `texts`: live ones when every text is equal, else new ones that take what a live table holds. The
  * last step makes the rows live, so nobody finds rows that are not complete. `finished` are rows this load just helped
  * to encode, which no model may hold yet. Rows that are not `worthwhile` are neither looked up nor made live.
- * @yields At the pauses of `encodeRows`.
+ * @yields At the pauses of `encodeVectors`.
  */
 function* rowsFor(
   modelPlan: ModelPlan,
   weights: Float32Array,
-  table: readonly TableRow[],
   texts: readonly string[],
   worthwhile: boolean,
   finished: SharedRows | undefined,
@@ -156,15 +189,15 @@ function* rowsFor(
   const from = worthwhile ? (closestRows(modelPlan, weights, texts) ?? finished) : undefined
   let rows: SharedRows
   if (from === undefined) {
-    rows = { plan: modelPlan, weights, texts, vectors: (yield* encodeRows(modelPlan, weights, table)).vectors }
+    rows = { plan: modelPlan, weights, texts, vectors: yield* encodeVectors(modelPlan, weights, texts) }
   } else {
     const found = findRows(from.texts, texts)
-    if (from.texts.length === texts.length && found.every((row, index) => row === index)) {
+    if (found === undefined) {
       // The newest again, so tables loaded since do not push a table still in use out of reach.
       rows = from
       live = live.filter((ref) => ref.deref() !== from)
     } else {
-      rows = { ...from, texts, vectors: yield* takeRows(from, found, modelPlan, from.weights, table) }
+      rows = { ...from, texts, vectors: yield* takeRows(from, found, modelPlan, from.weights, texts) }
     }
   }
   if (worthwhile) live.push(new WeakRef(rows))
@@ -200,12 +233,12 @@ const isAlive = (ref: WeakRef<object>) => ref.deref() !== undefined
 export async function shareTable(
   modelPlan: ModelPlan,
   weights: Float32Array,
-  table: readonly TableRow[],
+  table: CheckedTable,
 ): Promise<{ readonly table: EncodedTable; readonly rows: SharedRows }> {
   live = live.filter(isAlive)
   encodings = encodings.filter(isAlive)
-  const texts = table.map((row) => row.text)
-  const worthwhile = weights.length <= table.length * MAX_WEIGHTS_PER_ROW
+  const { ids, texts } = table
+  const worthwhile = weights.length <= texts.length * MAX_WEIGHTS_PER_ROW
   // Looks again after each encode: of the loads that drove one, the first may have started another. Nothing yields
   // between the last look and the push, so two loads never both start.
   let finished: SharedRows | undefined
@@ -218,12 +251,12 @@ export async function shareTable(
     }
     other = overlappingEncode(modelPlan, weights, texts)
   }
-  const steps = rowsFor(modelPlan, weights, table, texts, worthwhile, finished)
+  const steps = rowsFor(modelPlan, weights, texts, worthwhile, finished)
   const encoding: Encoding = { plan: modelPlan, weights, texts, steps, slices: 0 }
   if (worthwhile) encodings.push(new WeakRef(encoding))
   const rows = await driveJob(encoding)
   return {
-    table: { ids: table.map((row) => row.id), rows: table.length, size: modelPlan.outWidth, vectors: rows.vectors },
+    table: { ids, rows: ids.length, size: modelPlan.outWidth, vectors: rows.vectors },
     rows,
   }
 }

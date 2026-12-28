@@ -82,12 +82,27 @@ describe('retrieve decode', () => {
       'rising, then tied': (row, rows) => Math.min(row, rows >> 1),
       extremes: () => (random() < 0.5 ? -1 : 1) * (random() < 0.5 ? 3.4028234663852886e38 : 1e-45),
     }
-    for (const rows of [1, 2, 3, 20, 63, 64, 65, 200, 1024, 1025, 5000]) {
+    for (const rows of [1, 2, 3, 20, 63, 64, 65, 127, 128, 200, 256, 257, 1024, 1025, 5000]) {
       const many = Array.from({ length: rows }, (_, row) => `row-${row}`)
       for (const [name, score] of Object.entries(orders)) {
         const scores = Float32Array.from({ length: rows }, (_, row) => score(row, rows))
         const full = rankRows(many, scores)
-        const limits = [1, 2, 3, 10, 64, 65, rows >> 6, (rows >> 6) + 1, rows >> 1, (rows >> 1) + 1, rows - 1, rows]
+        const limits = [
+          1,
+          2,
+          3,
+          10,
+          31,
+          32,
+          64,
+          65,
+          rows >> 6,
+          (rows >> 6) + 1,
+          rows >> 1,
+          (rows >> 1) + 1,
+          rows - 1,
+          rows,
+        ]
         for (const limit of new Set([...limits, rows + 1, Number.MAX_SAFE_INTEGER])) {
           if (limit < 1) continue
           const top = topRows(many, scores, limit)
