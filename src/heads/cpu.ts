@@ -565,9 +565,9 @@ function topRowsHeap(
 }
 
 // When the heap runs, measured against the full ranking on random, rising, falling and tied scores (Node 24, arm64).
-/** It runs when it keeps at most one row in this many, */
+/** On larger tables the heap keeps at most one row in this many. */
 const HEAP_SHARE = 64
-/** and gives way to the radix sort once one row in this many has replaced a kept one. */
+/** On larger tables, give up once one row in this many has replaced a kept one. */
 const HEAP_REPLACED = 12
 
 /**
@@ -594,8 +594,10 @@ export function topRows(ids: readonly string[], scores: Float32Array, limit: num
   let top: RetrieveMatch[] | undefined
   const canSample = limit * SAMPLE_SHARE <= n && (n >= SAMPLE_MIN_N || limit >= SAMPLE_MIN_LIMIT)
   if (canSample) top = topRowsSampled(ids, scores, limit)
-  if (top === undefined && limit * HEAP_SHARE <= n) {
-    top = topRowsHeap(ids, scores, limit, Math.floor(n / HEAP_REPLACED))
+  // On small tables even replacing every row costs less than setting up the radix histograms.
+  const small = n >= RADIX_THRESHOLD && n <= 256 && limit < SAMPLE_MIN_LIMIT
+  if (top === undefined && (small || limit * HEAP_SHARE <= n)) {
+    top = topRowsHeap(ids, scores, limit, small ? n : Math.floor(n / HEAP_REPLACED))
     if (top === undefined && !canSample && limit * SAMPLE_SHARE <= n && n >= 1024) {
       top = topRowsSampled(ids, scores, limit)
     }
