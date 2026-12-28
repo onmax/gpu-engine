@@ -47,6 +47,22 @@ describe('run with a limit', () => {
     text: `${words[row % 8]} ${words[(row >> 3) % 8]} ${words[(row >> 6) % 8]}`,
   }))
 
+  it('isolates repeated CPU results and respects a changed limit, input or destroyed model', async () => {
+    const model = await loadModel(bytes, { backend: 'cpu', definition: retrieveModel, table: many })
+    const [, full] = await model.run('open')
+    const [, first] = await model.run('open', { limit: 3 })
+    if (!first || !full) throw new Error('expected a ranking')
+    Object.assign(first[0]!, { id: 'changed', score: -42 })
+    first.length = 0
+    const [, next] = await model.run('open', { limit: 3 })
+    expect(next).toEqual(full.slice(0, 3))
+    expect(await model.run('open', { limit: 1 })).toEqual([undefined, full.slice(0, 1)])
+    const [, other] = await model.run('file')
+    expect(await model.run('file', { limit: 1 })).toEqual([undefined, other?.slice(0, 1)])
+    await model.destroy()
+    expect((await model.run('file', { limit: 1 }))[0]).toBeDefined()
+  })
+
   it('returns the first entries of the ranking without a limit, and every row above the row count', async () => {
     for (const rows of [table, many.slice(0, 100), many]) {
       const model = await loadModel(bytes, { backend: 'cpu', definition: retrieveModel, table: rows })

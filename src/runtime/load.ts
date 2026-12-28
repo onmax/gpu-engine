@@ -30,6 +30,7 @@ import type {
   ModelInput,
   ModelOutput,
   ModelPlan,
+  RetrieveMatch,
   RunError,
   RunResult,
 } from '../types.ts'
@@ -64,6 +65,7 @@ interface Ready {
   cpuScratchCap: number
   /** What the next CPU `run` may reuse. `destroy()` drops it. */
   previous: PreviousRun | undefined
+  ranking?: { text: string; limit: number; matches: RetrieveMatch[] } | undefined
   scoreBuf?: Float32Array | undefined
   readonly labelSet?: ReadonlySet<string>
   /** A retrieve model's table, encoded at load. */
@@ -592,6 +594,10 @@ function limitOf(options: unknown, head: Head): RunResult<number | undefined> {
   return [undefined, limit]
 }
 
+function isRanking(output: HeadOutput<Head>): output is RetrieveMatch[] {
+  return typeof output[0] === 'object'
+}
+
 function firstNonFinite(values: Float32Array, length: number): number {
   for (let i = 0; i < length; i++) {
     if (!Number.isFinite(values[i])) return i
@@ -627,6 +633,12 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
       const { head } = state.plan.definition
       const [limitError, limit] = limitOf(runOptions, head)
       if (limitError) return [limitError, undefined]
+      const ranking = state.ranking
+      if (ranking && ranking.text === input && ranking.limit === limit) {
+        const copy = ranking.matches.map(({ id, score }) => ({ id, score }))
+        if (isOutput(copy)) return [undefined, copy]
+      }
+      state.ranking = undefined
       let logits: Float32Array
       let count: number
       let logitsLength: number
@@ -686,7 +698,21 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
       }
       try {
         const output = decodeHead(head, logits, count, state.table?.ids, limit)
-        if (isOutput(output)) return [undefined, output]
+        if (isOutput(output)) {
+          if (
+            state.table &&
+            !state.runner.open &&
+            !state.runner.gpu &&
+            typeof input === 'string' &&
+            input.length <= PREALLOC_STRING_MAX &&
+            limit !== undefined &&
+            limit <= 256 &&
+            isRanking(output)
+          ) {
+            state.ranking = { text: input, limit, matches: output.map(({ id, score }) => ({ id, score })) }
+          }
+          return [undefined, output]
+        }
         return [diagnostic('RUN_FAILED', `the ${head.kind} head decoded to a value outside its labels`), undefined]
       } catch (caught) {
         return [toRunError(caught), undefined]
@@ -699,6 +725,7 @@ export async function loadModel<D extends ModelDefinition = ModelDefinition, Id 
       state.rowsBuf = undefined
       state.cpuScratch = undefined
       state.cpuScratchCap = 0
+      state.ranking = undefined
       state.scoreBuf = undefined
       state.previous = undefined
       delete state.sharedRows
