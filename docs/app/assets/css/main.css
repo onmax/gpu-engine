@@ -128,3 +128,8 @@ img[src^='/ecosystem/'] {
   border-top: 0;
   padding-top: 0;
 }
+
+/* Pass the selected site theme into the playground's sandboxed output. */
+:root.dark .vh-workspace-frame {
+  color-scheme: dark;
+}

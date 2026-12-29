@@ -54,10 +54,12 @@ describe.each(playgroundExamples)('%s', (id) => {
   test('an edited input changes the output', async () => {
     const { files, example } = exampleOf(id)
     const before = await render(files, { example })
-    const after = await render({ ...files, 'input.txt': 'add 3 cups of sugar\nopen the settings' }, { example })
+    const after = await render({ ...files, 'input.txt': 'add 3 cups of sugar\n\nopen the settings' }, { example })
     expect(after.issues).toEqual([])
     expect(after.html).not.toBe(before.html)
-    expect(after.html).toContain('open the settings')
+    expect(after.html).toContain('Line 3')
+    expect(after.html).not.toContain('Line 2')
+    expect(after.html).toContain(id === 'command-search' ? 'open the settings' : '>settings<')
   })
 
   test('an edited model gives the needs training issue on the model file', async () => {
@@ -82,6 +84,24 @@ describe.each(playgroundExamples)('%s', (id) => {
 
 test('a missing manifest is an issue, not a throw', async () => {
   const result = await render({ 'input.txt': 'hello' }, { example: { id: 'empty', label: 'Empty' } })
-  expect(result.html).toBe('')
+  expect(result.html).toContain('example.json')
+  expect(result.html).toContain('Issues')
   expect(result.issues?.[0]?.message).toContain('example.json')
+})
+
+test('a broken table shows the blocking issue as text in Output', async () => {
+  const { files, example } = exampleOf('command-search')
+  const result = await render({ ...files, 'table.jsonl': 'oops' }, { example })
+  expect(result.html).toContain('table.jsonl')
+  expect(result.html).toContain('Line 1')
+  expect(result.html).toContain('not valid JSON')
+})
+
+test('a missing input takes priority over a skipped table row', async () => {
+  const { files, example } = exampleOf('command-search')
+  delete files['input.txt']
+  const result = await render({ ...files, 'table.jsonl': files['table.jsonl'] + '\noops' }, { example })
+  expect(result.issues).toHaveLength(2)
+  expect(result.html).toContain('input.txt is missing')
+  expect(result.html).not.toContain('not valid JSON')
 })

@@ -64,6 +64,7 @@ describe('render, tag head', () => {
     const files = filesOf('recipe-quantities')
     const before = await render({ ...files, 'input.txt': 'add 200 g of flour' })
     expect(before.issues).toBeUndefined()
+    expect(before.html).not.toContain('add 200 g of flour')
     expect(before.html).toContain('<ruby data-tag="amount">200<rt>amount</rt></ruby>')
     expect(before.html).toContain('<ruby data-tag="unit">g<rt>unit</rt></ruby>')
     expect(before.html).toContain('<ruby data-tag="other">flour<rt>other</rt></ruby>')
@@ -91,14 +92,19 @@ describe('render, tag head', () => {
 
   it('gives an issue for an empty input file, and for a line longer than the model reads', async () => {
     const files = filesOf('recipe-quantities')
-    expect((await render({ ...files, 'input.txt': ' \n\n' })).issues).toEqual([
-      { file: 'input.txt', message: 'The input file is empty. Write one input per line.' },
-    ])
+    const empty = await render({ ...files, 'input.txt': ' \n\n' })
+    expect(empty.html).toContain('input.txt')
+    expect(empty.issues).toEqual([{ file: 'input.txt', message: 'Add a line to input.txt to see a prediction.' }])
     const long = Array.from({ length: 30 }, (_, index) => String(index)).join(' ')
     const result = await render({ ...files, 'input.txt': `add 2 g of salt\n${long}` })
     expect(result.issues).toEqual([
-      { file: 'input.txt', line: 2, message: 'This line has 30 tokens and the model reads only the first 24.' },
+      {
+        file: 'input.txt',
+        line: 2,
+        message: 'Only the first 24 of 30 tokens were used. Split this line to include the rest.',
+      },
     ])
+    expect(result.html).toContain('Split')
     expect(result.html).toContain('<section data-line="2">')
   })
 
@@ -159,6 +165,9 @@ describe('render, retrieve head', () => {
     const files = filesOf('command-search')
     const find = await render({ ...files, 'input.txt': 'search for a word' })
     expect(find.issues).toBeUndefined()
+    expect(find.html).toContain('Score')
+    expect(find.html.match(/<span data-score>Score /g)).toHaveLength(3)
+    expect(find.html).toContain('search for a word')
     expect(find.html).toMatch(/<ol data-ranking><li><code>find-text<\/code>/)
     const zoom = await render({ ...files, 'input.txt': 'make the font bigger' })
     expect(zoom.html).toMatch(/<ol data-ranking><li><code>zoom-in<\/code>/)
@@ -172,7 +181,7 @@ describe('render, retrieve head', () => {
       {
         file: 'table.jsonl',
         line: 17,
-        message: 'This line is not valid JSON. Write one { "id", "text" } object per line.',
+        message: 'This line is not valid JSON. Enter one JSON object per line with an "id" and "text".',
       },
     ])
     expect(result.html).toContain('<ol data-ranking>')
@@ -181,7 +190,11 @@ describe('render, retrieve head', () => {
   it('warns when a query exceeds the loaded model limit and still renders the ranking', async () => {
     const result = await render({ ...filesOf('command-search'), 'input.txt': 'word '.repeat(13) })
     expect(result.issues).toEqual([
-      { file: 'input.txt', line: 1, message: 'This line has 13 tokens and the model reads only the first 12.' },
+      {
+        file: 'input.txt',
+        line: 1,
+        message: 'Only the first 12 of 13 tokens were used. Split this line to include the rest.',
+      },
     ])
     expect(result.html).toContain('<ol data-ranking>')
   })
@@ -255,7 +268,7 @@ describe('render, retrieve head', () => {
       {
         file: 'table.jsonl',
         line: 17,
-        message: 'This line is not valid JSON. Write one { "id", "text" } object per line.',
+        message: 'This line is not valid JSON. Enter one JSON object per line with an "id" and "text".',
       },
     ]
     expect(first.issues).toEqual(expectedIssue)
@@ -271,9 +284,14 @@ describe('render, pooled head', () => {
     const { bytes } = seededWeights({ ...tagModel, head: { kind: 'pooled', outputs: 2 } })
     const result = await render({ ...files, [weights]: bytes, 'input.txt': `one two three\n${'word '.repeat(9)}` })
     expect(result.issues).toEqual([
-      { file: 'input.txt', line: 2, message: 'This line has 9 tokens and the model reads only the first 8.' },
+      {
+        file: 'input.txt',
+        line: 2,
+        message: 'Only the first 8 of 9 tokens were used. Split this line to include the rest.',
+      },
     ])
     expect(result.html).toContain('<ol data-values>')
+    expect(result.html).toContain('Split')
     expect(result.html).toContain('<section data-line="2">')
   })
 })

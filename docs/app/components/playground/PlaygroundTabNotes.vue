@@ -2,10 +2,14 @@
   <!-- The Notes tab of /playground: what the page runs, and where training and the sealed test set live instead. -->
   <div class="pg-notes">
     <section>
+      <h2>Try your own input</h2>
       <p>
-        Each example runs its trained weights on the CPU in your browser. Write one input per line in
-        <code>input.txt</code>, and the output changes. The model file is read-only: it shows the definition that the
-        weights were trained from. The playground does not train and never runs <code>promote</code>.
+        Edit <code>input.txt</code> to run the model on your browser’s CPU. Put each recipe instruction or search query
+        on its own line. Output updates as you type.
+      </p>
+      <p>
+        Recipe quantities labels each token as <code>amount</code>, <code>unit</code> or <code>other</code>. Command
+        search ranks up to three matches from <code>table.jsonl</code>. Higher scores rank first.
       </p>
       <p>
         <NuxtLink to="/docs/start/status">Check project status</NuxtLink>
@@ -15,22 +19,25 @@
     <section>
       <h2>Training on your machine</h2>
       <p>
-        <code>loop</code> trains a model in Node, scores it on dev and logs each try. Change the model file there and
-        train again.
+        The model file is read-only here. To change the model, edit its definition locally and run <code>loop</code> in
+        Node. It trains on the training set and scores the model on the development set. The playground never trains or
+        runs <code>promote</code>.
       </p>
       <p>
-        <NuxtLink to="/docs/build/train-and-tune#the-dev-tune-loop">Read Train and tune</NuxtLink>
+        <NuxtLink to="/docs/build/train-and-tune#the-dev-tune-loop">Train and tune a model</NuxtLink>
       </p>
     </section>
 
     <section>
       <h2>Sealed test set</h2>
       <p>
-        The examples hold no <code>data/</code> folder, so no test data reaches the browser. Real model packages keep
-        <code>data/test/</code> out of the tuning loop through the harness enforcement levels.
+        The browser receives no test data. The tuning loop can check file hashes but never reads test examples. Seal the
+        test set to protect it against direct reads.
       </p>
       <p>
-        <NuxtLink to="/docs/build/evaluate-and-promote#enforcement-levels">Read about enforcement levels</NuxtLink>
+        <NuxtLink to="/docs/build/evaluate-and-promote#enforcement-levels"
+          >How the harness protects the test set</NuxtLink
+        >
       </p>
     </section>
   </div>
@@ -41,7 +48,8 @@
   display: flex;
   flex-direction: column;
   gap: 1.5rem;
-  padding: 1rem 1.25rem;
+  padding: 1rem clamp(0.75rem, 3vw, 1.25rem);
+  overflow-wrap: anywhere;
   color: var(--ui-text-muted);
   font-size: 0.875rem;
   line-height: 1.6;
@@ -70,9 +78,6 @@
   text-decoration: underline;
   text-decoration-color: color-mix(in oklab, var(--ui-primary) 50%, transparent);
   text-underline-offset: 0.2em;
-  transition:
-    color 150ms,
-    text-decoration-color 150ms;
 }
 
 .pg-notes a:hover {

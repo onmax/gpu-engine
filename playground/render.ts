@@ -153,19 +153,24 @@ function readTable(file: string, text: string): { rows: TableRow[]; byId: Map<st
     try {
       value = JSON.parse(raw)
     } catch {
-      issues.push({ file, line, message: 'This line is not valid JSON. Write one { "id", "text" } object per line.' })
+      issues.push({
+        file,
+        line,
+        message: 'This line is not valid JSON. Enter one JSON object per line with an "id" and "text".',
+      })
       continue
     }
     if (!isRecord(value) || typeof value.id !== 'string' || value.id === '' || typeof value.text !== 'string') {
       issues.push({ file, line, message: 'A table row needs a non-empty string "id" and a string "text".' })
     } else if (byId.has(value.id)) {
-      issues.push({ file, line, message: `Another row already uses the id "${value.id}".` })
+      issues.push({ file, line, message: `Another row already uses the id "${value.id}". Choose a different id.` })
     } else {
       byId.set(value.id, value.text)
       rows.push({ id: value.id, text: value.text })
     }
   }
-  if (rows.length === 0 && issues.length === 0) issues.push({ file, message: 'The table has no rows.' })
+  if (rows.length === 0 && issues.length === 0)
+    issues.push({ file, message: 'Add a row with an "id" and "text" to the table.' })
   return { rows, byId, issues }
 }
 
@@ -194,8 +199,8 @@ function renderOutput(
     if (top.every(isMatch)) {
       const items = top.map((match) => {
         const text = tableById.get(match.id)
-        const label = text === undefined ? '' : ` ${escape(text)}`
-        return `<li><code>${escape(match.id)}</code>${label} <data value="${match.score}">${match.score.toFixed(3)}</data></li>`
+        const label = text === undefined ? '' : ` <span>${escape(text)}</span>`
+        return `<li><code>${escape(match.id)}</code>${label} <data value="${match.score}"><span data-score>Score </span>${match.score.toFixed(3)}</data></li>`
       })
       return `<ol data-ranking>${items.join('')}</ol>`
     }
@@ -220,7 +225,10 @@ async function run(files: Files): Promise<Rendered> {
   }
   if (modelFingerprint(source) !== manifest.trained) {
     const message = `The model definition changed, so the trained weights no longer match it. The model needs training: run \`pnpm examples\` to train ${manifest.model} again. The playground runs only the trained model.`
-    return { html: `<p data-needs-training>${escape(message)}</p>`, issues: [{ file: manifest.model, message }] }
+    return {
+      html: `<p data-needs-training role="alert">${escape(message)}</p>`,
+      issues: [{ file: manifest.model, message }],
+    }
   }
 
   const weights = fileAt(files, manifest.weights)
@@ -275,8 +283,9 @@ async function run(files: Files): Promise<Rendered> {
     .map((text, index) => ({ text: text.trim(), line: index + 1 }))
     .filter(({ text }) => text !== '')
   if (lines.length === 0) {
-    issues.push({ file: manifest.input, message: 'The input file is empty. Write one input per line.' })
-    return { html: '', issues }
+    const message = `Add a line to ${manifest.input} to see a prediction.`
+    issues.push({ file: manifest.input, message })
+    return { html: `<p role="status">${escape(message)}</p>`, issues }
   }
 
   let entry: CachedModel | undefined
@@ -325,15 +334,17 @@ async function run(files: Files): Promise<Rendered> {
         continue
       }
       const tokens = tokenize(text)
+      let warning = ''
       if (inputMax !== undefined && tokens.length > inputMax) {
-        issues.push({
-          file: manifest.input,
-          line,
-          message: `This line has ${tokens.length} tokens and the model reads only the first ${inputMax}.`,
-        })
+        const message = `Only the first ${inputMax} of ${tokens.length} tokens were used. Split this line to include the rest.`
+        issues.push({ file: manifest.input, line, message })
+        warning = `<p data-limit>${message}</p>`
       }
+      const query = head === 'tag' ? '' : `<q>${escape(text)}</q>`
+      const score = head === 'retrieve' ? '<span aria-hidden="true">Score</span>' : ''
+      const heading = `<h2><span>Line ${line}</span>${query}${score}</h2>`
       parts.push(
-        `<section data-line="${line}"><p><q>${escape(text)}</q></p>${renderOutput(head, tokens, output, tableById)}</section>`,
+        `<section data-line="${line}">${heading}${warning}${renderOutput(head, tokens, output, tableById)}</section>`,
       )
     }
     const html = parts.join('\n')
@@ -346,12 +357,19 @@ async function run(files: Files): Promise<Rendered> {
 
 /** Runs the example in `files` on its edited input and returns the output as HTML, with an issue for each problem. */
 export default async function render(files: Files): Promise<Rendered> {
+  let result: Rendered
   try {
-    return await run(files)
+    result = await run(files)
   } catch (error) {
-    return {
+    result = {
       html: '',
       issues: [{ message: `The playground failed: ${error instanceof Error ? error.message : String(error)}` }],
     }
   }
+  const issue = result.issues?.at(-1)
+  if (result.html || !issue) return result
+  const location = [issue.file, issue.line && `Line ${issue.line}`].filter(Boolean).join(' · ')
+  const label = location ? `<strong>${escape(location)}</strong> ` : ''
+  const html = `<p data-problem role="alert">${label}${escape(issue.message)}</p><p>Open Issues for details.</p>`
+  return { ...result, html }
 }
