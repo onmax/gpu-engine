@@ -35,7 +35,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.ref || github.sha }}
-      # Mesa lavapipe, a software WebGPU adapter for Dawn: `pnpm milestones` runs M3 (test:gpu, parity) in this job.
+      # The harness parity tests use Mesa lavapipe, a software WebGPU adapter for Dawn.
       - run: dpkg -s mesa-vulkan-drivers > /dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers; }
       - uses: ./.github/actions/setup-pnpm
       # Names that must stay out of this repository. The pattern lives in a secret, never in the repository.
@@ -50,8 +50,9 @@ jobs:
       - run: pnpm test
       # Builds dist and checks the packed package with publint
       - run: pnpm validate
-      # End-to-end milestone checks (SPEC.md section 15). Every milestone is required.
-      - run: pnpm milestones --require M1,M2,M3,M4,M5,M6
+      # PRs run the milestones in parallel in the gpu job. Keep release verification with the uploaded build.
+      - if: github.event_name != 'pull_request'
+        run: pnpm milestones --require M1,M2,M3,M4,M5,M6
       # The release publishes this verified build.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -87,11 +88,13 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
       - run: dpkg -s mesa-vulkan-drivers > /dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers; }
       - uses: ./.github/actions/setup-pnpm
-      # Fails, not skips, when no adapter is found
-      - run: pnpm test:gpu
-      # Trainer = CPU = WGSL on the promoted weights of every example and model with a report.json.
-      # They import the built package.
-      - run: pnpm build
+      # Milestones build the package and M3 runs pnpm test:gpu, failing if there is no adapter.
+      - if: github.event_name == 'pull_request'
+        run: pnpm milestones --require M1,M2,M3,M4,M5,M6
+      - if: github.event_name != 'pull_request'
+        run: pnpm test:gpu
+      - if: github.event_name != 'pull_request'
+        run: pnpm build
       - name: gpu-engine parity in every example and model with a report
         run: |
           set -euo pipefail
