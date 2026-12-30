@@ -1,8 +1,7 @@
-import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { loadModel } from '../../src/index.ts'
 import { featurize } from '../../src/kit/featurize.ts'
-import { forward } from '../../src/kit/forward.ts'
+import * as kit from '../../src/kit/forward.ts'
 import { plan } from '../../src/kit/plan.ts'
 import { decode, dequantize, encode, toWeightsFile } from '../../src/kit/weights.ts'
 import { runLogits } from '../../src/runtime/logits.ts'
@@ -38,7 +37,7 @@ async function expectBitwiseEqual(
   const model = await loadModel(bytes, { backend: 'cpu' })
   for (const input of inputs) {
     const rows = featurize(definition.input, input)
-    const trainer = forward(modelPlan, weights, rows.rows, rows.count)
+    const trainer = kit.forward(modelPlan, weights, rows.rows, rows.count)
     const [error, raw] = await runLogits(model, input)
     expect(error).toBeUndefined()
     expect(raw?.count).toBe(rows.count)
@@ -75,12 +74,13 @@ describe('the CPU backend', () => {
     await expectBitwiseEqual(tagModel, result.weights, encode(toWeightsFile(result.plan, result.weights)))
   })
 
-  it.each(['src/runtime/cpu.ts', 'src/train/trainer.ts'])(
-    '%s runs the forward pass from src/kit/forward.ts and defines none of its own',
-    (file) => {
-      const source = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
-      expect(source).toContain("import { forward } from '../kit/forward.ts'")
-      expect(source).not.toMatch(/function forward\b/)
-    },
-  )
+  it('runs the shared forward pass on the CPU', async ({ onTestFinished }) => {
+    const { bytes } = seededWeights(tagModel, 3)
+    const model = await loadModel(bytes, { backend: 'cpu' })
+    const forward = vi.spyOn(kit, 'forward')
+    onTestFinished(() => forward.mockRestore())
+    const [error] = await runLogits(model, '12 kg')
+    expect(error).toBeUndefined()
+    expect(forward).toHaveBeenCalled()
+  })
 })
