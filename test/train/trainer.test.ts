@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { defineModel, features as f, int6, layers as l } from '../../src/define.ts'
 import { tag } from '../../src/heads/tag.ts'
 import { featurize } from '../../src/kit/featurize.ts'
-import { forward } from '../../src/kit/forward.ts'
+import * as kit from '../../src/kit/forward.ts'
 import { plan, planTensors } from '../../src/kit/plan.ts'
 import { quantizeInto } from '../../src/kit/quant.ts'
 import { encode, toWeightsFile } from '../../src/kit/weights.ts'
@@ -42,7 +42,7 @@ function accuracy(modelPlan: ModelPlan, weights: Float32Array, examples: readonl
   let total = 0
   for (const example of examples) {
     const { rows, count } = featurize(modelPlan.definition.input, example.input)
-    const labels = tag.decode(head, forward(modelPlan, weights, rows, count), count)
+    const labels = tag.decode(head, kit.forward(modelPlan, weights, rows, count), count)
     for (let t = 0; t < count; t++) {
       total++
       if (labels[t] === example.gold[t]) right++
@@ -93,7 +93,7 @@ describe('whole-model gradient', () => {
     budgets: { brotliBytes: 10000, macsPerToken: 10000 },
   }
 
-  it('matches central differences for every weight of embed, conv, biScan, dense and tag', () => {
+  it('matches central differences for every weight of embed, conv, biScan, dense and tag', ({ onTestFinished }) => {
     const modelPlan = plan(tiny)
     const random = testRandom(11)
     const weights = Float32Array.from({ length: modelPlan.size }, () => (random() * 2 - 1) * 0.6)
@@ -103,7 +103,10 @@ describe('whole-model gradient', () => {
     if (!example) throw new Error('one example')
     expect(example.n).toBe(6)
     const grads = new Float32Array(modelPlan.size)
+    const forward = vi.spyOn(kit, 'forward')
+    onTestFinished(() => forward.mockRestore())
     const loss = lossAndGradients(modelPlan, weights, example, grads)
+    expect(forward).toHaveBeenCalled()
     expect(loss).toBeCloseTo(meanLoss(modelPlan, weights, [example]), 6)
 
     const epsilon = 1e-3
@@ -429,11 +432,6 @@ describe('a custom dev scorer', () => {
 
 describe('trainer source', () => {
   const source = readFileSync(new URL('../../src/train/trainer.ts', import.meta.url), 'utf8')
-
-  it('imports the one forward pass from src/kit/forward.ts', () => {
-    expect(source).toMatch(/import \{ forward \} from '\.\.\/kit\/forward\.ts'/)
-    expect(source).not.toMatch(/function forward\(/)
-  })
 
   it('does no file I/O', () => {
     expect(source).not.toMatch(/from 'node:/)
