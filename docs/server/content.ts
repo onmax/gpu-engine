@@ -1,4 +1,3 @@
-import cms from 'vite-hub/cms'
 import { defineContent } from 'vite-hub/content'
 import { docsCollection } from 'vite-hub/docs'
 
@@ -10,7 +9,7 @@ const editors = new Set(['maximogarciamtnez@gmail.com'])
 // opens a pull request into main, so a change goes live when it merges and the deploy workflow runs. The CMS reads and
 // writes the repository with the Worker's VITEHUB_GITHUB_TOKEN secret.
 export default defineContent({
-  extends: [cms, { repo: 'onmax/gpu-engine', publish: 'pr' }],
+  store: { repo: 'onmax/gpu-engine', publish: 'pr' },
   collections: { docs: docsCollection({ path: 'docs/content/**/*.md' }) },
   // `nuxt dev` has no signed person, so everyone edits there.
   authorize: ({ user }) =>
