@@ -7,8 +7,8 @@ It loads each model twice (`backend: 'cpu'` and `backend: 'webgpu'` with `naviga
 - the adapter (`adapter.info` vendor, architecture and description) and `navigator.userAgent`;
 - each input's decoded result on both backends, side by side, from each example's built package;
 - the largest logit difference per model (for the retrieve model, the score of every table row) against the example's parity tolerance, and the decoded results that differ;
-- load time, first run, and the median and total of 100 timed runs per backend, of the built package; a timed run that returns an error is not timed, counts in `failed`, and its error is listed;
-- pass or fail per model: every decoded result the same, no run returning an error (timed runs included), and the largest difference within the tolerance.
+- load time, first run, and the median and total of 100 timed runs per backend, of the built package;
+- pass or fail per model: every decoded result the same and the largest difference within the tolerance.
 
 The decoded results come from the examples' built packages: the page imports `unit-phrases` and `command-lookup`, workspace links to `examples/tag` and `examples/retrieve`, whose `exports` name the `dist/index.mjs` that `gpu-engine build` writes. That is the module an app imports. Their `run` returns a tag model's labels, not its logits, so the page also loads each model with the library's internal `loadModel` and `runLogits`, the function `gpu-engine parity` compares with, on the weights and table the package bundles, for the logits and the head output.
 

@@ -199,5 +199,5 @@ describe('DATA_TEST_READ: only promote reads the test set, end to end through th
       parity: [],
       promote: ['digestSealed', 'readSealed'],
     })
-  }, 60_000)
+  })
 })

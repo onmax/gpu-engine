@@ -32,8 +32,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Writes the reference pages and the playground's example copies, then builds the Worker and its wrangler.json
       - run: pnpm build
-        env:
-          DOCS_COMMENTS_PROJECT_ID: ${{ vars.DOCS_COMMENTS_PROJECT_ID }}
       # The CMS editor sessions table, from docs/server/databases/default/migrations, which the build copies next to the
       # Worker's config
       - run: pnpm exec wrangler d1 migrations apply gpu-engine-docs --remote --config .output/server/wrangler.json

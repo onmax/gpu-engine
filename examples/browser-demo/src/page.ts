@@ -47,13 +47,12 @@ function show(value: unknown): string {
 
 function timingCells(name: string, timing: Timing | null): string[] {
   if (timing === null) return [name, 'not run', '', '', '']
-  const failed = timing.failed === 0 ? '' : `, ${timing.failed} failed`
   return [
     name,
     `${timing.loadMs.toFixed(1)} ms`,
     `${timing.firstRunMs.toFixed(2)} ms`,
-    timing.runs === 0 ? 'not timed' : `${timing.medianRunMs.toFixed(3)} ms`,
-    `${timing.totalRunMs.toFixed(1)} ms over ${timing.runs} runs${failed}`,
+    `${timing.medianRunMs.toFixed(3)} ms`,
+    `${timing.totalRunMs.toFixed(1)} ms over ${timing.runs} runs`,
   ]
 }
 

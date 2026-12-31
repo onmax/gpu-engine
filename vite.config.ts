@@ -33,8 +33,6 @@ export default defineConfig({
     alias: [{ find: /^gpu-engine$/, replacement: fileURLToPath(new URL('src/index.ts', import.meta.url)) }],
     // WGSL tests need an adapter; they run only through `pnpm test:gpu` (GPU_ENGINE_GPU=1).
     exclude: process.env.GPU_ENGINE_GPU === '1' ? configDefaults.exclude : [...configDefaults.exclude, 'test/gpu/**'],
-    // Harness tests run tsc, pack packages and train models; on a shared machine they pass 5 s.
-    testTimeout: 60_000,
   },
   run: {
     tasks: {

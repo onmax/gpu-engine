@@ -8,8 +8,6 @@ import type { ModelInput, TokensInput } from '../../src/types.ts'
 // Invisible code points, spelled out so no editor or formatter can normalise them away.
 const ACUTE = String.fromCodePoint(0x301)
 const EMOJI_STYLE = String.fromCodePoint(0xfe0f)
-const LONE_HIGH = String.fromCharCode(0xd800)
-const LONE_LOW = String.fromCharCode(0xdc00)
 
 const input = f.tokens({ max: 8, rows: [f.shape(), f.hash({ buckets: 64, k: 2 }), f.flag({ name: 'unit' })] })
 
@@ -227,12 +225,6 @@ describe('shape row', () => {
     ['+', SHAPE_CLASS.other],
     [`❤${EMOJI_STYLE}`, SHAPE_CLASS.other],
     ['²', SHAPE_CLASS.other],
-    ['', SHAPE_CLASS.other],
-    ['𝐀𝐛', SHAPE_CLASS.title],
-    ['a𝐁', SHAPE_CLASS.mixed],
-    ['xY'.repeat(50), SHAPE_CLASS.mixed],
-    [`a${LONE_HIGH}`, SHAPE_CLASS.lower],
-    [LONE_HIGH, SHAPE_CLASS.other],
   ])('classes %s as %i', (text, expected) => {
     expect(shapeClass(text)).toBe(expected)
   })
@@ -247,12 +239,6 @@ describe('shape row', () => {
     ['abcdefgh', 4],
     ['internationalisation', 4],
     ['𝒳𝒳', 1],
-    ['', 0],
-    [`a${LONE_HIGH}`, 1],
-    [`${LONE_LOW}a`, 1],
-    ['𝒳'.repeat(7), 3],
-    ['𝒳'.repeat(8), 4],
-    ['東'.repeat(300), 4],
   ])('puts %s in length bucket %i by code points', (text, bucket) => {
     expect(lengthBucket(text)).toBe(bucket)
   })

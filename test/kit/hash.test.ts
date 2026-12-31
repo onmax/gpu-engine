@@ -1,18 +1,26 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { FNV_BASIS, fnv1aBytes, fnvBasis, hashBytes } from '../../src/kit/hash.ts'
+import { FNV_BASIS, fnv1a, fnv1aBytes, fnvBasis, hashBytes } from '../../src/kit/hash.ts'
+
+// Invisible code points, spelled out so no editor or formatter can normalise them away.
+const EMOJI_STYLE = String.fromCodePoint(0xfe0f)
 
 const utf8 = (text: string) => new TextEncoder().encode(text)
 
-describe('fnv1aBytes', () => {
+describe('fnv1a', () => {
   it('matches the published FNV-1a 32-bit test vectors', () => {
-    expect(fnv1aBytes(new Uint8Array(), FNV_BASIS)).toBe(0x811c9dc5)
-    expect(fnv1aBytes(new Uint8Array([0x61]), FNV_BASIS)).toBe(0xe40c292c)
-    expect(fnv1aBytes(new Uint8Array([0x66, 0x6f, 0x6f, 0x62, 0x61, 0x72]), FNV_BASIS)).toBe(0xbf9cf968)
+    expect(fnv1a('', FNV_BASIS)).toBe(0x811c9dc5)
+    expect(fnv1a('a', FNV_BASIS)).toBe(0xe40c292c)
+    expect(fnv1a('foobar', FNV_BASIS)).toBe(0xbf9cf968)
+  })
+
+  it('hashes the UTF-8 bytes of the text', () => {
+    expect(fnv1a('é', FNV_BASIS)).toBe(fnv1aBytes(new Uint8Array([0xc3, 0xa9]), FNV_BASIS))
+    expect(fnv1a('東京', 12_345)).toBe(fnv1aBytes(utf8('東京'), 12_345))
   })
 
   it('returns an unsigned 32-bit integer', () => {
-    for (const bytes of [utf8('x'), utf8('kilogram'), new Uint8Array([0xff, 0x00, 0x80])]) {
-      const hash = fnv1aBytes(bytes, fnvBasis(3))
+    for (const word of ['x', 'kilogram', `❤${EMOJI_STYLE}`, 'ÉCOLE']) {
+      const hash = fnv1a(word, fnvBasis(3))
       expect(Number.isInteger(hash) && hash >= 0 && hash < 2 ** 32).toBe(true)
     }
   })

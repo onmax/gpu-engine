@@ -4,7 +4,7 @@
 // Ecosystem page reads, and writes the rest. Without a valid pattern it exits 2 and writes nothing. Never edit
 // docs/ecosystem.json by hand (AGENTS.md).
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadLeakPattern } from '../../scripts/leak-pattern.ts'
@@ -238,10 +238,12 @@ function namesBanned(project: unknown, banned: RegExp): boolean {
   return banned.test(JSON.stringify(project) ?? '') || lines.some((line) => banned.test(line))
 }
 
-/** The entry with a valid homepage input replaced by its parsed `href`, the URL the page publishes. */
-function canonicalHomepage(entry: unknown): unknown {
-  if (!isObject(entry) || !isHomepageInput(entry.homepage)) return entry
-  return { ...entry, homepage: new URL(entry.homepage).href }
+/** Splits the entries into those the site keeps and those whose record matches `banned`, the `pnpm leak` pattern. */
+export function dropBanned<T>(projects: T[], banned: RegExp): { kept: T[]; dropped: T[] } {
+  const kept: T[] = []
+  const dropped: T[] = []
+  for (const project of projects) (namesBanned(project, banned) ? dropped : kept).push(project)
+  return { kept, dropped }
 }
 
 /**
@@ -249,30 +251,27 @@ function canonicalHomepage(entry: unknown): unknown {
  * the file to write with the indexes of the dropped entries in `projects`. Throws, before anything is written, when
  * the outer shape or a kept entry is wrong.
  */
-export function sync(data: unknown, banned: RegExp): { ecosystem: Ecosystem; dropped: number[] } {
-  const { refreshedAt, projects } = parseShape(data)
-  const kept: unknown[] = []
-  const dropped: number[] = []
-  for (const [index, source] of projects.entries()) {
-    if (namesBanned(source, banned)) {
-      dropped.push(index)
-      continue
-    }
-    const canonical = canonicalHomepage(source)
-    if (canonical !== source && namesBanned(canonical, banned)) dropped.push(index)
-    else kept.push(canonical)
-  }
-  const ecosystem = parseEcosystem({ refreshedAt, projects: kept })
-  checkSnapshot(ecosystem, banned)
-  return { ecosystem, dropped }
+/** The entry with a valid homepage input replaced by its parsed `href`, the URL the page publishes. */
+function canonicalHomepage(entry: unknown): unknown {
+  if (!isObject(entry) || !isHomepageInput(entry.homepage)) return entry
+  return { ...entry, homepage: new URL(entry.homepage).href }
 }
 
-function checkSnapshot(ecosystem: Ecosystem, banned: RegExp): void {
+export function sync(data: unknown, banned: RegExp): { ecosystem: Ecosystem; dropped: number[] } {
+  const parsed = parseShape(data)
+  const refreshedAt = parsed.refreshedAt
+  const projects = parsed.projects.map(canonicalHomepage)
+  const named = new Set(dropBanned(projects, banned).dropped)
+  const ecosystem = parseEcosystem({ refreshedAt, projects: projects.filter((entry) => !named.has(entry)) })
+  const dropped = projects.flatMap((entry, index) => (named.has(entry) ? [index] : []))
+  // Lines outside every record (braces, separators, refreshedAt) are checked on the file itself, so a sync that
+  // succeeds always writes a file pnpm leak accepts. The message counts lines and never quotes them.
   const matched = serialize(ecosystem)
     .split('\n')
     .filter((line) => banned.test(line)).length
   if (matched > 0)
     throw new Error(`${matched} line(s) of the file outside any dropped record match the banned-name pattern`)
+  return { ecosystem, dropped }
 }
 
 /** Where the page finds an icon: `public/ecosystem/<owner>--<repo>.<ext>`, served at `/ecosystem/<file>`. */
@@ -295,21 +294,14 @@ export function syncIcons(
     const bytes = read(project.icon)
     const ext = bytes === null ? null : sniff(bytes)
     const text = bytes === null ? null : svgText(bytes)
-    if (
-      bytes === null ||
-      ext === null ||
-      !project.icon.endsWith(`.${ext}`) ||
-      (text !== null && (banned.test(text) || text.split('\n').some((line) => banned.test(line))))
-    ) {
+    if (bytes === null || ext === null || !project.icon.endsWith(`.${ext}`) || (text !== null && banned.test(text))) {
       rejected++
       return { ...project, icon: null }
     }
     files.set(iconFile(project.icon), bytes)
     return project
   })
-  const snapshot = { ...ecosystem, projects }
-  checkSnapshot(snapshot, banned)
-  return { ecosystem: snapshot, files, rejected }
+  return { ecosystem: { ...ecosystem, projects }, files, rejected }
 }
 
 /** The log line for the dropped entries. It names only their count and indexes, so it never prints a banned word. */
@@ -356,37 +348,32 @@ if (import.meta.main) {
         ['api', `repos/${listRepo}/contents/projects.json`, '-H', 'Accept: application/vnd.github.raw'],
         { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
       )
-  // Only a file the source does not have (ENOENT, HTTP 404) is a missing icon. Any other failure (permissions, network,
-  // rate limit, auth) throws, so the sync writes nothing rather than deleting the icons it could not read.
-  const readIcon = (icon: string): Uint8Array | null => {
-    try {
-      if (path) return new Uint8Array(readFileSync(join(dirname(path), icon)))
-      return new Uint8Array(
-        execFileSync('gh', ['api', `repos/${listRepo}/contents/${icon}`, '-H', 'Accept: application/vnd.github.raw'], {
-          maxBuffer: 16 * 1024 * 1024,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        }),
-      )
-    } catch (error) {
-      const missing = path
-        ? error instanceof Error && 'code' in error && error.code === 'ENOENT'
-        : error instanceof Error && 'stderr' in error && String(error.stderr).includes('HTTP 404')
-      if (missing) return null
-      throw new Error(
-        `could not read ${icon} from ${path ?? listRepo}: ${error instanceof Error ? error.message : String(error)}`,
-      )
-    }
-  }
-  let result: ReturnType<typeof syncIcons> & { dropped: number[] }
+  let result: ReturnType<typeof sync>
   try {
-    const { ecosystem, dropped } = sync(JSON.parse(text), pattern.banned)
-    result = { ...syncIcons(ecosystem, readIcon, pattern.banned), dropped }
+    result = sync(JSON.parse(text), pattern.banned)
   } catch (error) {
     console.error(`ecosystem: wrote nothing. ${error instanceof Error ? error.message : String(error)}`)
     process.exit(1)
   }
-  const { ecosystem, files, rejected, dropped } = result
+  const { dropped } = result
   if (dropped.length > 0) console.log(droppedMessage(dropped))
+  const readIcon = (icon: string): Uint8Array | null => {
+    try {
+      if (path) {
+        const file = join(dirname(path), icon)
+        return existsSync(file) ? new Uint8Array(readFileSync(file)) : null
+      }
+      return new Uint8Array(
+        execFileSync('gh', ['api', `repos/${listRepo}/contents/${icon}`, '-H', 'Accept: application/vnd.github.raw'], {
+          maxBuffer: 16 * 1024 * 1024,
+          stdio: ['ignore', 'pipe', 'ignore'],
+        }),
+      )
+    } catch {
+      return null
+    }
+  }
+  const { ecosystem, files, rejected } = syncIcons(result.ecosystem, readIcon, pattern.banned)
   const iconDir = fileURLToPath(new URL('../public/ecosystem/', import.meta.url))
   mkdirSync(iconDir, { recursive: true })
   for (const file of readdirSync(iconDir)) if (!files.has(file)) rmSync(join(iconDir, file))

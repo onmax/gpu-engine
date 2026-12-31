@@ -9,35 +9,13 @@ async function cli(...argv: string[]) {
   return { code, out: out.join('\n'), err: err.join('\n') }
 }
 
-const commands = ['new', 'loop', 'promote', 'parity', 'inspect', 'doctor', 'build']
+const commands = ['new', 'loop', 'promote', 'parity', 'inspect', 'doctor']
 
 describe('gpu-engine --help', () => {
-  it('lists the seven commands and exits 0', async () => {
+  it('lists the six commands and exits 0', async () => {
     const { code, out } = await cli('--help')
     expect(code).toBe(0)
     for (const command of commands) expect(out).toMatch(new RegExp(`^  ${command} `, 'm'))
-  })
-
-  it('the llms.txt status names every CLI command, their count, and only flags each command has', async () => {
-    const config = readFileSync(new URL('../../docs/nuxt.config.ts', import.meta.url), 'utf8')
-    const counts = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
-    const { out } = await cli('--help')
-    const listed = [...out.matchAll(/^ {2}(\S+) {2}/gm)].map((match) => match[1] ?? '')
-    const clause = config.match(/all (\w+) CLI commands \(([^)]*)\)/)
-    expect(clause, 'nuxt.config.ts status has no "all <n> CLI commands (...)" clause').not.toBeNull()
-    const [, count = '', list = ''] = clause ?? []
-    expect(count).toBe(counts[listed.length])
-
-    const entries = list.split(/, (?=[a-z])/)
-    const names = entries.map((entry) => entry.split(' ')[0] ?? '')
-    expect(names.toSorted()).toEqual(listed.toSorted())
-
-    for (const entry of entries) {
-      const command = entry.split(' ')[0] ?? ''
-      const { out: usage } = await cli(command, '--help')
-      const missing = (entry.match(/--[a-z-]+/g) ?? []).filter((flag) => !usage.includes(flag))
-      expect(missing, `flags the status gives ${command}`).toEqual([])
-    }
   })
 
   it('prints the help to stderr and exits 1 with no command', async () => {

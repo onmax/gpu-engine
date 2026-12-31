@@ -25,19 +25,6 @@ const PUNCTUATION = /^\p{P}$/u
 const UPPER = /^[\p{Lu}\p{Lt}]$/u
 const LOWER = /^\p{Ll}$/u
 
-/** 1 for an uppercase letter, -1 for a lowercase one, 0 for anything else. */
-function caseOf(char: string): number {
-  if (UPPER.test(char)) return 1
-  return LOWER.test(char) ? -1 : 0
-}
-// The case of each ASCII code point, read from the same patterns, so the common case skips the regex.
-const ASCII_CASE = Int8Array.from({ length: 0x80 }, (_, code) => caseOf(String.fromCharCode(code)))
-
-/** UTF-16 units of the code point at `i`: 2 above U+FFFF, else 1, the step `for...of` takes. */
-function unitsAt(text: string, i: number): number {
-  return (text.codePointAt(i) ?? 0) > 0xffff ? 2 : 1
-}
-
 const encoder = new TextEncoder()
 const layouts = new WeakMap<TokensInput, RowLayout>()
 
@@ -107,20 +94,18 @@ export function rowLayout(input: TokensInput): RowLayout {
 
 /** Character class of a token, the shape block's slot 0. */
 export function shapeClass(text: string): number {
-  const first = text.slice(0, unitsAt(text, 0))
+  const chars = Array.from(text)
+  const first = chars[0] ?? ''
   if (DIGIT.test(first)) return SHAPE_CLASS.digits
   if (!LETTER_OR_MARK.test(first)) return PUNCTUATION.test(first) ? SHAPE_CLASS.punctuation : SHAPE_CLASS.other
   let upper = 0
   let lower = 0
   let firstCasedIsUpper = false
-  for (let i = 0; i < text.length;) {
-    const code = text.charCodeAt(i)
-    const units = code < 0x80 ? 1 : unitsAt(text, i)
-    const cased = code < 0x80 ? (ASCII_CASE[code] ?? 0) : caseOf(text.slice(i, i + units))
-    i += units
-    if (cased === 0) continue
-    if (upper === 0 && lower === 0) firstCasedIsUpper = cased > 0
-    if (cased > 0) upper++
+  for (const char of chars) {
+    const isUpper = UPPER.test(char)
+    if (!isUpper && !LOWER.test(char)) continue
+    if (upper === 0 && lower === 0) firstCasedIsUpper = isUpper
+    if (isUpper) upper++
     else lower++
   }
   if (upper === 0 && lower === 0) return SHAPE_CLASS.caseless
@@ -131,9 +116,7 @@ export function shapeClass(text: string): number {
 
 /** Length bucket of a token by code points, the shape block's slot 1. */
 export function lengthBucket(text: string): number {
-  // Counting stops at 8 code points, where the last bucket starts.
-  let length = 0
-  for (let i = 0; i < text.length && length < 8; length++) i += unitsAt(text, i)
+  const length = Array.from(text).length
   if (length <= 2) return Math.max(length - 1, 0)
   if (length <= 4) return 2
   return length <= 7 ? 3 : 4

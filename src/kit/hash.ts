@@ -1,5 +1,6 @@
 // FNV-1a hashing for feature rows and the definition hash. Pure TypeScript, no `crypto.subtle`. Owner: K1.
 
+const encoder = new TextEncoder()
 const PRIME = 0x01000193
 const STEP = 0x9e3779b9
 
@@ -16,6 +17,11 @@ export function fnv1aBytes(bytes: Uint8Array, basis: number): number {
   let hash = basis >>> 0
   for (const byte of bytes) hash = Math.imul(hash ^ byte, PRIME)
   return hash >>> 0
+}
+
+/** FNV-1a 32-bit over the UTF-8 bytes of `text`, starting from `basis`. */
+export function fnv1a(text: string, basis: number): number {
+  return fnv1aBytes(encoder.encode(text), basis)
 }
 
 /** Two FNV-1a 32-bit lanes over `bytes`, as 16 hex characters. */

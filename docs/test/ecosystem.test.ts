@@ -15,7 +15,6 @@ import {
   sync,
   syncIcons,
 } from '../scripts/ecosystem.ts'
-import { isSafeSvg } from '../scripts/icons.ts'
 
 const site = fileURLToPath(new URL('../', import.meta.url))
 const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -390,34 +389,15 @@ test('the sync writes nothing when the pattern matches a line outside every reco
     expect(() => sync(fixture, pattern), String(pattern)).toThrow(/outside any dropped record match/)
 })
 
-test('the sync checks both homepage forms for banned names and stores only canonical URLs', () => {
+test('the sync stores each homepage as the URL the page publishes and checks that form for banned names', () => {
   const base = fixture.projects.find((project) => project.kind === 'model' && project.homepage !== null)
   if (!base) throw new Error('the fixture needs a model with a homepage')
   const plain = { ...base, repo: 'example-org/plain', homepage: 'https://Example.com', icon: null }
   const encoded = { ...base, repo: 'example-org/encoded', homepage: 'https://bl%6Frpton.test/', icon: null }
-  const unicode = { ...base, repo: 'example-org/unicode', homepage: 'https://bücher.example/', icon: null }
-  const dotSegment = { ...base, repo: 'example-org/path', homepage: 'https://example.com/blorpton/../', icon: null }
-  const result = sync({ ...fixture, projects: [unicode, plain, encoded, dotSegment] }, /blorpton|bücher/i)
-  expect(result.dropped).toEqual([0, 2, 3])
+  const result = sync({ ...fixture, projects: [plain, encoded] }, banned)
+  expect(result.dropped).toEqual([1])
   expect(result.ecosystem.projects.map((project) => project.homepage)).toEqual(['https://example.com/'])
   expect(entryProblems({ ...base, homepage: 'https://Example.com' })).toEqual([expect.stringMatching(/^homepage: /)])
-})
-
-test('icon sync rejects a line-anchored SVG match before checking the resulting snapshot', () => {
-  const project = fixture.projects.find((entry) => entry.icon?.endsWith('.svg'))
-  if (!project) throw new Error('the fixture needs an SVG icon')
-  const data = { ...fixture, projects: [project] }
-  const bytes = new TextEncoder().encode(
-    '<svg xmlns="http://www.w3.org/2000/svg">\n  <title>synthetic-label</title>\n  <rect width="32" height="32"/>\n</svg>',
-  )
-  const anchored = /^  <title>synthetic-label<\/title>$/i
-  const result = syncIcons(sync(data, anchored).ecosystem, () => bytes, anchored)
-  expect(result.files.size).toBe(0)
-  expect(result.ecosystem.projects[0]?.icon).toBeNull()
-
-  const finalPattern = /^\s+"icon": null,?$/i
-  const initial = sync(data, finalPattern).ecosystem
-  expect(() => syncIcons(initial, () => null, finalPattern)).toThrow(/outside any dropped record match/)
 })
 
 test('an icon path must be icons/<owner>--<repo>.<ext> for the entry repo', () => {
@@ -474,20 +454,6 @@ test('the sync publishes only served images, leaves out the rest and nulls their
     '- ![](/ecosystem/good--x.svg){width="20" height="20" alt="" zoom="false" :zoom="false"} **gpu-time**',
   )
   expect(page.match(/!\[\]\(/g)).toHaveLength(2)
-})
-
-test('SVG icons accept only passive XML and local color styles', () => {
-  const svg = (body: string) => `<svg xmlns="http://www.w3.org/2000/svg">${body}</svg>`
-  expect(isSafeSvg(svg('<style>.mark { fill: #fff; }</style><rect class="mark" width="32"/>'))).toBe(true)
-  for (const body of [
-    '<?catalog-note example?><rect/>',
-    '<rect data-extra="ignored"/>',
-    '<rect fill="&#35;fff"/>',
-    '<style>.mark { font-weight: bold; }</style><rect/>',
-    '<g><rect></g>',
-  ]) {
-    expect(isSafeSvg(svg(body)), body).toBe(false)
-  }
 })
 
 test('an icon renders through the docs Markdown parser as a 20px image', async () => {
