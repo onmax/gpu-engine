@@ -62,16 +62,7 @@ export interface Batcher {
   free(): void
 }
 
-/** What a batch needs, and what the buffers hold. */
-interface Capacity {
-  readonly tokens: number
-  /** Floats the runs return. */
-  readonly outputs: number
-  /** Distinct run lengths. */
-  readonly groups: number
-}
-
-interface Buffers extends Capacity {
+interface Buffers {
   readonly params: GPUBuffer
   readonly input: GPUBuffer
   readonly output: GPUBuffer
@@ -79,78 +70,106 @@ interface Buffers extends Capacity {
 }
 
 const align = (bytes: number) => Math.ceil(bytes / ALIGNMENT) * ALIGNMENT
-/** The least power of two that holds `need`, and no less than `have`. */
-const grow = (have: number, need: number) => Math.max(have, 2 ** Math.ceil(Math.log2(need)))
+
+/** Encode one run or one group of equal-length runs with the same pipelines. */
+export function dispatch(
+  compute: GPUComputePassEncoder,
+  steps: readonly BatchStep[],
+  bindGroups: readonly GPUBindGroup[],
+  n: number,
+  count: number,
+  paramsOffset: number,
+  inputOffset: number,
+  outputOffset: number,
+) {
+  const lastOp = steps.at(-1)?.op
+  for (const { op, pass, pipeline } of steps) {
+    const [x, y, z] = pass.dispatch(n * count, count)
+    if (x * y * z === 0) continue
+    compute.setPipeline(pipeline)
+    compute.setBindGroup(0, bindGroups[op] ?? null, [
+      paramsOffset,
+      op === 0 ? inputOffset : 0,
+      op === lastOp ? outputOffset : 0,
+    ])
+    compute.dispatchWorkgroups(x, y, z)
+  }
+}
 
 export function createBatcher(
   device: GPUDevice,
-  layout: GPUBindGroupLayout,
-  weights: GPUBuffer,
+  bind: (
+    params: GPUBuffer,
+    input: GPUBufferBinding,
+    a: GPUBuffer,
+    b: GPUBuffer,
+    temp: GPUBuffer,
+    output?: GPUBufferBinding,
+  ) => GPUBindGroup[],
   steps: readonly BatchStep[],
   options: BatchOptions,
 ): Batcher {
   const { inputWidth, maxWidth } = options
-  const lastOp = steps.at(-1)?.op ?? 0
   const maxTokens = Math.floor(MAX_FLOATS / maxWidth)
   let off = false
+  let tokenCapacity = 1
+  let outputCapacity = 1
+  let groupsHeld = 1
+  let readbackBytes = 0
   let buffers: Buffers | undefined
   // Every buffer of `buffers`, also of one whose allocation threw.
-  let made: GPUBuffer[] = []
+  const made: GPUBuffer[] = []
   // Readback buffers no batch is using.
   const readbacks: GPUBuffer[] = []
 
   const buffer = (label: string, size: number, usage: number) => {
     const created = device.createBuffer({ label: `batch ${label}`, size, usage })
-    made.push(created)
+    if (!(usage & MAP_READ)) made.push(created)
     return created
   }
 
-  /** The buffers, replaced when they hold less than `need`. The queue still finishes the batches on the old ones. */
-  function allocate(need: Capacity): Buffers {
-    const has = buffers ?? { tokens: 0, outputs: 0, groups: 0 }
-    if (buffers && need.tokens <= has.tokens && need.outputs <= has.outputs && need.groups <= has.groups) return buffers
-    for (const item of made) item.destroy()
-    made = []
-    const tokens = Math.min(maxTokens, grow(has.tokens, need.tokens))
-    const outputs = grow(has.outputs, need.outputs)
-    const groups = grow(has.groups, need.groups)
-    const slack = groups * ALIGNMENT
-    const inputBytes = align(tokens * inputWidth * 4)
-    const scratchBytes = align(tokens * maxWidth * 4)
-    const outputBytes = align(outputs * 4)
+  /** Invalidate the set when any dimension grows. */
+  function grow(have: number, need: number) {
+    if (need <= have) return have
+    buffers = undefined
+    return 2 ** Math.ceil(Math.log2(need))
+  }
+
+  /** Replace undersized buffers. The queue still finishes earlier batches on the old ones. */
+  function allocate(tokenCount: number, outputCount: number, groupCount: number): Buffers {
+    tokenCapacity = Math.min(maxTokens, grow(tokenCapacity, tokenCount))
+    outputCapacity = grow(outputCapacity, outputCount)
+    groupsHeld = grow(groupsHeld, groupCount)
+    if (buffers) return buffers
+    for (const item of made.splice(0)) item.destroy()
+    const slack = groupsHeld * ALIGNMENT
+    const inputBytes = align(tokenCapacity * inputWidth * 4)
+    const scratchBytes = align(tokenCapacity * maxWidth * 4)
+    const outputBytes = align(outputCapacity * 4)
+    readbackBytes = outputBytes + slack
     const params = buffer('params', slack, UNIFORM | COPY_DST)
     // A dynamic offset moves a binding of fixed size, so these two hold one full binding after the last offset.
     const input = buffer('input', 2 * inputBytes + slack, STORAGE | COPY_DST)
     const output = buffer('output', 2 * outputBytes + slack, STORAGE | COPY_SRC)
     // The groups share the scratch buffers: their dispatches run as if in order.
-    const scratch = [buffer('scratch a', scratchBytes, STORAGE), buffer('scratch b', scratchBytes, STORAGE)] as const
+    const a = buffer('scratch a', scratchBytes, STORAGE)
+    const b = buffer('scratch b', scratchBytes, STORAGE)
     const temp = buffer('temp', 2 * scratchBytes, STORAGE)
-    const bindGroups = Array.from({ length: lastOp + 1 }, (_, k) => {
-      const from = k === 0 ? { buffer: input, size: inputBytes } : { buffer: scratch[k % 2 === 1 ? 0 : 1] }
-      const to = k === lastOp ? { buffer: output, size: outputBytes } : { buffer: scratch[k % 2 === 0 ? 0 : 1] }
-      const resources = [{ buffer: weights }, { buffer: params, size: 16 }, from, to, { buffer: temp }]
-      return device.createBindGroup({
-        label: `batch op ${k}`,
-        layout,
-        entries: resources.map((resource, binding) => ({ binding, resource })),
-      })
+    const bindGroups = bind(params, { buffer: input, size: inputBytes }, a, b, temp, {
+      buffer: output,
+      size: outputBytes,
     })
-    buffers = { tokens, outputs, groups, params, input, output, bindGroups }
+    buffers = { params, input, output, bindGroups }
     return buffers
-  }
-
-  /** An idle readback buffer of at least `bytes`, or a new one for a full output buffer. */
-  function takeReadback(bytes: number, { outputs, groups }: Capacity): GPUBuffer {
-    const idle = readbacks.pop()
-    if (idle && idle.size >= bytes) return idle
-    idle?.destroy()
-    const size = align(outputs * 4) + groups * ALIGNMENT
-    return device.createBuffer({ label: 'batch readback', size, usage: MAP_READ | COPY_DST })
   }
 
   async function submit(runs: readonly Run[]): Promise<void> {
     const groups = new Map<number, Run[]>()
+    let tokenCount = 0
+    let outputCount = 0
     for (const run of runs) {
+      tokenCount += run.n
+      outputCount += run.outputLength
       const group = groups.get(run.n)
       if (group) group.push(run)
       else groups.set(run.n, [run])
@@ -159,13 +178,10 @@ export function createBatcher(
     let used = 0
     let readback: GPUBuffer | undefined
     const { work, error } = scopedGpuWork(device, () => {
-      const tokens = runs.reduce((sum, { n }) => sum + n, 0)
-      const outputs = runs.reduce((sum, { outputLength }) => sum + outputLength, 0)
-      const held = allocate({ tokens, outputs, groups: groups.size })
-      const { params, input, output, bindGroups } = held
+      const { params, input, output, bindGroups } = allocate(tokenCount, outputCount, groups.size)
       const slack = groups.size * ALIGNMENT
       const paramsData = new Uint32Array(slack / 4)
-      const inputData = new Int32Array(tokens * inputWidth + slack / 4)
+      const inputData = new Int32Array(tokenCount * inputWidth + slack / 4)
       const encoder = device.createCommandEncoder()
       const compute = encoder.beginComputePass()
       let paramsOffset = 0
@@ -173,32 +189,27 @@ export function createBatcher(
       for (const [n, members] of groups) {
         const count = members.length
         paramsData.set([n * count, n], paramsOffset / 4)
-        for (const [b, { input: rows }] of members.entries()) {
+        const offset = inputOffset
+        for (const { input: rows } of members) {
           // The bits of the rows, whether they are ids or floats.
-          inputData.set(
-            new Int32Array(rows.buffer, rows.byteOffset, n * inputWidth),
-            inputOffset / 4 + b * n * inputWidth,
-          )
+          inputData.set(new Int32Array(rows.buffer, rows.byteOffset, n * inputWidth), inputOffset / 4)
+          inputOffset += n * inputWidth * 4
         }
-        for (const { op, pass, pipeline } of steps) {
-          compute.setPipeline(pipeline)
-          compute.setBindGroup(0, bindGroups[op] ?? null, [
-            paramsOffset,
-            op === 0 ? inputOffset : 0,
-            op === lastOp ? used : 0,
-          ])
-          compute.dispatchWorkgroups(...pass.dispatch(n * count, count))
-        }
+        dispatch(compute, steps, bindGroups, n, count, paramsOffset, offset, used)
         paramsOffset += ALIGNMENT
-        inputOffset += align(count * n * inputWidth * 4)
+        inputOffset = align(inputOffset)
         for (const { outputLength } of members) used += outputLength * 4
         used = align(used)
       }
       compute.end()
       device.queue.writeBuffer(params, 0, paramsData)
       device.queue.writeBuffer(input, 0, inputData, 0, inputOffset / 4)
-      const target = takeReadback(used, held)
-      readback = target
+      readback = readbacks.pop()
+      if (!readback || readback.size < used) {
+        readback?.destroy()
+        readback = buffer('readback', readbackBytes, MAP_READ | COPY_DST)
+      }
+      const target = readback
       encoder.copyBufferToBuffer(output, 0, target, 0, used)
       device.queue.submit([encoder.finish()])
       return target.mapAsync(MAP_MODE_READ, 0, used).then(() => target)
