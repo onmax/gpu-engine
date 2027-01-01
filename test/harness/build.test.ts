@@ -894,6 +894,8 @@ describe('gpu-engine build', () => {
     await installEngine(dir)
     // gpu-engine as it is packed: what only a retrieve head runs is the chunk `dist/retrieve.mjs`, and no other file.
     const engine = 'node_modules/gpu-engine'
+    const specifier = head === 'pooled' ? 'engine-alias' : 'gpu-engine'
+    if (specifier === 'engine-alias') await symlink(join(dir, engine), join(dir, 'node_modules', specifier))
     await write(dir, {
       [`${engine}/package.json`]: JSON.stringify({
         name: 'gpu-engine',
@@ -910,7 +912,7 @@ describe('gpu-engine build', () => {
       [`${engine}/dist/retrieve.mjs`]: "export const rank = () => 'ranked'\n",
       [`${engine}/dist/retrieve-Ab1_cD2-.mjs`]: "export const other = () => 'kept'\n",
       'src/index.ts':
-        "import 'nested'\nimport { availability, loadModel } from 'gpu-engine'\n" +
+        `import 'nested'\nimport { availability, loadModel } from '${specifier}'\n` +
         'export const load: unknown = loadModel\nexport const other: unknown = availability\n',
     })
     await build(await loadProject(dir))

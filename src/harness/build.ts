@@ -517,7 +517,7 @@ class Bundler {
         const realDir = realpathSync(packageDir)
         this.packages.add(realDir)
         if (field(manifest, 'sideEffects') === false) this.pure.add(realDir)
-        if (name === 'gpu-engine') this.retrieveChunks.add(join(realDir, 'dist/retrieve.mjs'))
+        if (field(manifest, 'name') === 'gpu-engine') this.retrieveChunks.add(join(realDir, 'dist/retrieve.mjs'))
         return realpathSync(file)
       }
       if (dirname(dir) === dir) this.unresolved(from, `cannot find the package \`${name}\``)
