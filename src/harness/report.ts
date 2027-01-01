@@ -4,7 +4,7 @@
 import * as v from 'valibot'
 import { diagnostics, engineError } from '../errors.ts'
 import type { DiagnosticCode } from '../errors.ts'
-import { softwareAdapter } from '../runtime/adapter.ts'
+import { softwareAdapter } from './adapter.ts'
 import type {
   GateLine,
   ModelDefinition,

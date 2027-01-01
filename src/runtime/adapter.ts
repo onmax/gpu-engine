@@ -7,17 +7,10 @@ import { AUTO_WEBGPU_HARDWARE_MIN_MACS, AUTO_WEBGPU_MIN_MACS, type Threshold } f
 type AdapterInfo = Partial<GPUAdapterInfo> | undefined | null
 
 const softwareAdapters = /llvmpipe|lavapipe|swiftshader|softpipe|\bwarp\b|software/iu
-/** Software rasterizers by name, looked up in this order, so `mesa software llvmpipe` is named `llvmpipe`. */
-const softwareNames = ['llvmpipe', 'lavapipe', 'swiftshader', 'softpipe', 'warp']
 
-/**
- * `software adapter (llvmpipe)` for a known software rasterizer, `software adapter` for another adapter whose name
- * says software, and undefined for any other adapter, which parity counts as a real GPU.
- */
-export function softwareAdapter(adapter: string): string | undefined {
-  if (!softwareAdapters.test(adapter)) return undefined
-  const name = softwareNames.find((candidate) => new RegExp(`\\b${candidate}\\b`, 'iu').test(adapter))
-  return name === undefined ? 'software adapter' : `software adapter (${name})`
+/** Whether an adapter's name says it is a software rasterizer; parity counts any other adapter as a real GPU. */
+export function isSoftware(adapter: string): boolean {
+  return softwareAdapters.test(adapter)
 }
 
 const UNNAMED = 'unnamed adapter'
@@ -39,7 +32,7 @@ export function adapterName(adapter: { readonly info?: AdapterInfo }): string {
  */
 export function thresholdFor(info: AdapterInfo): Threshold {
   const name = infoName(info)
-  const hardware = name !== UNNAMED && softwareAdapter(name) === undefined && info?.isFallbackAdapter !== true
+  const hardware = name !== UNNAMED && !isSoftware(name) && info?.isFallbackAdapter !== true
   return hardware
     ? { name: 'AUTO_WEBGPU_HARDWARE_MIN_MACS', macs: AUTO_WEBGPU_HARDWARE_MIN_MACS }
     : { name: 'AUTO_WEBGPU_MIN_MACS', macs: AUTO_WEBGPU_MIN_MACS }
