@@ -54,6 +54,7 @@ An error is a diagnostic: `{ code, message, why, fix }`. Its type is `RunError`,
 | `RUN_GPU_FAILED`              | A device or pipeline failed at load, a validation error, a lost device      |
 | `RUN_INPUT_INVALID`           | The input, its flags or `limit` is not valid for the model                  |
 | `RUN_TABLE_MISSING`           | A `retrieve` model without a valid `table`                                  |
+| `RUN_HEAD_MISSING`            | `retrieve` weights in a package built from a `tag` or `pooled` model        |
 | `RUN_MODEL_DESTROYED`         | A `run` called after `destroy()`                                            |
 | `RUN_OUTPUT_NONFINITE`        | A logit or a retrieve score is not finite, so the head does not decode it   |
 | `RUN_FAILED`                  | Any other failure inside a backend                                          |

@@ -109,34 +109,8 @@ export function scanTokenSpans(
 /** Splits text into runs of letters and marks, runs of digits, and each other non-space character. */
 export function tokenize(text: string): Token[] {
   const tokens: Token[] = []
-  const length = text.length
-  let current = NONE
-  let start = 0
-  let i = 0
-  while (i < length) {
-    const code = text.charCodeAt(i)
-    let kind: number
-    let units = 1
-    if (code < 0x80) {
-      kind = ASCII_CLASS[code]!
-    } else {
-      // A lone surrogate is its own code point.
-      const point = text.codePointAt(i)!
-      if (point > 0xffff) units = 2
-      kind = classOf(point)
-    }
-    const joins = current !== NONE && (kind === CLASS_MARK || (kind === current && kind !== CLASS_OTHER))
-    if (!joins) {
-      if (current !== NONE) tokens.push({ text: text.slice(start, i), start, end: i })
-      if (kind === CLASS_SPACE) {
-        current = NONE
-      } else {
-        current = kind === CLASS_MARK ? CLASS_LETTER : kind
-        start = i
-      }
-    }
-    i += units
-  }
-  if (current !== NONE) tokens.push({ text: text.slice(start, length), start, end: length })
+  scanTokenSpans(text, text.length, (start, end) => {
+    tokens.push({ text: text.slice(start, end), start, end })
+  })
   return tokens
 }

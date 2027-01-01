@@ -3,7 +3,7 @@
 
 import { evalError } from '../runtime-errors.ts'
 import type { Gold, RetrieveMatch } from '../types.ts'
-import { tableIds } from './cpu.ts'
+import { tableIds } from './retrieve.cpu.ts'
 
 const idIndexCache = new WeakMap<readonly string[], ReadonlyMap<string, number>>()
 

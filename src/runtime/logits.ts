@@ -1,7 +1,7 @@
 // Internal `runLogits` for parity and inspect. Kept in its own module so shipped models that import only `loadModel`
 // never bundle it.
 
-import { scoreRows } from '../heads/cpu.ts'
+import { scoreRows } from '../heads/retrieve.cpu.ts'
 import { featurize } from '../kit/featurize.ts'
 import { diagnostic } from '../load-errors.ts'
 import type { Model, ModelInput, RunResult } from '../types.ts'

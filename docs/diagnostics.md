@@ -158,6 +158,12 @@ Why: `destroy()` released the model.
 
 Fix: Reload with `loadModel` before running again.
 
+### RUN_HEAD_MISSING
+
+Why: The package was built from a tag or pooled model.
+
+Fix: Build the package from a retrieve model, or use `loadModel` from `gpu-engine`.
+
 ### RUN_TABLE_MISSING
 
 Why: Retrieval needs a table.

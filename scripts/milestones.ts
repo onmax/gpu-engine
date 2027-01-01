@@ -392,6 +392,36 @@ function m4(): void {
   for (const head of headKinds) shipHead(head, packedCli, tarball, work)
 }
 
+// CPU scoring error and WebGPU pass label retained by minification.
+const RETRIEVE_ONLY = ['expected a query of', 'retrieve score']
+
+/**
+ * Adds an export to the entry of a tag or pooled package that loads any weights, as its author may, and passes it a
+ * retrieve model's weights: the error names what the package lacks.
+ */
+function loadRetrieveWeights(demo: string, installedCli: string): void {
+  const name = basename(demo)
+  const entry = join(demo, 'src/index.ts')
+  const added = `
+export async function codeOf(weights: Uint8Array): Promise<string | undefined> {
+  const model = await loadModel(weights, { backend: 'cpu', table: [{ id: 'open', text: 'open a file' }] })
+  const [error] = await model.run('open a file')
+  return error?.code
+}
+`
+  writeFileSync(entry, readText(entry) + added)
+  expectExit(run('node', [installedCli, 'build'], demo, 300_000), 0, `gpu-engine build in ${name}/`)
+  const weights = JSON.stringify(join(repo, 'examples/retrieve/weights/command-lookup.bin'))
+  const source = `import { readFileSync } from 'node:fs'
+import { codeOf } from './dist/index.mjs'
+console.log(await codeOf(readFileSync(${weights})))
+`
+  const ran = run('node', ['--input-type=module', '--eval', source], demo, 120_000)
+  expectExit(ran, 0, `loading retrieve weights through ${name}`)
+  const code = ran.stdout.trim()
+  check(code === 'RUN_HEAD_MISSING', `retrieve weights through ${name} returned ${code}, not RUN_HEAD_MISSING`)
+}
+
 /** Where a scaffolded retrieve package keeps its table in M4: a path other than the template's `data/table.jsonl`. */
 const M4_TABLE = 'data/menu.jsonl'
 
@@ -538,6 +568,14 @@ function shipHead(head: string, packedCli: string, tarball: string, work: string
   expectExit(run('npm', ['run', 'build'], demo, 300_000), 0, `npm run build in ${name}/`)
   expectExit(run('node', [installedCli, 'doctor'], demo, 120_000), 0, `gpu-engine doctor after the build in ${name}/`)
   const built = readText(join(demo, 'dist/index.mjs'))
+  // The packed gpu-engine keeps the code only a retrieve head runs in one chunk, which the build leaves out of a
+  // package with another head. Without that chunk, or under another name, every package would ship the code.
+  for (const marker of RETRIEVE_ONLY) {
+    check(
+      built.includes(marker) === (head === 'retrieve'),
+      `${name}/dist/index.mjs has unexpected scoring code presence for '${marker}'`,
+    )
+  }
   let ids: readonly string[] = []
   if (head === 'retrieve') {
     const tablePath = join(demo, M4_TABLE)
@@ -582,6 +620,8 @@ function shipHead(head: string, packedCli: string, tarball: string, work: string
   )
   if (head === 'retrieve') {
     check(ids.includes(String(at(output, 'result'))), `${name} returned ${result}, not an id of ${M4_TABLE}`)
+  } else {
+    loadRetrieveWeights(demo, installedCli)
   }
 }
 
