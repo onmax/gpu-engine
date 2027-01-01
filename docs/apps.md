@@ -29,7 +29,7 @@ model.inspect() // { backend: 'cpu', reason, bytes, macs, inputMax: 16, head: 't
 await model.destroy()
 ```
 
-The shipped entry is the package's own `src/index.ts`, so you can change what it exports. The one `new` writes exports:
+The shipped entry is the package's own `src/index.ts`, so you can change what it exports. It runs weights of any `tag` or `pooled` model; `retrieve` weights need a package built from a `retrieve` model, and return `RUN_HEAD_MISSING` in any other. The one `new` writes exports:
 
 | Export        | What it is                                                                                                                         |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------- |

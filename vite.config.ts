@@ -37,12 +37,21 @@ export default defineConfig({
     // The definition builders, their checks and diagnostics, plus `availability`, get chunks of their own. A shipped
     // model imports only `loadModel`, so `gpu-engine build` leaves those chunks out.
     outputOptions: {
+      // `gpu-engine build` leaves the retrieve chunk out of a package with another head, and finds it by this file name.
+      chunkFileNames: ({ name }) => (name === 'retrieve' ? 'retrieve.mjs' : '[name]-[hash].mjs'),
       codeSplitting: {
         includeDependenciesRecursively: false,
         groups: [
           // Keep the planner wrapper with its diagnostic registry so the load chunk never imports define.
           { name: 'define', test: /src[\\/](?:define|runtime-errors|kit[\\/]plan)\.ts$/ },
           { name: 'availability', test: /src[\\/]runtime[\\/]availability\.ts$/ },
+          // What only a retrieve head runs. Its exports are functions (`test/runtime/left-out.test.ts`). `core` is what it
+          // shares with the load chunk, so that neither imports the other.
+          { name: 'retrieve', test: /src[\\/](?:heads[\\/]retrieve\.cpu|runtime[\\/](?:shared-rows|table))\.ts$/ },
+          {
+            name: 'core',
+            test: /src[\\/](?:load-errors|(?:heads|layers)[\\/]cpu|runtime[\\/](?:adapter|auto)|kit[\\/](?:chars|dispatch|featurize|forward|hash|plan-core|tokenize))\.ts$/,
+          },
         ],
       },
     },

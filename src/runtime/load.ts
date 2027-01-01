@@ -4,7 +4,8 @@
 // and WebGPU runs the score step as a tail op with the row vectors after the weights.
 
 import { diagnostic, engineError, GpuEngineError, isRunCode } from '../load-errors.ts'
-import { pooledDecode, retrieveDecode, scoreRows, tableIds, tagDecode, topRows } from '../heads/cpu.ts'
+import { pooledDecode, tagDecode } from '../heads/cpu.ts'
+import { retrieveDecode, scoreRows, tableIds, topRows } from '../heads/retrieve.cpu.ts'
 import { featurize } from '../kit/featurize.ts'
 import { createForwardScratch, type ForwardScratch } from '../kit/forward.ts'
 import { definitionHash, kindOf } from '../kit/plan-core.ts'
@@ -111,7 +112,12 @@ function toRunError(error: unknown): RunError {
     }
     return diagnostic('RUN_FAILED', `${code}: ${message}`)
   }
-  return diagnostic('RUN_FAILED', error instanceof Error ? error.message : String(error))
+  const message = error instanceof Error ? error.message : String(error)
+  // Thrown by what `gpu-engine build` puts in place of the retrieve code (`leftOut` in `src/harness/build.ts`).
+  if (message === 'RUN_HEAD_MISSING') {
+    return diagnostic('RUN_HEAD_MISSING', 'this package was built without the code for a retrieve head')
+  }
+  return diagnostic('RUN_FAILED', message)
 }
 
 /**

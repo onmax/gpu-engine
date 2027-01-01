@@ -316,6 +316,7 @@ describe('RunError', () => {
       | 'RUN_OUTPUT_NONFINITE'
       | 'RUN_FAILED'
       | 'RUN_MODEL_DESTROYED'
+      | 'RUN_HEAD_MISSING'
       | 'RUN_TABLE_MISSING'
     >()
   })

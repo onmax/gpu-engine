@@ -888,6 +888,36 @@ describe('gpu-engine build', () => {
     60_000,
   )
 
+  it.each(heads)('a %s package ships the retrieve chunk of gpu-engine only when its head runs it', async (head) => {
+    const dir = join(await tempDir(), 'demo')
+    await scaffold(dir, 'demo', head)
+    await installEngine(dir)
+    // gpu-engine as it is packed: what only a retrieve head runs is the chunk `dist/retrieve.mjs`, and no other file.
+    const engine = 'node_modules/gpu-engine'
+    await write(dir, {
+      [`${engine}/package.json`]: JSON.stringify({
+        name: 'gpu-engine',
+        type: 'module',
+        exports: { '.': { types: './src/index.ts', import: './dist/index.mjs' } },
+      }),
+      [`${engine}/dist/index.mjs`]:
+        "import { rank } from './retrieve.mjs'\nimport { other } from './retrieve-Ab1_cD2-.mjs'\n" +
+        'export const loadModel = () => rank()\nexport const availability = () => other()\n',
+      [`${engine}/dist/retrieve.mjs`]: "export const rank = () => 'ranked'\n",
+      [`${engine}/dist/retrieve-Ab1_cD2-.mjs`]: "export const other = () => 'kept'\n",
+      'src/index.ts':
+        "import { availability, loadModel } from 'gpu-engine'\n" +
+        'export const load: unknown = loadModel\nexport const other: unknown = availability\n',
+    })
+    await build(await loadProject(dir))
+    const built: { load(): unknown; other(): unknown } = await import(pathToFileURL(join(dir, 'dist/index.mjs')).href)
+    expect(built.other()).toBe('kept')
+    if (head === 'retrieve') expect(built.load()).toBe('ranked')
+    else expect(() => built.load()).toThrow('RUN_HEAD_MISSING')
+    const text = await readFile(join(dir, 'dist/index.mjs'), 'utf8')
+    expect(text.includes('ranked')).toBe(head === 'retrieve')
+  })
+
   it('ships the table the eval names, and the ship check holds the build to it and to the report', async () => {
     const dir = await tempDir()
     await cp(join(repo, 'examples/retrieve'), dir, {

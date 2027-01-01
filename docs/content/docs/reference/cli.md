@@ -163,7 +163,7 @@ gpu-engine build [--dir <path>]
 Builds the shipped package, run by `npm run build`. It never reads `data/test/`.
 
 1. For `retrieve`, writes `src/table.ts` from `eval.table` (`DATA_ROW_INVALID` on bad rows, `DATA_SET_MISSING` if missing).
-2. Bundles `src/index.ts`, the `gpu-engine` runtime (minified when packed) and weights into `dist/index.mjs`, a zero-import ES module starting with a `/*! ... */` MIT notices comment. Reads imports with a tokenizer so comments, strings and templates stay untouched.
+2. Bundles `src/index.ts`, the `gpu-engine` runtime (minified when packed) and weights into `dist/index.mjs`, a zero-import ES module starting with a `/*! ... */` MIT notices comment. Reads imports with a tokenizer so comments, strings and templates stay untouched. A `tag` or `pooled` package ships without the code only a `retrieve` head runs, so `retrieve` weights loaded through it return `RUN_HEAD_MISSING`.
 3. Emits `dist/index.d.mts` with declarations for every export and used type so apps typecheck with `strict` and `skipLibCheck: false`.
 
 It prints each file's bytes and Brotli bytes and exits 1 before writing `dist/` on:

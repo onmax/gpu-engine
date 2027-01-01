@@ -46,6 +46,10 @@ export const loadDiagnostics = {
     why: '`destroy()` released the model.',
     fix: 'Reload with `loadModel` before running again.',
   },
+  RUN_HEAD_MISSING: {
+    why: 'The package was built from a tag or pooled model.',
+    fix: 'Build the package from a retrieve model, or use `loadModel` from `gpu-engine`.',
+  },
   RUN_TABLE_MISSING: {
     why: 'Retrieval needs a table.',
     fix: 'Pass `table` rows with `{ id, text }` to `loadModel`.',

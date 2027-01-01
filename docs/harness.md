@@ -173,7 +173,7 @@ WGSL needs the `webgpu` package as a devDependency of the model package and a Vu
 
 ## Ship
 
-`npm run build` runs `gpu-engine build` ([cli.md](./cli.md#build)): it bundles `src/index.ts` with the gpu-engine runtime and the hex weights into `dist/index.mjs`, one ES module that imports nothing with the MIT notices in its first comment, and declares its exports in `dist/index.d.mts`. A `retrieve` head's `src/table.ts` is rewritten first from the table the eval names, so the package ships the table the harness evaluated. `npm run typecheck` runs `tsc -p .` on the package. When `dist/` exists, `doctor` also runs the ship checks. They look at the package the way npm would publish it (`npm pack --dry-run`) and write nothing:
+`npm run build` runs `gpu-engine build` ([cli.md](./cli.md#build)): it bundles `src/index.ts` with the gpu-engine runtime and the hex weights into `dist/index.mjs`, one ES module that imports nothing with the MIT notices in its first comment, and declares its exports in `dist/index.d.mts`. A `retrieve` head's `src/table.ts` is rewritten first from the table the eval names, so the package ships the table the harness evaluated. A `tag` or `pooled` package ships without the code that only a `retrieve` head runs. `npm run typecheck` runs `tsc -p .` on the package. When `dist/` exists, `doctor` also runs the ship checks. They look at the package the way npm would publish it (`npm pack --dry-run`) and write nothing:
 
 | Check                                                                                                                       | Code                    |
 | --------------------------------------------------------------------------------------------------------------------------- | ----------------------- |

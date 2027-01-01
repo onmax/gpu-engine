@@ -54,14 +54,14 @@ if (!error) console.log(matches[0]) // { id: 'open-file' | 'save-file', score: n
 
 `model.run(input)` resolves to `RunResult<Data>`: `[error, undefined]` or `[undefined, data]`. It never throws.
 
-| Case                                                                          | Code                                                                                                                                                     |
-| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Load failure, on every `run`                                                  | `WEIGHTS_FORMAT_INVALID`, `WEIGHTS_VERSION_UNSUPPORTED`, `WEIGHTS_DEFINITION_MISMATCH`, `RUN_BACKEND_UNAVAILABLE`, `RUN_GPU_FAILED`, `RUN_TABLE_MISSING` |
-| Bad input, unknown flag or wrong flag count (never quotes text)               | `RUN_INPUT_INVALID`                                                                                                                                      |
-| Non-finite logit or retrieve score                                            | `RUN_OUTPUT_NONFINITE`                                                                                                                                   |
-| GPU validation error or lost device (`'auto'` below threshold still uses CPU) | `RUN_GPU_FAILED`                                                                                                                                         |
-| Run after `destroy()`                                                         | `RUN_MODEL_DESTROYED`                                                                                                                                    |
-| Other backend error                                                           | `RUN_FAILED`                                                                                                                                             |
+| Case                                                                          | Code                                                                                                                                                                         |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Load failure, on every `run`                                                  | `WEIGHTS_FORMAT_INVALID`, `WEIGHTS_VERSION_UNSUPPORTED`, `WEIGHTS_DEFINITION_MISMATCH`, `RUN_BACKEND_UNAVAILABLE`, `RUN_GPU_FAILED`, `RUN_HEAD_MISSING`, `RUN_TABLE_MISSING` |
+| Bad input, unknown flag or wrong flag count (never quotes text)               | `RUN_INPUT_INVALID`                                                                                                                                                          |
+| Non-finite logit or retrieve score                                            | `RUN_OUTPUT_NONFINITE`                                                                                                                                                       |
+| GPU validation error or lost device (`'auto'` below threshold still uses CPU) | `RUN_GPU_FAILED`                                                                                                                                                             |
+| Run after `destroy()`                                                         | `RUN_MODEL_DESTROYED`                                                                                                                                                        |
+| Other backend error                                                           | `RUN_FAILED`                                                                                                                                                                 |
 
 Every `RunError` is a `Diagnostic` (`{ code, message, why, fix, file?, line? }`) with a `RunCode` ([Diagnostics](/docs/reference/diagnostics)).
 

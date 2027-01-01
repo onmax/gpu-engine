@@ -9,8 +9,9 @@
 import { INVOCATION, WORKGROUP, workgroups } from '../kit/dispatch.ts'
 import type { HeadForwardOp, WgslPass } from '../kit/ops.ts'
 import type { RetrieveHead } from '../types.ts'
-import { poolLinear, rankRows, retrieveDecode, scoreRows, tableIds, topRows } from './cpu.ts'
+import { poolLinear } from './cpu.ts'
 import { poolLinearWgsl } from './pooled.ts'
+import { rankRows, retrieveDecode, scoreRows, tableIds, topRows } from './retrieve.cpu.ts'
 
 export { rankRows, retrieveDecode, scoreRows, tableIds, topRows }
 

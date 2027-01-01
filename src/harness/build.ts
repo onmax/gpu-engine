@@ -475,9 +475,14 @@ class Bundler {
   readonly packages = new Set<string>()
   /** The real folder of every installed package whose `package.json` has `"sideEffects": false`. */
   private readonly pure = new Set<string>()
+  /** Whether the package's model has a retrieve head; any other leaves out the code that only that head runs. */
+  private readonly retrieves: boolean
+  /** The chunk of the installed gpu-engine that only a retrieve head runs (`vite.config.ts` names it). */
+  private retrieveChunk: string | undefined
 
-  constructor(root: string) {
+  constructor(root: string, retrieves: boolean) {
     this.root = root
+    this.retrieves = retrieves
   }
 
   private unresolved(from: string, message: string): never {
@@ -512,6 +517,7 @@ class Bundler {
         const realDir = realpathSync(packageDir)
         this.packages.add(realDir)
         if (field(manifest, 'sideEffects') === false) this.pure.add(realDir)
+        if (name === 'gpu-engine') this.retrieveChunk = join(realDir, 'dist/retrieve.mjs')
         return realpathSync(file)
       }
       if (dirname(dir) === dir) this.unresolved(from, `cannot find the package \`${name}\``)
@@ -542,6 +548,11 @@ class Bundler {
   }
 
   readModule(file: string): ParsedModule {
+    const parsed = this.parse(file)
+    return !this.retrieves && file === this.retrieveChunk ? leftOut(parsed) : parsed
+  }
+
+  private parse(file: string): ParsedModule {
     if (file.endsWith('.json'))
       this.unsupported(file, 'a JSON import cannot be bundled; export the data from a .ts file')
     const text = readFileSync(file, 'utf8')
@@ -592,6 +603,16 @@ function stripTypes(text: string): string {
   }
 }
 
+/** The retrieve chunk without its code: each export throws when called, and `loadModel` reports `RUN_HEAD_MISSING`. */
+function leftOut(parsed: ParsedModule): ParsedModule {
+  return {
+    ...parsed,
+    imports: [],
+    exports: new Map([...parsed.exports.keys()].map((name) => [name, 'leftOut'])),
+    body: "const leftOut = () => { throw new Error('RUN_HEAD_MISSING'); };",
+  }
+}
+
 function moduleName(index: number): string {
   return `__gpuEngineModule${index}`
 }
@@ -626,11 +647,12 @@ export interface Bundle {
  * Bundles `entry` and everything it imports into the text of one ES module with no imports. Each module is wrapped in
  * a function, in import order, and its imports become reads of the modules wrapped before it. Comments name each
  * module relative to `root`, the package folder. A module only a dynamic `import()` reaches runs on its first call.
- * A module of a `"sideEffects": false` package is left out when nothing uses its exports.
+ * A module of a `"sideEffects": false` package is left out when nothing uses its exports, and so is gpu-engine's retrieve
+ * code unless the package's model `retrieves`.
  * Throws `BUILD_SOURCE_UNSUPPORTED` or `BUILD_IMPORT_UNRESOLVED`.
  */
-function assembleBundle(entry: string, root: string): Bundle {
-  const bundler = new Bundler(root)
+function assembleBundle(entry: string, root: string, retrieves: boolean): Bundle {
+  const bundler = new Bundler(root, retrieves)
   const order: ParsedModule[] = []
   const targets = new Map<ParsedModule, string[]>()
   const done = new Map<string, number>()
@@ -787,7 +809,7 @@ function checkNoImports(text: string): void {
  * Throws `BUILD_SOURCE_UNSUPPORTED` or `BUILD_IMPORT_UNRESOLVED`.
  */
 export function bundle(entry: string, root: string): Bundle {
-  const bundled = assembleBundle(entry, root)
+  const bundled = assembleBundle(entry, root, true)
   checkSyntaxSync(bundled.text)
   checkNoImports(bundled.text)
   return bundled
@@ -1018,7 +1040,7 @@ export async function build(project: Project): Promise<BuiltFile[]> {
     tableEntry = { path: TABLE_MODULE_FILE, bytes: Buffer.byteLength(text), brotli }
   }
   const entry = join(project.dir, ENTRY_FILE)
-  const bundled = assembleBundle(entry, project.dir)
+  const bundled = assembleBundle(entry, project.dir, project.model.head.kind === 'retrieve')
   const moduleText = licenceHeader(bundled.packages) + bundled.text
   const syntaxCheck = checkSyntaxAsync(bundled.text)
   const moduleBrotli = brotliSizeAsync(Buffer.from(moduleText))
