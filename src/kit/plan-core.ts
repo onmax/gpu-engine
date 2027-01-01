@@ -36,14 +36,6 @@ function checkName(name: unknown): void {
   )
 }
 
-/**
- * Packed int6 bytes outside the embedding table above this many times `budgets.brotliBytes` cannot fit the budget.
- * Measured in test/kit/quant.test.ts: Brotli shrinks packed int6 of trained-like tensors to 0.97 (Gaussian), 0.87
- * (Laplace) and 0.57 (Student t, 3 degrees of freedom) of its size. The embedding table is left out: hashed rows no
- * token reaches stay zero, and a table with two thirds of its rows zero shrinks to 0.39.
- */
-export const BROTLI_BUDGET_FACTOR = 2
-
 /** The part of a definition the weights file carries: `name`, `input`, `net`, `head` and `quant` when present. */
 export function canonicalDefinition(definition: CanonicalDefinition): CanonicalDefinition {
   const { name, input, net, head, quant } = definition
@@ -306,11 +298,4 @@ export function plan(definition: CanonicalDefinition): ModelPlan {
 /** Every tensor of the plan in file order. */
 export function planTensors(modelPlan: ModelPlan): TensorSpec[] {
   return modelPlan.ops.flatMap((op) => op.tensors)
-}
-
-/** Packed int6 bytes of every tensor except the embedding table: a floor under the Brotli size of any trained file. */
-export function budgetFloorBytes(modelPlan: ModelPlan): number {
-  return planTensors(modelPlan)
-    .filter((tensor) => !tensor.name.endsWith('.embed.table'))
-    .reduce((total, tensor) => total + Math.ceil((tensor.length * 6) / 8), 0)
 }
