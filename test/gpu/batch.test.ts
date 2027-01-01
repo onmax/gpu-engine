@@ -151,6 +151,32 @@ describe.skipIf(!rig)(`batches of overlapping runs, ${rig?.adapter ?? 'no adapte
     device.destroy()
   })
 
+  it.each(definitions)('%s: gives batches that outgrow the buffers the bits of the runs alone', async (...args) => {
+    const [, definition, rows] = args
+    const device = await openDevice()
+    const options = { backend: 'webgpu', device, ...(rows && { table: rows }) } as const
+    const model = await loadModel(seededWeights(definition, 5).bytes, options)
+    const bursts = [3, 20, 120, 400].map((count) => Array.from({ length: count }, (_, k) => textOf(1 + (k % max), k)))
+    const alone = new Map<string, number[]>()
+    for (const text of new Set(bursts.flat())) alone.set(text, await logits(model, text))
+    // Each burst starts while the batches of the ones before it are in flight.
+    const runs: Promise<number[]>[] = []
+    for (const texts of bursts) {
+      runs.push(...texts.map((text) => logits(model, text)))
+      await Promise.resolve()
+      await Promise.resolve()
+    }
+    for (const [k, got] of (await Promise.all(runs)).entries()) {
+      expect(got, `run ${k}`).toEqual(alone.get(bursts.flat()[k] ?? ''))
+    }
+    // Retrying failed batches individually would also give the right logits, but disable later batching.
+    const submits = vi.spyOn(device.queue, 'submit')
+    await Promise.all([0, 1, 2].map((k) => logits(model, textOf(1, k))))
+    expect(submits).toHaveBeenCalledTimes(2)
+    await model.destroy()
+    device.destroy()
+  })
+
   it('gives overlapping runs with their own limits the first entries of the ranking alone', async () => {
     const [, definition] = definitions.at(-1)!
     const device = await openDevice()
