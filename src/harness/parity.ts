@@ -14,7 +14,8 @@ import { plan as planOf } from '../kit/plan.ts'
 import { decode, dequantize } from '../kit/weights.ts'
 import { loadModel } from '../runtime/load.ts'
 import { runLogits, type RawLogits } from '../runtime/logits.ts'
-import { adapterName, softwareAdapter } from '../runtime/adapter.ts'
+import { adapterName } from '../runtime/adapter.ts'
+import { softwareAdapter } from './adapter.ts'
 import type {
   CommandContext,
   Diagnostic,

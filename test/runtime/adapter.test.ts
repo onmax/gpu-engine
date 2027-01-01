@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { infoName, softwareAdapter, thresholdFor } from '../../src/runtime/adapter.ts'
+import { softwareAdapter } from '../../src/harness/adapter.ts'
+import { infoName, thresholdFor } from '../../src/runtime/adapter.ts'
 import { AUTO_WEBGPU_HARDWARE_MIN_MACS, AUTO_WEBGPU_MIN_MACS } from '../../src/runtime/auto.ts'
 
 const software = { name: 'AUTO_WEBGPU_MIN_MACS', macs: AUTO_WEBGPU_MIN_MACS }
