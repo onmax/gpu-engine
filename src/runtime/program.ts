@@ -5,7 +5,7 @@
 // so importing this module works where `GPUBufferUsage` does not exist.
 
 import type { WgslPass } from '../kit/ops.ts'
-import { createBatcher, type Batcher, type BatchOptions, type Run } from './batch.ts'
+import { createBatcher, dispatch, type Batcher, type BatchOptions, type Run } from './batch.ts'
 import { scopedGpuWork } from './gpu-work.ts'
 
 const MAP_READ = 0x0001
@@ -196,6 +196,28 @@ export async function createProgram(
     batcher?.free()
   }
 
+  // Only batches bind a separate output. A single run reads back the last scratch buffer.
+  function bind(
+    uniform: GPUBuffer,
+    input: GPUBufferBinding,
+    a: GPUBuffer,
+    b: GPUBuffer,
+    temp: GPUBuffer,
+    output?: GPUBufferBinding,
+  ) {
+    const scratch = (k: number) => ({ buffer: k % 2 === 0 ? a : b })
+    return ops.map((_, k) => {
+      const from = k === 0 ? input : scratch(k - 1)
+      const to = output && k === ops.length - 1 ? output : scratch(k)
+      const resources = [{ buffer: weightBuffer }, { buffer: uniform, size: 16 }, from, to, { buffer: temp }]
+      return device.createBindGroup({
+        label: output ? `batch op ${k}` : `op ${k}`,
+        layout: bindGroupLayout,
+        entries: resources.map((resource, binding) => ({ binding, resource })),
+      })
+    })
+  }
+
   function createSet(sizes: BufferSizes): BufferSet {
     const buffers: GPUBuffer[] = []
     const add = (label: string, elements: number, usage: number) => {
@@ -208,19 +230,17 @@ export async function createProgram(
       const scratchA = add('scratch a', sizes.scratchLength, STORAGE | COPY_SRC)
       const scratchB = add('scratch b', sizes.scratchLength, STORAGE | COPY_SRC)
       const temp = add('temp', sizes.scratchLength, STORAGE)
-      // Op k writes scratch a when k is even and scratch b when odd, and reads what op k - 1 wrote (op 0 reads input).
-      const outputOf = (k: number) => (k % 2 === 0 ? scratchA : scratchB)
-      const bindGroups = ops.map((_, k) =>
-        device.createBindGroup({
-          label: `op ${k}`,
-          layout: bindGroupLayout,
-          entries: [weightBuffer, params, k === 0 ? input : outputOf(k - 1), outputOf(k), temp].map(
-            (item, binding) => ({ binding, resource: { buffer: item } }),
-          ),
-        }),
-      )
+      const bindGroups = bind(params, { buffer: input }, scratchA, scratchB, temp)
       const idle = [add('readback', sizes.maxOutputLength, MAP_READ | COPY_DST)]
-      const set = { sizes, ready: false, buffers, input, output: outputOf(ops.length - 1), bindGroups, idle }
+      const set = {
+        sizes,
+        ready: false,
+        buffers,
+        input,
+        output: ops.length % 2 ? scratchA : scratchB,
+        bindGroups,
+        idle,
+      }
       sets.set(sizes, set)
       return set
     } catch (error) {
@@ -291,7 +311,7 @@ export async function createProgram(
     throw failed.reason
   }
   const steps = compiled.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
-  if (options.batch !== undefined) batcher = createBatcher(device, bindGroupLayout, weightBuffer, steps, options.batch)
+  if (options.batch !== undefined) batcher = createBatcher(device, bind, steps, options.batch)
 
   /** Gives up on a set and the larger ones not made yet: runs that need them get this error, without GPU work. */
   function refuse(sizes: BufferSizes, reason: string): NoBuffersError {
@@ -347,13 +367,7 @@ export async function createProgram(
         if (data.length > 0) device.queue.writeBuffer(input, 0, data.buffer, data.byteOffset, data.byteLength)
         const encoder = device.createCommandEncoder()
         const compute = encoder.beginComputePass()
-        for (const step of steps) {
-          const [x, y, z] = step.pass.dispatch(n, 1)
-          if (x * y * z === 0) continue
-          compute.setPipeline(step.pipeline)
-          compute.setBindGroup(0, bindGroups[step.op] ?? null, [0, 0, 0])
-          compute.dispatchWorkgroups(x, y, z)
-        }
+        dispatch(compute, steps, bindGroups, n, 1, 0, 0, 0)
         compute.end()
         if (outputLength > 0) encoder.copyBufferToBuffer(output, 0, target, 0, outputLength * 4)
         device.queue.submit([encoder.finish()])
