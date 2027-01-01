@@ -233,9 +233,11 @@ export async function createProgram(
   const { limits }: Partial<Pick<GPUDevice, 'limits'>> = device
   const largest = byteSize(Math.max(inputLength, scratchLength))
   const fits = limits !== undefined && largest <= limits.maxBufferSize && largest <= limits.maxStorageBufferBindingSize
-  const allSizes: readonly BufferSizes[] = fits ? [...short, options] : [options]
+  // Not `options`, which a closure would keep in memory with the weights.
+  const longest: BufferSizes = { inputLength, scratchLength, maxOutputLength }
+  const allSizes: readonly BufferSizes[] = fits ? [...short, longest] : [longest]
   const sizesFor = ({ input, outputLength }: Run) =>
-    allSizes.find((sizes) => input.length <= sizes.inputLength && outputLength <= sizes.maxOutputLength) ?? options
+    allSizes.find((sizes) => input.length <= sizes.inputLength && outputLength <= sizes.maxOutputLength) ?? longest
   /** The sets tried so far, each with the error of one that has failed. */
   const tried = new Map<BufferSizes, Promise<NoBuffersError | undefined>>()
   if (weights.length > 0)
@@ -262,7 +264,7 @@ export async function createProgram(
   }>[] = []
   try {
     // The scopes of the load report on this set.
-    const first = createSet(allSizes[0] ?? options)
+    const first = createSet(allSizes[0] ?? longest)
     first.ready = true
     tried.set(first.sizes, Promise.resolve(undefined))
     for (const [op, passes] of ops.entries()) {

@@ -194,6 +194,11 @@ function deviceAdapterName(device: GPUDevice): string {
   return infoName(device.adapterInfo)
 }
 
+/** The multiply-adds of a run by its tokens. The program keeps this function, so it must not see the weights. */
+function macsOf(plan: ModelPlan, tail: WgslTail | undefined): (n: number) => number {
+  return (n) => plan.macsPerToken * n + (tail?.weights.length ?? 0)
+}
+
 /**
  * Compiles the plan inside error scopes so GPU errors fail startup without leaking into caller scopes.
  */
@@ -218,7 +223,7 @@ async function compileModel(
         ops: passes,
         ...bufferSizes(plan, maxWidth, tail),
         batch: { inputWidth: plan.slots, maxWidth },
-        macs: (n) => plan.macsPerToken * n + (tail?.weights.length ?? 0),
+        macs: macsOf(plan, tail),
       },
       lost,
     ),
@@ -328,13 +333,54 @@ export async function openWebGpuTarget(
   return [undefined, { backend, where }]
 }
 
+/** The entry point is set when the backend opened the device from it. */
+interface DeviceOwner {
+  readonly name: string
+  readonly gpu?: GPU
+}
+
+/** The backend of a compiled model. Apart from `openOn`, whose closures see the weights, so they can be collected. */
+function backendOf(
+  program: Program,
+  device: GPUDevice,
+  loss: DeviceLoss,
+  { name, gpu }: DeviceOwner,
+  plan: ModelPlan,
+  tail: WgslTail | undefined,
+): WebGpuBackend {
+  let destroyed: Promise<void> | undefined
+  const release = async () => {
+    await program.destroy()
+    if (gpu !== undefined) device.destroy()
+  }
+  return {
+    adapter: name,
+    ...(gpu === undefined ? {} : { gpu }),
+    async run(rows) {
+      if (loss.error) return [loss.error, undefined]
+      try {
+        const logits = await program.run(rows.rows, rows.count, logitCount(plan, rows.count, tail))
+        return loss.error ? [loss.error, undefined] : [undefined, logits]
+      } catch (error) {
+        if (loss.error) return [loss.error, undefined]
+        const failure = diagnostic('RUN_GPU_FAILED', `on ${name}: ${messageOf(error)}`)
+        return error instanceof NoBuffersError ? [failure, undefined, error.message] : [failure, undefined]
+      }
+    },
+    destroy() {
+      destroyed ??= release()
+      return destroyed
+    },
+  }
+}
+
 /**
  * Compiles the model on `device`. `owner.gpu` is set when the backend opened the device from that entry point, and
  * then `destroy()` and a failed start destroy it; without it the device belongs to the caller.
  */
 async function openOn(
   device: GPUDevice,
-  owner: { readonly name: string; readonly gpu?: GPU },
+  owner: DeviceOwner,
   plan: ModelPlan,
   weights: Float32Array,
   ops: OpRegistry,
@@ -349,31 +395,7 @@ async function openOn(
       await program.destroy()
       throw new Error(loss.error.message)
     }
-    let destroyed: Promise<void> | undefined
-    const release = async () => {
-      await program.destroy()
-      if (owned) device.destroy()
-    }
-    const backend: WebGpuBackend = {
-      adapter: name,
-      ...(gpu === undefined ? {} : { gpu }),
-      async run(rows) {
-        if (loss.error) return [loss.error, undefined]
-        try {
-          const logits = await program.run(rows.rows, rows.count, logitCount(plan, rows.count, tail))
-          return loss.error ? [loss.error, undefined] : [undefined, logits]
-        } catch (error) {
-          if (loss.error) return [loss.error, undefined]
-          const failure = diagnostic('RUN_GPU_FAILED', `on ${name}: ${messageOf(error)}`)
-          return error instanceof NoBuffersError ? [failure, undefined, error.message] : [failure, undefined]
-        }
-      },
-      destroy() {
-        destroyed ??= release()
-        return destroyed
-      },
-    }
-    return [undefined, backend]
+    return [undefined, backendOf(program, device, loss, owner, plan, tail)]
   } catch (error) {
     if (owned) device.destroy()
     return gpuFailed(`WebGPU setup failed: ${messageOf(error)}`)
