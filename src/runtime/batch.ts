@@ -1,6 +1,7 @@
 // Batches of overlapping runs (SPEC.md section 9, WebGPU pipeline): many runs in one submit and one readback. Runs of
 // one length form a group, and each pass covers a group in one dispatch, through the pipeline a run alone uses. The
-// buffers are made by the first batch, so a model whose runs go one at a time pays nothing for them.
+// buffers are made by the first batch, for what it holds, and replaced when a later one needs more, so a model whose
+// runs go one at a time pays nothing for them.
 //
 // Browser-safe like program.ts, which owns the queue and decides what a batch holds.
 
@@ -25,8 +26,6 @@ const MAX_FLOATS = 1 << 16
  * table, goes alone: the CPU then decodes one run while the GPU works on the next, which a batch would delay.
  */
 const MAX_OUTPUTS = 1 << 14
-/** Bytes that aligning the groups can add. */
-const SLACK = MAX_GROUPS * ALIGNMENT
 
 /** One run waiting for the GPU. */
 export interface Run {
@@ -63,7 +62,16 @@ export interface Batcher {
   free(): void
 }
 
-interface Buffers {
+/** What a batch needs, and what the buffers hold. */
+interface Capacity {
+  readonly tokens: number
+  /** Floats the runs return. */
+  readonly outputs: number
+  /** Distinct run lengths. */
+  readonly groups: number
+}
+
+interface Buffers extends Capacity {
   readonly params: GPUBuffer
   readonly input: GPUBuffer
   readonly output: GPUBuffer
@@ -71,6 +79,8 @@ interface Buffers {
 }
 
 const align = (bytes: number) => Math.ceil(bytes / ALIGNMENT) * ALIGNMENT
+/** The least power of two that holds `need`, and no less than `have`. */
+const grow = (have: number, need: number) => Math.max(have, 2 ** Math.ceil(Math.log2(need)))
 
 export function createBatcher(
   device: GPUDevice,
@@ -82,26 +92,36 @@ export function createBatcher(
   const { inputWidth, maxWidth } = options
   const lastOp = steps.at(-1)?.op ?? 0
   const maxTokens = Math.floor(MAX_FLOATS / maxWidth)
-  const inputBytes = align(maxTokens * inputWidth * 4)
-  const scratchBytes = align(maxTokens * maxWidth * 4)
-  const outputBytes = MAX_OUTPUTS * 4
   let off = false
   let buffers: Buffers | undefined
-  const owned: GPUBuffer[] = []
+  // Every buffer of `buffers`, also of one whose allocation threw.
+  let made: GPUBuffer[] = []
   // Readback buffers no batch is using.
   const readbacks: GPUBuffer[] = []
 
   const buffer = (label: string, size: number, usage: number) => {
     const created = device.createBuffer({ label: `batch ${label}`, size, usage })
-    owned.push(created)
+    made.push(created)
     return created
   }
 
-  function allocate(): Buffers {
-    const params = buffer('params', SLACK, UNIFORM | COPY_DST)
+  /** The buffers, replaced when they hold less than `need`. The queue still finishes the batches on the old ones. */
+  function allocate(need: Capacity): Buffers {
+    const has = buffers ?? { tokens: 0, outputs: 0, groups: 0 }
+    if (buffers && need.tokens <= has.tokens && need.outputs <= has.outputs && need.groups <= has.groups) return buffers
+    for (const item of made) item.destroy()
+    made = []
+    const tokens = Math.min(maxTokens, grow(has.tokens, need.tokens))
+    const outputs = grow(has.outputs, need.outputs)
+    const groups = grow(has.groups, need.groups)
+    const slack = groups * ALIGNMENT
+    const inputBytes = align(tokens * inputWidth * 4)
+    const scratchBytes = align(tokens * maxWidth * 4)
+    const outputBytes = align(outputs * 4)
+    const params = buffer('params', slack, UNIFORM | COPY_DST)
     // A dynamic offset moves a binding of fixed size, so these two hold one full binding after the last offset.
-    const input = buffer('input', 2 * inputBytes + SLACK, STORAGE | COPY_DST)
-    const output = buffer('output', 2 * outputBytes + SLACK, STORAGE | COPY_SRC)
+    const input = buffer('input', 2 * inputBytes + slack, STORAGE | COPY_DST)
+    const output = buffer('output', 2 * outputBytes + slack, STORAGE | COPY_SRC)
     // The groups share the scratch buffers: their dispatches run as if in order.
     const scratch = [buffer('scratch a', scratchBytes, STORAGE), buffer('scratch b', scratchBytes, STORAGE)] as const
     const temp = buffer('temp', 2 * scratchBytes, STORAGE)
@@ -115,7 +135,17 @@ export function createBatcher(
         entries: resources.map((resource, binding) => ({ binding, resource })),
       })
     })
-    return { params, input, output, bindGroups }
+    buffers = { tokens, outputs, groups, params, input, output, bindGroups }
+    return buffers
+  }
+
+  /** An idle readback buffer of at least `bytes`, or a new one for a full output buffer. */
+  function takeReadback(bytes: number, { outputs, groups }: Capacity): GPUBuffer {
+    const idle = readbacks.pop()
+    if (idle && idle.size >= bytes) return idle
+    idle?.destroy()
+    const size = align(outputs * 4) + groups * ALIGNMENT
+    return device.createBuffer({ label: 'batch readback', size, usage: MAP_READ | COPY_DST })
   }
 
   async function submit(runs: readonly Run[]): Promise<void> {
@@ -129,10 +159,13 @@ export function createBatcher(
     let used = 0
     let readback: GPUBuffer | undefined
     const { work, error } = scopedGpuWork(device, () => {
-      buffers ??= allocate()
-      const { params, input, output, bindGroups } = buffers
-      const paramsData = new Uint32Array(SLACK / 4)
-      const inputData = new Int32Array((inputBytes + SLACK) / 4)
+      const tokens = runs.reduce((sum, { n }) => sum + n, 0)
+      const outputs = runs.reduce((sum, { outputLength }) => sum + outputLength, 0)
+      const held = allocate({ tokens, outputs, groups: groups.size })
+      const { params, input, output, bindGroups } = held
+      const slack = groups.size * ALIGNMENT
+      const paramsData = new Uint32Array(slack / 4)
+      const inputData = new Int32Array(tokens * inputWidth + slack / 4)
       const encoder = device.createCommandEncoder()
       const compute = encoder.beginComputePass()
       let paramsOffset = 0
@@ -164,7 +197,7 @@ export function createBatcher(
       compute.end()
       device.queue.writeBuffer(params, 0, paramsData)
       device.queue.writeBuffer(input, 0, inputData, 0, inputOffset / 4)
-      const target = readbacks.pop() ?? buffer('readback', outputBytes + SLACK, MAP_READ | COPY_DST)
+      const target = takeReadback(used, held)
       readback = target
       encoder.copyBufferToBuffer(output, 0, target, 0, used)
       device.queue.submit([encoder.finish()])
@@ -214,7 +247,7 @@ export function createBatcher(
     },
     submit,
     free() {
-      for (const item of owned) item.destroy()
+      for (const item of [...made, ...readbacks]) item.destroy()
     },
   }
 }

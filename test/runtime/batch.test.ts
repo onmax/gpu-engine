@@ -184,6 +184,30 @@ describe('batches of overlapping runs', () => {
     expect(on.live()).toEqual([])
   })
 
+  it('sizes the buffers for the largest batch so far', async () => {
+    const on = await programOn()
+    const batchBytes = () =>
+      on
+        .live()
+        .filter(({ label }) => label.startsWith('batch '))
+        .reduce((sum, { size }) => sum + size, 0)
+    expect(await on.burst(9)).toEqual(upTo(9))
+    const small = batchBytes()
+    // 44 tokens: 64 in each of scratch a and b and 128 in temp, 32 floats each, and under 16 KiB for the rest.
+    expect(small).toBeLessThan(256 * 32 * 4 + (16 << 10))
+    expect(await on.burst(9)).toEqual(upTo(9))
+    expect(batchBytes()).toBe(small)
+    // The second batch of these is larger than the first, which is still in flight.
+    const grown = await Promise.all([on.burst(9), Promise.resolve().then(() => on.burst(3000))])
+    expect(grown).toEqual([upTo(9), upTo(3000)])
+    const large = batchBytes()
+    expect(large).toBeGreaterThan(small)
+    expect(await on.burst(9)).toEqual(upTo(9))
+    expect(batchBytes()).toBe(large)
+    await on.program.destroy()
+    expect(on.live()).toEqual([])
+  })
+
   it.each(['batchScope', 'batchMap', 'batchRange'] as const)(
     'runs a batch that fails (%s) again one by one, so only the run at fault fails',
     async (failure) => {
