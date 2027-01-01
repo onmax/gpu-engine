@@ -169,6 +169,10 @@ describe.skipIf(!rig)(`batches of overlapping runs, ${rig?.adapter ?? 'no adapte
     for (const [k, got] of (await Promise.all(runs)).entries()) {
       expect(got, `run ${k}`).toEqual(alone.get(bursts.flat()[k] ?? ''))
     }
+    // Retrying failed batches individually would also give the right logits, but disable later batching.
+    const submits = vi.spyOn(device.queue, 'submit')
+    await Promise.all([0, 1, 2].map((k) => logits(model, textOf(1, k))))
+    expect(submits).toHaveBeenCalledTimes(2)
     await model.destroy()
     device.destroy()
   })
