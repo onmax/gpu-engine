@@ -54,6 +54,7 @@ interface Runner {
 interface Ready {
   readonly ok: true
   readonly plan: ModelPlan
+  /** Empty when every run is on WebGPU: the device has them. */
   readonly weights: Float32Array
   readonly bytes: number
   readonly runner: Runner
@@ -427,7 +428,7 @@ async function load(weights: unknown, options: Partial<LoadOptions> | undefined)
     return {
       ok: true,
       plan: modelPlan,
-      weights: usedWeights,
+      weights: request === 'webgpu' ? new Float32Array() : usedWeights,
       bytes,
       runner,
       started: 0,
@@ -435,7 +436,7 @@ async function load(weights: unknown, options: Partial<LoadOptions> | undefined)
       previous: request === 'webgpu' ? undefined : createPreviousRun(modelPlan),
       ...(labelSet === undefined ? {} : { labelSet }),
       ...(table === undefined ? {} : { table }),
-      ...(shared === undefined ? {} : { sharedRows: shared.rows }),
+      ...(shared?.findable ? { sharedRows: shared.rows } : {}),
     }
   } catch (error) {
     return failed(toRunError(error))

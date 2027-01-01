@@ -227,14 +227,14 @@ const isAlive = (ref: WeakRef<object>) => ref.deref() !== undefined
 
 /**
  * The encoded table of a checked `table`, bitwise what `encodeTable` returns, and the shared rows behind it. The model
- * uses `rows.weights`, the same bits as `weights`, and keeps `rows` referenced for as long as later loads may take
- * from it.
+ * uses `rows.weights`, the same bits as `weights`, and keeps `rows` referenced while they are `findable`, for as long
+ * as later loads may take from them.
  */
 export async function shareTable(
   modelPlan: ModelPlan,
   weights: Float32Array,
   table: CheckedTable,
-): Promise<{ readonly table: EncodedTable; readonly rows: SharedRows }> {
+): Promise<{ readonly table: EncodedTable; readonly rows: SharedRows; readonly findable: boolean }> {
   live = live.filter(isAlive)
   encodings = encodings.filter(isAlive)
   const { ids, texts } = table
@@ -258,5 +258,6 @@ export async function shareTable(
   return {
     table: { ids, rows: ids.length, size: modelPlan.outWidth, vectors: rows.vectors },
     rows,
+    findable: worthwhile,
   }
 }
