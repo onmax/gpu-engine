@@ -47,7 +47,10 @@ export default defineConfig({
           { name: 'availability', test: /src[\\/]runtime[\\/]availability\.ts$/ },
           // What only a retrieve head runs. Its exports are functions (`test/runtime/left-out.test.ts`). `core` is what it
           // shares with the load chunk, so that neither imports the other.
-          { name: 'retrieve', test: /src[\\/](?:heads[\\/]retrieve\.cpu|runtime[\\/](?:shared-rows|table))\.ts$/ },
+          {
+            name: 'retrieve',
+            test: /src[\\/](?:heads[\\/]retrieve\.(?:cpu|wgsl)|runtime[\\/](?:shared-rows|table))\.ts$/,
+          },
           {
             name: 'core',
             test: /src[\\/](?:load-errors|(?:heads|layers)[\\/]cpu|runtime[\\/](?:adapter|auto)|kit[\\/](?:chars|dispatch|featurize|forward|hash|plan-core|tokenize))\.ts$/,

@@ -903,10 +903,14 @@ describe('gpu-engine build', () => {
       [`${engine}/dist/index.mjs`]:
         "import { rank } from './retrieve.mjs'\nimport { other } from './retrieve-Ab1_cD2-.mjs'\n" +
         'export const loadModel = () => rank()\nexport const availability = () => other()\n',
+      'node_modules/nested/package.json': JSON.stringify({ name: 'nested', exports: './index.mjs' }),
+      'node_modules/nested/index.mjs': "import 'gpu-engine'\n",
+      [`node_modules/nested/${engine}/package.json`]: JSON.stringify({ name: 'gpu-engine', exports: './index.mjs' }),
+      [`node_modules/nested/${engine}/index.mjs`]: 'export const nested = true',
       [`${engine}/dist/retrieve.mjs`]: "export const rank = () => 'ranked'\n",
       [`${engine}/dist/retrieve-Ab1_cD2-.mjs`]: "export const other = () => 'kept'\n",
       'src/index.ts':
-        "import { availability, loadModel } from 'gpu-engine'\n" +
+        "import 'nested'\nimport { availability, loadModel } from 'gpu-engine'\n" +
         'export const load: unknown = loadModel\nexport const other: unknown = availability\n',
     })
     await build(await loadProject(dir))

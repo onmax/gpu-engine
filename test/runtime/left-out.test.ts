@@ -39,14 +39,16 @@ describe('retrieve weights in a package built from another head', () => {
   })
 })
 
-// vite.config.ts packs these three modules as `dist/retrieve.mjs`.
+// vite.config.ts packs these modules as `dist/retrieve.mjs`.
 describe('the code a build leaves out', () => {
-  it.each(['../../src/heads/retrieve.cpu.ts', '../../src/runtime/shared-rows.ts', '../../src/runtime/table.ts'])(
-    '%s exports functions only, since a function takes the place of each export',
-    async (file) => {
-      const exported = Object.entries(await vi.importActual<Record<string, unknown>>(file))
-      expect(exported.length).toBeGreaterThan(0)
-      expect(exported.filter(([, value]) => typeof value !== 'function').map(([name]) => name)).toEqual([])
-    },
-  )
+  it.each([
+    '../../src/heads/retrieve.cpu.ts',
+    '../../src/heads/retrieve.wgsl.ts',
+    '../../src/runtime/shared-rows.ts',
+    '../../src/runtime/table.ts',
+  ])('%s exports functions only, since a function takes the place of each export', async (file) => {
+    const exported = Object.entries(await vi.importActual<Record<string, unknown>>(file))
+    expect(exported.length).toBeGreaterThan(0)
+    expect(exported.filter(([, value]) => typeof value !== 'function').map(([name]) => name)).toEqual([])
+  })
 })

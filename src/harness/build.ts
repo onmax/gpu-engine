@@ -477,8 +477,8 @@ class Bundler {
   private readonly pure = new Set<string>()
   /** Whether the package's model has a retrieve head; any other leaves out the code that only that head runs. */
   private readonly retrieves: boolean
-  /** The chunk of the installed gpu-engine that only a retrieve head runs (`vite.config.ts` names it). */
-  private retrieveChunk: string | undefined
+  /** The chunks of installed gpu-engine copies that only a retrieve head runs (`vite.config.ts` names it). */
+  private readonly retrieveChunks = new Set<string>()
 
   constructor(root: string, retrieves: boolean) {
     this.root = root
@@ -517,7 +517,7 @@ class Bundler {
         const realDir = realpathSync(packageDir)
         this.packages.add(realDir)
         if (field(manifest, 'sideEffects') === false) this.pure.add(realDir)
-        if (name === 'gpu-engine') this.retrieveChunk = join(realDir, 'dist/retrieve.mjs')
+        if (name === 'gpu-engine') this.retrieveChunks.add(join(realDir, 'dist/retrieve.mjs'))
         return realpathSync(file)
       }
       if (dirname(dir) === dir) this.unresolved(from, `cannot find the package \`${name}\``)
@@ -549,7 +549,7 @@ class Bundler {
 
   readModule(file: string): ParsedModule {
     const parsed = this.parse(file)
-    return !this.retrieves && file === this.retrieveChunk ? leftOut(parsed) : parsed
+    return !this.retrieves && this.retrieveChunks.has(file) ? leftOut(parsed) : parsed
   }
 
   private parse(file: string): ParsedModule {

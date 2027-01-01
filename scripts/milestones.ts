@@ -392,8 +392,8 @@ function m4(): void {
   for (const head of headKinds) shipHead(head, packedCli, tarball, work)
 }
 
-/** Text of an error in `src/heads/retrieve.cpu.ts`, which minifying keeps and no other module has. */
-const RETRIEVE_ONLY = 'expected a query of'
+// CPU scoring error and WebGPU pass label retained by minification.
+const RETRIEVE_ONLY = ['expected a query of', 'retrieve score']
 
 /**
  * Adds an export to the entry of a tag or pooled package that loads any weights, as its author may, and passes it a
@@ -570,11 +570,12 @@ function shipHead(head: string, packedCli: string, tarball: string, work: string
   const built = readText(join(demo, 'dist/index.mjs'))
   // The packed gpu-engine keeps the code only a retrieve head runs in one chunk, which the build leaves out of a
   // package with another head. Without that chunk, or under another name, every package would ship the code.
-  const ranks = built.includes(RETRIEVE_ONLY)
-  check(
-    ranks === (head === 'retrieve'),
-    `${name}/dist/index.mjs ${ranks ? 'holds' : 'lacks'} the code only a retrieve head runs ('${RETRIEVE_ONLY}')`,
-  )
+  for (const marker of RETRIEVE_ONLY) {
+    check(
+      built.includes(marker) === (head === 'retrieve'),
+      `${name}/dist/index.mjs has unexpected scoring code presence for '${marker}'`,
+    )
+  }
   let ids: readonly string[] = []
   if (head === 'retrieve') {
     const tablePath = join(demo, M4_TABLE)
