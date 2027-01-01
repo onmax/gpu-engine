@@ -74,22 +74,21 @@ const SAMPLE_MIN_LIMIT = 32
 const radixC0 = new Uint32Array(RADIX_11)
 const radixC1 = new Uint32Array(RADIX_11)
 const radixC2 = new Uint32Array(RADIX_10)
-let radixKeys = new Uint32Array(0)
-let radixIdxA = new Uint32Array(0)
-let radixIdxB = new Uint32Array(0)
-let sampleBuf = new Float32Array(0)
-let sampleAbove = new Uint32Array(0)
-let sampleTies = new Uint32Array(0)
-
-function radixScratch(count: number): readonly [Uint32Array, Uint32Array, Uint32Array] {
-  if (count > RADIX_RETAIN) return [new Uint32Array(count), new Uint32Array(count), new Uint32Array(count)]
-  if (radixKeys.length < count) {
-    radixKeys = new Uint32Array(count)
-    radixIdxA = new Uint32Array(count)
-    radixIdxB = new Uint32Array(count)
+function scratchBuffer() {
+  let buffer = new Uint32Array(0)
+  return (count: number): Uint32Array => {
+    if (count > RADIX_RETAIN) return new Uint32Array(count)
+    if (buffer.length < count) buffer = new Uint32Array(count)
+    return buffer
   }
-  return [radixKeys, radixIdxA, radixIdxB]
 }
+
+const radixKeys = scratchBuffer()
+const radixIdxA = scratchBuffer()
+const radixIdxB = scratchBuffer()
+const sampleAbove = scratchBuffer()
+const sampleTies = scratchBuffer()
+let sampleBuf = new Float32Array(0)
 
 // Map IEEE-754 float32 bits to unsigned descending order, normalizing -0 to +0 so ties match JS subtraction.
 function float32DescKey(bits: number): number {
@@ -107,83 +106,49 @@ function prefixSums(counts: Uint32Array, total: number): boolean {
   return false
 }
 
-/** Runs the three LSD radix passes on `keys[0..count-1]` using the already-filled `radixC0..2` histograms. */
-function radixOrder(keys: Uint32Array, count: number, idxA: Uint32Array, idxB: Uint32Array): Uint32Array | undefined {
-  let src = idxA
-  let dst = idxB
-  let initialized = false
-  if (!prefixSums(radixC0, count)) {
-    for (let i = 0; i < count; i++) {
-      const b = keys[i]! & 0x7ff
-      const pos = radixC0[b]!
-      radixC0[b] = pos + 1
-      src[pos] = i
-    }
-    initialized = true
-  }
-  if (!prefixSums(radixC1, count)) {
-    if (initialized) {
-      for (let i = 0; i < count; i++) {
-        const idx = src[i]!
-        const b = (keys[idx]! >>> 11) & 0x7ff
-        const pos = radixC1[b]!
-        radixC1[b] = pos + 1
-        dst[pos] = idx
-      }
-      const swap = src
-      src = dst
-      dst = swap
-    } else {
-      for (let i = 0; i < count; i++) {
-        const b = (keys[i]! >>> 11) & 0x7ff
-        const pos = radixC1[b]!
-        radixC1[b] = pos + 1
-        src[pos] = i
-      }
-      initialized = true
-    }
-  }
-  if (!prefixSums(radixC2, count)) {
-    if (initialized) {
-      for (let i = 0; i < count; i++) {
-        const idx = src[i]!
-        const b = keys[idx]! >>> 22
-        const pos = radixC2[b]!
-        radixC2[b] = pos + 1
-        dst[pos] = idx
-      }
-      src = dst
-    } else {
-      for (let i = 0; i < count; i++) {
-        const b = keys[i]! >>> 22
-        const pos = radixC2[b]!
-        radixC2[b] = pos + 1
-        src[pos] = i
-      }
-      initialized = true
-    }
-  }
-  return initialized ? src : undefined
-}
-
-/** The first `limit` rows of the ranking, by a stable radix sort of all of them. `undefined` when a score is NaN. */
-function rankFloat32Radix(ids: readonly string[], scores: Float32Array, limit: number): RetrieveMatch[] | undefined {
-  const n = ids.length
-  const [keys, idxA, idxB] = radixScratch(n)
-  const bits = new Uint32Array(scores.buffer, scores.byteOffset, n)
+/** Stable descending order, optionally over a sample. Equal keys need no permutation, NaN needs comparator sort. */
+function radixOrder(scores: Float32Array, count: number, rows?: Uint32Array): Uint32Array | undefined | null {
+  const keys = radixKeys(count)
+  const idxA = radixIdxA(count)
+  const idxB = radixIdxB(count)
+  const bits = new Uint32Array(scores.buffer, scores.byteOffset, scores.length)
   radixC0.fill(0)
   radixC1.fill(0)
   radixC2.fill(0)
-  for (let i = 0; i < n; i++) {
-    const b = bits[i]!
-    if ((b & 0x7fffffff) > 0x7f800000) return undefined
+  for (let i = 0; i < count; i++) {
+    const b = bits[rows ? rows[i]! : i]!
+    if ((b & 0x7fffffff) > 0x7f800000) return null
     const key = float32DescKey(b)
     keys[i] = key
     radixC0[key & 0x7ff] = radixC0[key & 0x7ff]! + 1
     radixC1[(key >>> 11) & 0x7ff] = radixC1[(key >>> 11) & 0x7ff]! + 1
     radixC2[key >>> 22] = radixC2[key >>> 22]! + 1
   }
-  const order = radixOrder(keys, n, idxA, idxB)
+  // Skip uniform digits. The first active pass reads the original row order.
+  let src: Uint32Array | undefined
+  let shift = 0
+  for (const counts of [radixC0, radixC1, radixC2]) {
+    if (!prefixSums(counts, count)) {
+      const dst = src === idxA ? idxB : idxA
+      const mask = counts.length - 1
+      for (let i = 0; i < count; i++) {
+        const idx: number = src ? src[i]! : i
+        const bucket = (keys[idx]! >>> shift) & mask
+        const pos = counts[bucket]!
+        counts[bucket] = pos + 1
+        dst[pos] = idx
+      }
+      src = dst
+    }
+    shift += 11
+  }
+  return src
+}
+
+/** The first `limit` rows of the ranking, by a stable radix sort of all of them. `undefined` when a score is NaN. */
+function rankFloat32Radix(ids: readonly string[], scores: Float32Array, limit: number): RetrieveMatch[] | undefined {
+  const order = radixOrder(scores, ids.length)
+  if (order === null) return undefined
   const out: RetrieveMatch[] = []
   // Sized once, so a large table's ranking is not copied each time the array grows. Every entry is written below.
   out.length = limit
@@ -222,18 +187,8 @@ function topRowsSampled(ids: readonly string[], scores: Float32Array, limit: num
   const tau = sample[Math.max(0, sampleSize - rankFromTop)]!
   if (Number.isNaN(tau)) return undefined
   const aboveCap = Math.min(n, Math.max(limit * 4, Math.ceil((rankFromTop * 2 * n) / sampleSize), 4096))
-  const above =
-    aboveCap <= RADIX_RETAIN
-      ? sampleAbove.length < aboveCap
-        ? (sampleAbove = new Uint32Array(aboveCap))
-        : sampleAbove
-      : new Uint32Array(aboveCap)
-  const ties =
-    limit <= RADIX_RETAIN
-      ? sampleTies.length < limit
-        ? (sampleTies = new Uint32Array(limit))
-        : sampleTies
-      : new Uint32Array(limit)
+  const above = sampleAbove(aboveCap)
+  const ties = sampleTies(limit)
   let aboveCount = 0
   let tiesCount = 0
   let i = 0
@@ -278,19 +233,9 @@ function topRowsSampled(ids: readonly string[], scores: Float32Array, limit: num
       above[j + 1] = idx
     }
   } else {
-    const bits = new Uint32Array(scores.buffer, scores.byteOffset, n)
-    const [keys, idxA, idxB] = radixScratch(aboveCount)
-    radixC0.fill(0)
-    radixC1.fill(0)
-    radixC2.fill(0)
-    for (let k = 0; k < aboveCount; k++) {
-      const key = float32DescKey(bits[above[k]!]!)
-      keys[k] = key
-      radixC0[key & 0x7ff] = radixC0[key & 0x7ff]! + 1
-      radixC1[(key >>> 11) & 0x7ff] = radixC1[(key >>> 11) & 0x7ff]! + 1
-      radixC2[key >>> 22] = radixC2[key >>> 22]! + 1
-    }
-    order = radixOrder(keys, aboveCount, idxA, idxB)
+    const ranked = radixOrder(scores, aboveCount, above)
+    if (ranked === null) return undefined
+    order = ranked
   }
   const out: RetrieveMatch[] = []
   out.length = limit
